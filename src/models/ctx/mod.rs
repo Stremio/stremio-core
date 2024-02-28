@@ -1,3 +1,6 @@
+mod update_addons_settings;
+use update_addons_settings::*;
+
 mod update_events;
 use update_events::*;
 

@@ -3,6 +3,7 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
 use crate::types::addon::{Descriptor, Manifest};
+use crate::types::addons_settings::AddonsSettingsBucket;
 use crate::types::api::{APIResult, CollectionResponse};
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
@@ -44,6 +45,7 @@ fn actionctx_pulladdonsfromapi() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -153,6 +155,7 @@ fn actionctx_pulladdonsfromapi_with_user() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),

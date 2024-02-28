@@ -3,6 +3,7 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
 use crate::types::addon::{Descriptor, DescriptorFlags, Manifest};
+use crate::types::addons_settings::AddonsSettingsBucket;
 use crate::types::api::{APIResult, SuccessResponse};
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
@@ -108,6 +109,7 @@ fn actionctx_uninstalladdon() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -221,6 +223,7 @@ fn actionctx_uninstalladdon_with_user() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -314,6 +317,7 @@ fn actionctx_uninstalladdon_protected() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -390,6 +394,7 @@ fn actionctx_uninstalladdon_not_installed() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -474,6 +479,7 @@ fn actionctx_uninstalladdon_streams_bucket() {
                 profile,
                 LibraryBucket::default(),
                 streams,
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),

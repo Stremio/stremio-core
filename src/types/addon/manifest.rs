@@ -142,6 +142,12 @@ impl Manifest {
             }
         }
     }
+
+    pub fn find_catalog(&self, id: &String, r#type: &String) -> Option<&ManifestCatalog> {
+        self.catalogs
+            .iter()
+            .find(|catalog| catalog.id == *id && catalog.r#type == *r#type)
+    }
 }
 
 #[serde_as]

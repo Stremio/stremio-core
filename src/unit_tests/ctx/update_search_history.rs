@@ -11,9 +11,9 @@ use crate::{
         Env, Runtime, RuntimeAction,
     },
     types::{
-        addon::ExtraValue, events::DismissedEventsBucket, library::LibraryBucket,
-        notifications::NotificationsBucket, profile::Profile, search_history::SearchHistoryBucket,
-        streams::StreamsBucket,
+        addon::ExtraValue, addons_settings::AddonsSettingsBucket, events::DismissedEventsBucket,
+        library::LibraryBucket, notifications::NotificationsBucket, profile::Profile,
+        search_history::SearchHistoryBucket, streams::StreamsBucket,
     },
     unit_tests::{TestEnv, STORAGE},
 };
@@ -33,6 +33,7 @@ fn test_search_history_update() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        AddonsSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -107,6 +108,7 @@ fn test_search_history_clear_items() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        AddonsSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),

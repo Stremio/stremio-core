@@ -2,6 +2,7 @@ use crate::constants::PROFILE_STORAGE_KEY;
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Runtime, RuntimeAction};
+use crate::types::addons_settings::AddonsSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -28,6 +29,7 @@ fn actionctx_updatesettings() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        AddonsSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -87,6 +89,7 @@ fn actionctx_updatesettings_not_changed() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),

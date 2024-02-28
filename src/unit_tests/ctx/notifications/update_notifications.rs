@@ -30,6 +30,7 @@ use crate::{
             Descriptor, Manifest, ManifestCatalog, ManifestExtra, ResourcePath, ResourceRequest,
             ResourceResponse,
         },
+        addons_settings::AddonsSettingsBucket,
         events::DismissedEventsBucket,
         library::{LibraryBucket, LibraryItem, LibraryItemState},
         notifications::{NotificationItem, NotificationsBucket},
@@ -239,6 +240,7 @@ fn test_pull_notifications_and_play_in_player() {
                     }],
                 ),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -389,6 +391,7 @@ fn test_pull_notifications_test_cases() {
                     },
                     LibraryBucket::new(None, test.library_items),
                     StreamsBucket::default(),
+                    AddonsSettingsBucket::default(),
                     NotificationsBucket::new::<TestEnv>(None, test.notification_items),
                     SearchHistoryBucket::default(),
                     DismissedEventsBucket::default(),
@@ -486,6 +489,7 @@ fn test_dismiss_notification() {
                     ],
                 ),
                 StreamsBucket::default(),
+                AddonsSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(
                     None,
                     vec![
