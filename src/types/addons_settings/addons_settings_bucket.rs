@@ -128,7 +128,10 @@ impl AddonsSettingsBucket {
         addon: &Descriptor,
     ) -> bool {
         let key = AddonSettingsKey::from(addon);
-        self.get_from(category, key).iter().any(|item| !item.hidden)
+        match self.get_from(category, key) {
+            Some(item) => item.hidden,
+            None => false,
+        }
     }
 
     pub fn is_addon_catalog_hidden_from(
@@ -138,7 +141,10 @@ impl AddonsSettingsBucket {
         catalog: &ManifestCatalog,
     ) -> bool {
         let key = AddonSettingsKey::from((addon, catalog));
-        self.get_from(category, key).iter().any(|item| !item.hidden)
+        match self.get_from(category, key) {
+            Some(item) => item.hidden,
+            None => false,
+        }
     }
 
     pub fn get_addon_position_from(
@@ -147,7 +153,10 @@ impl AddonsSettingsBucket {
         addon: &Descriptor,
     ) -> Option<usize> {
         let key = AddonSettingsKey::from(addon);
-        self.get_from(category, key).map(|item| item.position)
+        match self.get_from(category, key) {
+            Some(item) => Some(item.position),
+            None => Some(0),
+        }
     }
 
     pub fn get_addon_catalog_position_from(
@@ -157,6 +166,9 @@ impl AddonsSettingsBucket {
         catalog: &ManifestCatalog,
     ) -> Option<usize> {
         let key = AddonSettingsKey::from((addon, catalog));
-        self.get_from(category, key).map(|item| item.position)
+        match self.get_from(category, key) {
+            Some(item) => Some(item.position),
+            None => Some(0),
+        }
     }
 }
