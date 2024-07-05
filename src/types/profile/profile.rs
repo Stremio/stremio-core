@@ -61,8 +61,7 @@ impl Profile {
         self.auth
             .as_ref()
             .and_then(|auth| {
-                auth
-                    .user
+                auth.user
                     .premium_expire
                     .map(|premium_expire| premium_expire > E::now())
             })

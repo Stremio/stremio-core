@@ -24,31 +24,33 @@ pub fn update_addons_settings<E: Env + 'static>(
             *addons_settings = next_addons_settings;
             Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonPosition(category, key, position))) if profile.has_premium::<E>() => {
-            addons_settings
-                .items
-                .get(category)
-                .map(|items| {
-                    items
-                        .iter()
-                        .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
-                        .map(|(k, ..)| k.to_owned())
-                        .filter(|k| k != key)
-                        .collect_vec()
-                })
-                .map(|mut sorted_keys| {
-                    sorted_keys.insert(position.to_owned(), key.to_owned());
+        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonPosition(category, key, position)))
+            if profile.has_premium::<E>() =>
+        {
+            let filtered_keys = addons_settings.items.get(category).map(|items| {
+                items
+                    .iter()
+                    .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
+                    .map(|(k, ..)| k.to_owned())
+                    .filter(|k| k != key)
+                    .collect_vec()
+            });
 
-                    sorted_keys.iter().enumerate().for_each(|(index, key)| {
-                        addons_settings.modify_item_from(category, key, |item| {
-                            item.position = index;
-                        });
+            if let Some(mut filtered_keys) = filtered_keys {
+                filtered_keys.insert(position.to_owned(), key.to_owned());
+
+                filtered_keys.iter().enumerate().for_each(|(index, key)| {
+                    addons_settings.modify_item_from(category, key, |item| {
+                        item.position = index;
                     });
                 });
+            }
 
             Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonVisibility(category, key, state))) if profile.has_premium::<E>() => {
+        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonVisibility(category, key, state)))
+            if profile.has_premium::<E>() =>
+        {
             addons_settings.modify_item_from(category, key, |item| {
                 item.hidden = !state;
             });
