@@ -49,8 +49,8 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
-    UpdateAddonPosition(ContentSettingsCategory, ContentSettingsKey, usize),
-    UpdateAddonVisibility(ContentSettingsCategory, ContentSettingsKey, bool),
+    UpdateContentPosition(ContentSettingsCategory, ContentSettingsKey, usize),
+    UpdateContentVisibility(ContentSettingsCategory, ContentSettingsKey, bool),
     ClearSearchHistory,
     PushUserToAPI,
     PullUserFromAPI,

@@ -24,7 +24,7 @@ pub fn update_content_settings<E: Env + 'static>(
             *content_settings = next_content_settings;
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonPosition(category, key, position)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition(category, key, position)))
             if profile.has_premium::<E>() =>
         {
             let filtered_keys = content_settings.items.get(category).map(|items| {
@@ -48,7 +48,7 @@ pub fn update_content_settings<E: Env + 'static>(
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonVisibility(category, key, state)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility(category, key, state)))
             if profile.has_premium::<E>() =>
         {
             content_settings.modify_item_from(category, key, |item| {
