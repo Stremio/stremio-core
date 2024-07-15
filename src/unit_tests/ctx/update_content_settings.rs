@@ -4,14 +4,14 @@ use crate::{
     models::ctx::Ctx,
     runtime::Runtime,
     types::{
-        addons_settings::AddonsSettingsBucket,
+        content_settings::ContentSettingsBucket,
         profile::{Auth, AuthKey, Profile},
     },
     unit_tests::TestEnv,
 };
 
 #[test]
-fn test_update_catalog_settings_position() {
+fn test_update_content_settings_position() {
     #[derive(Model, Clone, Debug)]
     #[model(TestEnv)]
     struct TestModel {
@@ -20,7 +20,7 @@ fn test_update_catalog_settings_position() {
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 
-    let addons_settings = AddonsSettingsBucket::default();
+    let content_settings = ContentSettingsBucket::default();
 
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
@@ -32,7 +32,7 @@ fn test_update_catalog_settings_position() {
                     }),
                     ..Default::default()
                 },
-                addons_settings,
+                content_settings,
                 ..Ctx::default()
             },
         },
@@ -41,5 +41,5 @@ fn test_update_catalog_settings_position() {
     );
 
     println!("{:?}", runtime.model().unwrap().ctx.profile.addons);
-    println!("{:?}", runtime.model().unwrap().ctx.addons_settings.items);
+    println!("{:?}", runtime.model().unwrap().ctx.content_settings.items);
 }

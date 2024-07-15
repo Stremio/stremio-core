@@ -1,5 +1,5 @@
-mod update_addons_settings;
-use update_addons_settings::*;
+mod update_content_settings;
+use update_content_settings::*;
 
 mod update_events;
 use update_events::*;

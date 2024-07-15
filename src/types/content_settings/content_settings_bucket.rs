@@ -6,18 +6,18 @@ use serde_with::serde_as;
 use url::Url;
 
 use crate::types::addon::{Descriptor, ManifestCatalog};
-use crate::types::addons_settings::AddonSettings;
+use crate::types::content_settings::ContentSettings;
 use crate::types::profile::UID;
 
 #[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AddonSettingsKey {
+pub struct ContentSettingsKey {
     pub transport_url: Url,
     pub id: Option<String>,
     pub r#type: Option<String>,
 }
 
-impl From<(&Descriptor, &ManifestCatalog)> for AddonSettingsKey {
+impl From<(&Descriptor, &ManifestCatalog)> for ContentSettingsKey {
     fn from((descriptor, manifest_catalog): (&Descriptor, &ManifestCatalog)) -> Self {
         Self {
             transport_url: descriptor.transport_url.to_owned(),
@@ -27,7 +27,7 @@ impl From<(&Descriptor, &ManifestCatalog)> for AddonSettingsKey {
     }
 }
 
-impl From<&Descriptor> for AddonSettingsKey {
+impl From<&Descriptor> for ContentSettingsKey {
     fn from(descriptor: &Descriptor) -> Self {
         Self {
             transport_url: descriptor.transport_url.to_owned(),
@@ -38,7 +38,7 @@ impl From<&Descriptor> for AddonSettingsKey {
 }
 
 #[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
-pub enum AddonsSettingsCategory {
+pub enum ContentSettingsCategory {
     All,
     Board,
     Search,
@@ -47,30 +47,30 @@ pub enum AddonsSettingsCategory {
 
 #[serde_as]
 #[derive(Default, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
-pub struct AddonsSettingsBucket {
+pub struct ContentSettingsBucket {
     pub uid: UID,
     #[serde_as(as = "Vec<(_, Vec<(_, _)>)>")]
-    pub items: HashMap<AddonsSettingsCategory, HashMap<AddonSettingsKey, AddonSettings>>,
+    pub items: HashMap<ContentSettingsCategory, HashMap<ContentSettingsKey, ContentSettings>>,
 }
 
-impl AddonsSettingsBucket {
+impl ContentSettingsBucket {
     pub fn new(uid: UID) -> Self {
         let mut items = HashMap::new();
-        items.insert(AddonsSettingsCategory::Board, HashMap::new());
-        items.insert(AddonsSettingsCategory::Search, HashMap::new());
-        items.insert(AddonsSettingsCategory::Streams, HashMap::new());
+        items.insert(ContentSettingsCategory::Board, HashMap::new());
+        items.insert(ContentSettingsCategory::Search, HashMap::new());
+        items.insert(ContentSettingsCategory::Streams, HashMap::new());
 
         Self { uid, items }
     }
 
     pub fn add_item_to(
         &mut self,
-        category: AddonsSettingsCategory,
-        key: AddonSettingsKey,
-        value: AddonSettings,
+        category: ContentSettingsCategory,
+        key: ContentSettingsKey,
+        value: ContentSettings,
     ) {
         match category {
-            AddonsSettingsCategory::All => {
+            ContentSettingsCategory::All => {
                 self.items.iter_mut().for_each(|(.., items)| {
                     items.entry(key.to_owned()).or_insert(value.to_owned());
                 });
@@ -85,23 +85,23 @@ impl AddonsSettingsBucket {
 
     pub fn modify_item_from<F>(
         &mut self,
-        category: &AddonsSettingsCategory,
-        key: &AddonSettingsKey,
+        category: &ContentSettingsCategory,
+        key: &ContentSettingsKey,
         f: F,
     ) where
-        F: FnOnce(&mut AddonSettings),
+        F: FnOnce(&mut ContentSettings),
     {
         self.items.entry(category.to_owned()).and_modify(|items| {
             items.entry(key.to_owned()).and_modify(f);
         });
     }
 
-    pub fn retain_items_from<F: Copy>(&mut self, category: &AddonsSettingsCategory, f: F)
+    pub fn retain_items_from<F: Copy>(&mut self, category: &ContentSettingsCategory, f: F)
     where
-        F: FnMut(&AddonSettingsKey, &mut AddonSettings) -> bool,
+        F: FnMut(&ContentSettingsKey, &mut ContentSettings) -> bool,
     {
         match category {
-            AddonsSettingsCategory::All => {
+            ContentSettingsCategory::All => {
                 self.items
                     .iter_mut()
                     .for_each(|(.., items)| items.retain(f));
@@ -116,18 +116,18 @@ impl AddonsSettingsBucket {
 
     pub fn get_from(
         &self,
-        category: &AddonsSettingsCategory,
-        key: AddonSettingsKey,
-    ) -> Option<&AddonSettings> {
+        category: &ContentSettingsCategory,
+        key: ContentSettingsKey,
+    ) -> Option<&ContentSettings> {
         self.items.get(category).and_then(|items| items.get(&key))
     }
 
     pub fn is_addon_hidden_from(
         &self,
-        category: &AddonsSettingsCategory,
+        category: &ContentSettingsCategory,
         addon: &Descriptor,
     ) -> bool {
-        let key = AddonSettingsKey::from(addon);
+        let key = ContentSettingsKey::from(addon);
         match self.get_from(category, key) {
             Some(item) => item.hidden,
             None => false,
@@ -136,11 +136,11 @@ impl AddonsSettingsBucket {
 
     pub fn is_addon_catalog_hidden_from(
         &self,
-        category: &AddonsSettingsCategory,
+        category: &ContentSettingsCategory,
         addon: &Descriptor,
         catalog: &ManifestCatalog,
     ) -> bool {
-        let key = AddonSettingsKey::from((addon, catalog));
+        let key = ContentSettingsKey::from((addon, catalog));
         match self.get_from(category, key) {
             Some(item) => item.hidden,
             None => false,
@@ -149,10 +149,10 @@ impl AddonsSettingsBucket {
 
     pub fn get_addon_position_from(
         &self,
-        category: &AddonsSettingsCategory,
+        category: &ContentSettingsCategory,
         addon: &Descriptor,
     ) -> Option<usize> {
-        let key = AddonSettingsKey::from(addon);
+        let key = ContentSettingsKey::from(addon);
         match self.get_from(category, key) {
             Some(item) => Some(item.position),
             None => Some(0),
@@ -161,11 +161,11 @@ impl AddonsSettingsBucket {
 
     pub fn get_addon_catalog_position_from(
         &self,
-        category: &AddonsSettingsCategory,
+        category: &ContentSettingsCategory,
         addon: &Descriptor,
         catalog: &ManifestCatalog,
     ) -> Option<usize> {
-        let key = AddonSettingsKey::from((addon, catalog));
+        let key = ContentSettingsKey::from((addon, catalog));
         match self.get_from(category, key) {
             Some(item) => Some(item.position),
             None => Some(0),

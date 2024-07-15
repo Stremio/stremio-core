@@ -1,6 +1,6 @@
 use crate::addon_transport::{AddonHTTPTransport, AddonTransport, UnsupportedTransport};
 use crate::constants::{
-    ADDONS_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
+    CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
     LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY,
     SEARCH_HISTORY_STORAGE_KEY, STREAMS_STORAGE_KEY,
 };
@@ -599,7 +599,7 @@ fn migrate_storage_schema_to_v14<E: Env>() -> TryEnvFuture<()> {
 }
 
 fn migrate_storage_schema_to_v15<E: Env>() -> TryEnvFuture<()> {
-    E::set_storage::<()>(ADDONS_SETTINGS_STORAGE_KEY, None)
+    E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&15)))
         .boxed_env()
 }

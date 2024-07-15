@@ -3,7 +3,7 @@ use std::ops::Range;
 use serde::Deserialize;
 use url::Url;
 
-use crate::types::addons_settings::{AddonSettingsKey, AddonsSettingsCategory};
+use crate::types::content_settings::{ContentSettingsKey, ContentSettingsCategory};
 use crate::types::streams::StreamItemState;
 use crate::{
     models::{
@@ -49,8 +49,8 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
-    UpdateAddonPosition(AddonsSettingsCategory, AddonSettingsKey, usize),
-    UpdateAddonVisibility(AddonsSettingsCategory, AddonSettingsKey, bool),
+    UpdateAddonPosition(ContentSettingsCategory, ContentSettingsKey, usize),
+    UpdateAddonVisibility(ContentSettingsCategory, ContentSettingsKey, bool),
     ClearSearchHistory,
     PushUserToAPI,
     PullUserFromAPI,

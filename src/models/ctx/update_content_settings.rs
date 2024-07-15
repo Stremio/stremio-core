@@ -2,32 +2,32 @@ use enclose::enclose;
 use futures::FutureExt;
 use itertools::Itertools;
 
-use crate::constants::{ADDONS_SETTINGS_STORAGE_KEY, CATALOG_RESOURCE_NAME, STREAM_RESOURCE_NAME};
+use crate::constants::{CATALOG_RESOURCE_NAME, CONTENT_SETTINGS_STORAGE_KEY, STREAM_RESOURCE_NAME};
 use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::addon::ManifestResource;
-use crate::types::addons_settings::{
-    AddonSettings, AddonSettingsKey, AddonsSettingsBucket, AddonsSettingsCategory,
+use crate::types::content_settings::{
+    ContentSettings, ContentSettingsKey, ContentSettingsBucket, ContentSettingsCategory,
 };
 use crate::types::profile::Profile;
 
-pub fn update_addons_settings<E: Env + 'static>(
-    addons_settings: &mut AddonsSettingsBucket,
+pub fn update_content_settings<E: Env + 'static>(
+    content_settings: &mut ContentSettingsBucket,
     profile: &mut Profile,
     status: &CtxStatus,
     msg: &Msg,
 ) -> Effects {
     match msg {
         Msg::Action(Action::Ctx(ActionCtx::Logout)) | Msg::Internal(Internal::Logout) => {
-            let next_addons_settings = AddonsSettingsBucket::default();
-            *addons_settings = next_addons_settings;
-            Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
+            let next_content_settings = ContentSettingsBucket::default();
+            *content_settings = next_content_settings;
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateAddonPosition(category, key, position)))
             if profile.has_premium::<E>() =>
         {
-            let filtered_keys = addons_settings.items.get(category).map(|items| {
+            let filtered_keys = content_settings.items.get(category).map(|items| {
                 items
                     .iter()
                     .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
@@ -40,29 +40,29 @@ pub fn update_addons_settings<E: Env + 'static>(
                 filtered_keys.insert(position.to_owned(), key.to_owned());
 
                 filtered_keys.iter().enumerate().for_each(|(index, key)| {
-                    addons_settings.modify_item_from(category, key, |item| {
+                    content_settings.modify_item_from(category, key, |item| {
                         item.position = index;
                     });
                 });
             }
 
-            Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateAddonVisibility(category, key, state)))
             if profile.has_premium::<E>() =>
         {
-            addons_settings.modify_item_from(category, key, |item| {
+            content_settings.modify_item_from(category, key, |item| {
                 item.hidden = !state;
             });
 
-            Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Internal(Internal::UninstallAddon(addon)) => {
-            addons_settings.retain_items_from(&AddonsSettingsCategory::All, |key, _| {
+            content_settings.retain_items_from(&ContentSettingsCategory::All, |key, _| {
                 key.transport_url != addon.transport_url
             });
 
-            Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Internal(Internal::ProfileChanged) if profile.has_premium::<E>() => {
             profile
@@ -87,10 +87,10 @@ pub fn update_addons_settings<E: Env + 'static>(
                 })
                 .enumerate()
                 .for_each(|(index, (descriptor, manifest_catalog))| {
-                    addons_settings.add_item_to(
-                        AddonsSettingsCategory::Board,
-                        AddonSettingsKey::from((&descriptor, &manifest_catalog)),
-                        AddonSettings {
+                    content_settings.add_item_to(
+                        ContentSettingsCategory::Board,
+                        ContentSettingsKey::from((&descriptor, &manifest_catalog)),
+                        ContentSettings {
                             position: index,
                             hidden: false,
                         },
@@ -110,10 +110,10 @@ pub fn update_addons_settings<E: Env + 'static>(
                 })
                 .enumerate()
                 .for_each(|(index, (descriptor, manifest_catalog))| {
-                    addons_settings.add_item_to(
-                        AddonsSettingsCategory::Search,
-                        AddonSettingsKey::from((&descriptor, &manifest_catalog)),
-                        AddonSettings {
+                    content_settings.add_item_to(
+                        ContentSettingsCategory::Search,
+                        ContentSettingsKey::from((&descriptor, &manifest_catalog)),
+                        ContentSettings {
                             position: index,
                             hidden: false,
                         },
@@ -135,28 +135,28 @@ pub fn update_addons_settings<E: Env + 'static>(
                 })
                 .enumerate()
                 .for_each(|(index, descriptor)| {
-                    addons_settings.add_item_to(
-                        AddonsSettingsCategory::Streams,
-                        AddonSettingsKey::from(descriptor),
-                        AddonSettings {
+                    content_settings.add_item_to(
+                        ContentSettingsCategory::Streams,
+                        ContentSettingsKey::from(descriptor),
+                        ContentSettings {
                             position: index,
                             hidden: false,
                         },
                     );
                 });
 
-            Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
-        Msg::Internal(Internal::AddonsSettingsChanged) => {
-            Effects::one(push_catalogs_order_to_storage::<E>(addons_settings)).unchanged()
+        Msg::Internal(Internal::ContentSettingsChanged) => {
+            Effects::one(push_catalogs_order_to_storage::<E>(content_settings)).unchanged()
         }
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
                 if loading_auth_request == auth_request =>
             {
-                let next_addons_settings = AddonsSettingsBucket::new(Some(auth.user.id.to_owned()));
-                *addons_settings = next_addons_settings;
-                Effects::msg(Msg::Internal(Internal::AddonsSettingsChanged))
+                let next_content_settings = ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
+                *content_settings = next_content_settings;
+                Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
             }
             _ => Effects::none().unchanged(),
         },
@@ -165,12 +165,12 @@ pub fn update_addons_settings<E: Env + 'static>(
 }
 
 fn push_catalogs_order_to_storage<E: Env + 'static>(
-    addons_settings: &AddonsSettingsBucket,
+    content_settings: &ContentSettingsBucket,
 ) -> Effect {
     EffectFuture::Sequential(
-        E::set_storage(ADDONS_SETTINGS_STORAGE_KEY, Some(&addons_settings))
+        E::set_storage(CONTENT_SETTINGS_STORAGE_KEY, Some(&content_settings))
             .map(
-                enclose!((addons_settings.uid => uid) move |result| match result {
+                enclose!((content_settings.uid => uid) move |result| match result {
                     Ok(_) => Msg::Event(Event::CatalogsPushedToStorage { uid }),
                     Err(error) => Msg::Event(Event::Error {
                         error: CtxError::from(error),

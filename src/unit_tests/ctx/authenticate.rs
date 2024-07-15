@@ -1,4 +1,4 @@
-use crate::types::addons_settings::AddonsSettingsBucket;
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::search_history::SearchHistoryBucket;
@@ -91,7 +91,7 @@ fn actionctx_authenticate_login() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
-        AddonsSettingsBucket::default(),
+        ContentSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -299,7 +299,7 @@ fn actionctx_authenticate_login_with_token() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
-        AddonsSettingsBucket::default(),
+        ContentSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -506,7 +506,7 @@ fn actionctx_authenticate_register() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
-        AddonsSettingsBucket::default(),
+        ContentSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),

@@ -2,7 +2,7 @@ use crate::constants::{LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, PROFILE_
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
-use crate::types::addons_settings::AddonsSettingsBucket;
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::api::{APIResult, SuccessResponse};
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
@@ -87,7 +87,7 @@ fn actionctx_logout() {
                 profile,
                 library,
                 StreamsBucket::default(),
-                AddonsSettingsBucket::default(),
+                ContentSettingsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),

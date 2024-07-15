@@ -4,7 +4,7 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionLoad};
 use crate::runtime::{EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture};
 use crate::types::addon::{ExtraValue, ResourcePath, ResourceRequest, ResourceResponse};
-use crate::types::addons_settings::AddonsSettingsBucket;
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -51,7 +51,7 @@ fn default_catalog() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
-        AddonsSettingsBucket::default(),
+        ContentSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -153,7 +153,7 @@ fn search_catalog() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
-        AddonsSettingsBucket::default(),
+        ContentSettingsBucket::default(),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),

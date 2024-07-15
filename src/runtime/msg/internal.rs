@@ -86,8 +86,8 @@ pub enum Internal {
     SearchHistoryChanged,
     /// User notifications have changed
     NotificationsChanged,
-    /// Addons settings have changed
-    AddonsSettingsChanged,
+    /// Content settings have changed
+    ContentSettingsChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,
