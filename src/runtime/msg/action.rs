@@ -3,7 +3,7 @@ use std::ops::Range;
 use serde::Deserialize;
 use url::Url;
 
-use crate::types::content_settings::{ContentSettingsKey, ContentSettingsCategory};
+use crate::types::content_settings::{ContentSettingsCategory, ContentSettingsKey};
 use crate::types::streams::StreamItemState;
 use crate::{
     models::{

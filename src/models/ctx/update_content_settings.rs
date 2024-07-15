@@ -8,7 +8,7 @@ use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, M
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::addon::ManifestResource;
 use crate::types::content_settings::{
-    ContentSettings, ContentSettingsKey, ContentSettingsBucket, ContentSettingsCategory,
+    ContentSettings, ContentSettingsBucket, ContentSettingsCategory, ContentSettingsKey,
 };
 use crate::types::profile::Profile;
 
@@ -154,7 +154,8 @@ pub fn update_content_settings<E: Env + 'static>(
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
                 if loading_auth_request == auth_request =>
             {
-                let next_content_settings = ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
+                let next_content_settings =
+                    ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
                 *content_settings = next_content_settings;
                 Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
             }

@@ -147,7 +147,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for CatalogsWithExtra {
                     )
                 })
                 .unwrap_or_else(|| Effects::none().unchanged()),
-            Msg::Internal(Internal::ProfileChanged) | Msg::Internal(Internal::ContentSettingsChanged) => {
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) => {
                 catalogs_update::<E>(&mut self.catalogs, &self.selected, None, &ctx.profile)
             }
             _ => Effects::none().unchanged(),
