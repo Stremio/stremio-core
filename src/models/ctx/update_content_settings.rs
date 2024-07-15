@@ -58,9 +58,8 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Internal(Internal::UninstallAddon(addon)) => {
-            content_settings.retain_items_from(&ContentSettingsCategory::All, |key, _| {
-                key.transport_url != addon.transport_url
-            });
+            content_settings
+                .retain_items_from_all(|key, _| key.transport_url != addon.transport_url);
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }

@@ -39,7 +39,6 @@ impl From<&Descriptor> for ContentSettingsKey {
 
 #[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
 pub enum ContentSettingsCategory {
-    All,
     Board,
     Search,
     Streams,
@@ -69,18 +68,9 @@ impl ContentSettingsBucket {
         key: ContentSettingsKey,
         value: ContentSettings,
     ) {
-        match category {
-            ContentSettingsCategory::All => {
-                self.items.iter_mut().for_each(|(.., items)| {
-                    items.entry(key.to_owned()).or_insert(value.to_owned());
-                });
-            }
-            other => {
-                self.items.entry(other).and_modify(|items| {
-                    items.entry(key).or_insert(value);
-                });
-            }
-        }
+        self.items.entry(category).and_modify(|items| {
+            items.entry(key).or_insert(value);
+        });
     }
 
     pub fn modify_item_from<F>(
@@ -96,22 +86,13 @@ impl ContentSettingsBucket {
         });
     }
 
-    pub fn retain_items_from<F: Copy>(&mut self, category: &ContentSettingsCategory, f: F)
+    pub fn retain_items_from_all<F: Copy>(&mut self, f: F)
     where
         F: FnMut(&ContentSettingsKey, &mut ContentSettings) -> bool,
     {
-        match category {
-            ContentSettingsCategory::All => {
-                self.items
-                    .iter_mut()
-                    .for_each(|(.., items)| items.retain(f));
-            }
-            other => {
-                self.items
-                    .entry(other.to_owned())
-                    .and_modify(|items| items.retain(f));
-            }
-        }
+        self.items
+            .iter_mut()
+            .for_each(|(.., items)| items.retain(f));
     }
 
     pub fn get_from(
