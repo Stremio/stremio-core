@@ -18,7 +18,7 @@ use stremio_core::{
         streaming_server::StreamingServer,
     },
     runtime::Env,
-    types::library::LibraryItem,
+    types::{content_settings::ContentSettingsCategory, library::LibraryItem},
 };
 
 mod model {
@@ -231,6 +231,21 @@ pub fn serialize_meta_details(
                     .iter()
                     .find(|addon| addon.transport_url == streams.request.base)
                     .map(|addon| (streams, addon))
+            })
+            .filter(|(.., addon)| {
+                !ctx.content_settings
+                    .is_addon_hidden_from(&ContentSettingsCategory::Streams, addon.to_owned())
+            })
+            .sorted_by(|a, b| {
+                let a_position = ctx
+                    .content_settings
+                    .get_addon_position_from(&ContentSettingsCategory::Streams, a.1);
+
+                let b_position = ctx
+                    .content_settings
+                    .get_addon_position_from(&ContentSettingsCategory::Streams, b.1);
+
+                Ord::cmp(&a_position, &b_position)
             })
             .map(|(streams, addon)| model::ResourceLoadable {
                 content: match streams {

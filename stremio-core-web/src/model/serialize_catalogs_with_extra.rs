@@ -6,6 +6,7 @@ use stremio_core::deep_links::{DiscoverDeepLinks, MetaItemDeepLinks};
 use stremio_core::models::catalogs_with_extra::{CatalogsWithExtra, Selected};
 use stremio_core::models::common::Loadable;
 use stremio_core::models::ctx::Ctx;
+use stremio_core::types::content_settings::ContentSettingsCategory;
 use stremio_core::types::resource::PosterShape;
 use wasm_bindgen::JsValue;
 
@@ -54,6 +55,18 @@ pub fn serialize_catalogs_with_extra(
     catalogs_with_extra: &CatalogsWithExtra,
     ctx: &Ctx,
 ) -> JsValue {
+    let content_settings_category = catalogs_with_extra
+        .selected
+        .as_ref()
+        .and_then(|selected| {
+            selected
+                .extra
+                .iter()
+                .find(|extra_value| extra_value.name == "search")
+        })
+        .map_or(ContentSettingsCategory::Board, |_| {
+            ContentSettingsCategory::Search
+        });
     <JsValue as JsValueSerdeExt>::from_serde(&model::CatalogsWithExtra {
         selected: &catalogs_with_extra.selected,
         catalogs: catalogs_with_extra
@@ -76,6 +89,28 @@ pub fn serialize_catalogs_with_extra(
                             })
                             .map(|manifest_catalog| (addon, manifest_catalog, catalog))
                     })
+            })
+            .filter(|(addon, manifest_catalog, ..)| {
+                !ctx.content_settings.is_addon_catalog_hidden_from(
+                    &content_settings_category,
+                    addon.to_owned(),
+                    manifest_catalog.to_owned(),
+                )
+            })
+            .sorted_by(|a, b| {
+                let a_position = ctx.content_settings.get_addon_catalog_position_from(
+                    &content_settings_category,
+                    a.0,
+                    a.1,
+                );
+
+                let b_position = ctx.content_settings.get_addon_catalog_position_from(
+                    &content_settings_category,
+                    b.0,
+                    b.1,
+                );
+
+                Ord::cmp(&a_position, &b_position)
             })
             .map(
                 |(addon, manifest_catalog, catalog)| model::ResourceLoadable {
