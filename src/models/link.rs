@@ -10,7 +10,6 @@ use derive_more::From;
 use enclose::enclose;
 use futures::{future, FutureExt, TryFutureExt};
 use serde::Serialize;
-use std::convert::TryFrom;
 use std::fmt;
 
 #[derive(Clone, PartialEq, From, Serialize, Debug)]
@@ -117,8 +116,8 @@ fn create_code<E: Env + 'static>() -> Effect {
         fetch_api::<E, _, _, LinkCodeResponse>(&LinkRequest::Create)
             .map_err(LinkError::from)
             .and_then(|result| match result {
-                APIResult::Ok { result } => future::ok(result),
-                APIResult::Err { error } => future::err(LinkError::from(error)),
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(LinkError::from(error)),
             })
             .map(|result| Msg::Internal(Internal::LinkCodeResult(result)))
             .boxed_env(),
@@ -133,8 +132,8 @@ fn read_data<E: Env + 'static>(code: &str) -> Effect {
         })
         .map_err(LinkError::from)
         .and_then(|result| match result {
-            APIResult::Ok { result } => future::ok(result),
-            APIResult::Err { error } => future::err(LinkError::from(error)),
+            APIResult::Ok(result) => future::ok(result),
+            APIResult::Err(error) => future::err(LinkError::from(error)),
         })
         .map(enclose!((code.to_owned() => code) move |result| {
             Msg::Internal(Internal::LinkDataResult(code, result))

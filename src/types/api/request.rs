@@ -13,9 +13,30 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 pub trait FetchRequestParams<T> {
+    /// Version path prefix for the request
+    const VERSION: &'static str = "";
+
     fn endpoint(&self) -> Url;
     fn method(&self) -> Method;
     fn path(&self) -> String;
+
+    /// Returns the versioned path for the API request.
+    ///
+    /// In case of v1 we do not have any prefix and the default [`FetchRequestParams::VERSION`] is an empty string.
+    ///
+    /// V1 path: `create`
+    /// V2 path: `v2/create` (where version prefix is `"v2"`)
+    fn version_path(&self) -> String {
+        if Self::VERSION.is_empty() {
+            self.path()
+        } else {
+            format!(
+                "{version}/{path}",
+                version = Self::VERSION,
+                path = &self.path(),
+            )
+        }
+    }
     fn query(&self) -> Option<String>;
     fn body(self) -> T;
 }
@@ -131,6 +152,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
         match self {
             APIRequest::Auth(AuthRequest::Login { .. }) => "login".to_owned(),
             APIRequest::Auth(AuthRequest::LoginWithToken { .. }) => "loginWithToken".to_owned(),
+            APIRequest::Auth(AuthRequest::Facebook { .. }) => "authWithFacebook".to_owned(),
             APIRequest::Auth(AuthRequest::Register { .. }) => "register".to_owned(),
             APIRequest::Logout { .. } => "logout".to_owned(),
             APIRequest::AddonCollectionGet { .. } => "addonCollectionGet".to_owned(),
@@ -170,6 +192,9 @@ pub enum AuthRequest {
         password: String,
         gdpr_consent: GDPRConsent,
     },
+    Facebook {
+        token: String,
+    },
     LoginWithToken {
         token: String,
     },
@@ -198,6 +223,10 @@ impl fmt::Debug for AuthRequest {
                 .field("password", &"<SENSITIVE>")
                 .field("gdpr_consent", gdpr_consent)
                 .finish(),
+            Self::Facebook { token: _ } => f
+                .debug_struct("Facebook")
+                .field("token", &"<SENSITIVE>")
+                .finish(),
             Self::LoginWithToken { token: _ } => f
                 .debug_struct("LoginWithToken")
                 .field("token", &"<SENSITIVE>")
@@ -217,8 +246,11 @@ pub enum LinkRequest {
         code: String,
     },
 }
+impl LinkRequest {}
 
 impl FetchRequestParams<()> for LinkRequest {
+    const VERSION: &'static str = "v2";
+
     fn endpoint(&self) -> Url {
         LINK_API_URL.to_owned()
     }
@@ -284,4 +316,39 @@ pub enum DatastoreCommand {
         #[serde(default)]
         changes: Vec<LibraryItem>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use http::Method;
+
+    use crate::types::api::FetchRequestParams;
+
+    #[test]
+    fn test_versioning_of_api_fetch_request_params() {
+        struct V2Request;
+        impl FetchRequestParams<()> for V2Request {
+            const VERSION: &'static str = "v2";
+            fn endpoint(&self) -> url::Url {
+                "https://example.com/".parse().unwrap()
+            }
+
+            fn method(&self) -> Method {
+                Method::POST
+            }
+
+            fn path(&self) -> String {
+                "create".into()
+            }
+
+            fn query(&self) -> Option<String> {
+                None
+            }
+
+            fn body(self) {}
+        }
+
+        let v2 = V2Request;
+        assert_eq!("v2/create", v2.version_path());
+    }
 }

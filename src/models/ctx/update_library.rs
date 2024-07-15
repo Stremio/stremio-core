@@ -146,11 +146,10 @@ pub fn update_library<E: Env + 'static>(
         Msg::Action(Action::Ctx(ActionCtx::LibraryItemMarkAsWatched { id, is_watched })) => {
             match library.items.get(id) {
                 Some(library_item) => {
-                    Effects::msg(Msg::Internal(Internal::LibraryItemMarkAsWatched {
-                        id: library_item.id.clone(),
-                        is_watched: *is_watched,
-                    }))
-                    .unchanged()
+                    let mut library_item = library_item.to_owned();
+                    library_item.mark_as_watched::<E>(*is_watched);
+                    Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
+                        .unchanged()
                 }
                 _ => Effects::none().unchanged(),
             }
@@ -287,23 +286,6 @@ pub fn update_library<E: Env + 'static>(
             }))
             .unchanged(),
         },
-        Msg::Internal(Internal::LibraryItemMarkAsWatched { id, is_watched }) => {
-            match library.items.get(id) {
-                Some(library_item) => {
-                    let mut library_item = library_item.to_owned();
-                    if *is_watched {
-                        library_item.state.times_watched += 1;
-                        library_item.state.last_watched = Some(E::now());
-                    } else {
-                        library_item.state.times_watched = 0;
-                    }
-
-                    Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
-                        .unchanged()
-                }
-                _ => Effects::none().unchanged(),
-            }
-        }
         _ => Effects::none().unchanged(),
     }
 }
@@ -400,8 +382,8 @@ fn push_items_to_api<E: Env + 'static>(items: Vec<LibraryItem>, auth_key: &AuthK
         })
         .map_err(CtxError::from)
         .and_then(|result| match result {
-            APIResult::Ok { result } => future::ok(result),
-            APIResult::Err { error } => future::err(CtxError::from(error)),
+            APIResult::Ok(result) => future::ok(result),
+            APIResult::Err(error) => future::err(CtxError::from(error)),
         })
         .map(move |result| match result {
             Ok(_) => Msg::Event(Event::LibraryItemsPushedToAPI { ids }),
@@ -425,8 +407,8 @@ fn pull_items_from_api<E: Env + 'static>(ids: Vec<String>, auth_key: &AuthKey) -
         fetch_api::<E, _, _, LibraryItemsResponse>(&request)
             .map_err(CtxError::from)
             .and_then(|result| match result {
-                APIResult::Ok { result } => future::ok(result.0),
-                APIResult::Err { error } => future::err(CtxError::from(error)),
+                APIResult::Ok(result) => future::ok(result.0),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
             })
             .map(move |result| Msg::Internal(Internal::LibraryPullResult(request, result)))
             .boxed_env(),
@@ -454,8 +436,8 @@ fn plan_sync_with_api<E: Env + 'static>(library: &LibraryBucket, auth_key: &Auth
         fetch_api::<E, _, _, Vec<LibraryItemModified>>(&request)
             .map_err(CtxError::from)
             .and_then(|result| match result {
-                APIResult::Ok { result } => future::ok(result),
-                APIResult::Err { error } => future::err(CtxError::from(error)),
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
             })
             .map_ok(|remote_mtimes| {
                 remote_mtimes

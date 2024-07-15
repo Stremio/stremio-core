@@ -126,6 +126,14 @@ impl From<(&Stream, Option<&Url>, &Settings)> for ExternalPlayerLink {
                         macos: Some(format!("mpv://{url}")),
                        ..Default::default()
                     }),
+                    "m3u" => Some(OpenPlayerLink {
+                        linux: playlist.to_owned(),
+                        windows: playlist.to_owned(),
+                        macos: playlist.to_owned(),
+                        android: playlist.to_owned(),
+                        ios: playlist.to_owned(),
+                       ..Default::default()
+                    }),
                     _ => None,
                 },
                 None => None,
@@ -317,6 +325,7 @@ impl From<(&MetaItem, &ResourceRequest)> for MetaItemDeepLinks {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoDeepLinks {
+    pub meta_details_videos: String,
     pub meta_details_streams: String,
     pub player: Option<String>,
     pub external_player: Option<ExternalPlayerLink>,
@@ -333,6 +342,11 @@ impl From<(&Video, &ResourceRequest, &Option<Url>, &Settings)> for VideoDeepLink
     ) -> Self {
         let stream = video.stream();
         VideoDeepLinks {
+            meta_details_videos: format!(
+                "stremio:///detail/{}/{}",
+                utf8_percent_encode(&request.path.r#type, URI_COMPONENT_ENCODE_SET),
+                utf8_percent_encode(&request.path.id, URI_COMPONENT_ENCODE_SET),
+            ),
             meta_details_streams: format!(
                 "stremio:///detail/{}/{}/{}",
                 utf8_percent_encode(&request.path.r#type, URI_COMPONENT_ENCODE_SET),
@@ -349,6 +363,59 @@ impl From<(&Video, &ResourceRequest, &Option<Url>, &Settings)> for VideoDeepLink
                         utf8_percent_encode(request.base.as_str(), URI_COMPONENT_ENCODE_SET),
                         utf8_percent_encode(&request.path.r#type, URI_COMPONENT_ENCODE_SET),
                         utf8_percent_encode(&request.path.id, URI_COMPONENT_ENCODE_SET),
+                        utf8_percent_encode(&video.id, URI_COMPONENT_ENCODE_SET)
+                    ))
+                })
+                .transpose()
+                .unwrap_or_else(|error| Some(ErrorLink::from(error).into())),
+            external_player: stream.as_ref().map(|stream| {
+                ExternalPlayerLink::from((stream.as_ref(), streaming_server_url, settings))
+            }),
+        }
+    }
+}
+
+impl
+    From<(
+        &Video,
+        &ResourceRequest,
+        &ResourceRequest,
+        &Option<Url>,
+        &Settings,
+    )> for VideoDeepLinks
+{
+    fn from(
+        (video, stream_request, meta_request, streaming_server_url, settings): (
+            &Video,
+            &ResourceRequest,
+            &ResourceRequest,
+            &Option<Url>,
+            &Settings,
+        ),
+    ) -> Self {
+        let stream = video.stream();
+        VideoDeepLinks {
+            meta_details_videos: format!(
+                "stremio:///detail/{}/{}",
+                utf8_percent_encode(&meta_request.path.r#type, URI_COMPONENT_ENCODE_SET),
+                utf8_percent_encode(&meta_request.path.id, URI_COMPONENT_ENCODE_SET),
+            ),
+            meta_details_streams: format!(
+                "stremio:///detail/{}/{}/{}",
+                utf8_percent_encode(&meta_request.path.r#type, URI_COMPONENT_ENCODE_SET),
+                utf8_percent_encode(&meta_request.path.id, URI_COMPONENT_ENCODE_SET),
+                utf8_percent_encode(&video.id, URI_COMPONENT_ENCODE_SET)
+            ),
+            player: stream
+                .as_ref()
+                .map(|stream| {
+                    Ok::<_, anyhow::Error>(format!(
+                        "stremio:///player/{}/{}/{}/{}/{}/{}",
+                        utf8_percent_encode(&stream.encode()?, URI_COMPONENT_ENCODE_SET),
+                        utf8_percent_encode(stream_request.base.as_str(), URI_COMPONENT_ENCODE_SET),
+                        utf8_percent_encode(meta_request.base.as_str(), URI_COMPONENT_ENCODE_SET),
+                        utf8_percent_encode(&meta_request.path.r#type, URI_COMPONENT_ENCODE_SET),
+                        utf8_percent_encode(&meta_request.path.id, URI_COMPONENT_ENCODE_SET),
                         utf8_percent_encode(&video.id, URI_COMPONENT_ENCODE_SET)
                     ))
                 })
