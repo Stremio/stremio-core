@@ -86,9 +86,9 @@ impl ContentSettingsBucket {
         });
     }
 
-    pub fn retain_items_from_all<F: Copy>(&mut self, f: F)
+    pub fn retain_items_from_all<F>(&mut self, f: F)
     where
-        F: FnMut(&ContentSettingsKey, &mut ContentSettings) -> bool,
+        F: Copy + FnMut(&ContentSettingsKey, &mut ContentSettings) -> bool,
     {
         self.items
             .iter_mut()
