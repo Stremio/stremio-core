@@ -4,7 +4,7 @@ use itertools::Itertools;
 
 use crate::constants::{
     CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, CONTENT_SETTINGS_STORAGE_KEY,
-    LAST_VIDEOS_IDS_EXTRA_NAME, SEARCH_EXTRA_NAME, STREAM_RESOURCE_NAME,
+    LAST_VIDEOS_IDS_EXTRA_NAME, META_RESOURCE_NAME, SEARCH_EXTRA_NAME, STREAM_RESOURCE_NAME,
 };
 use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
@@ -76,8 +76,12 @@ pub fn update_content_settings<E: Env + 'static>(
                         .resources
                         .iter()
                         .any(|resource| match resource {
-                            ManifestResource::Short(name) => *name == CATALOG_RESOURCE_NAME,
-                            ManifestResource::Full { name, .. } => *name == CATALOG_RESOURCE_NAME,
+                            ManifestResource::Short(name) => {
+                                [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&name.as_str())
+                            }
+                            ManifestResource::Full { name, .. } => {
+                                [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&name.as_str())
+                            }
                         })
                 })
                 .flat_map(|addon| {
