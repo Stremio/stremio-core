@@ -301,6 +301,12 @@ impl ManifestCatalog {
         all_supported && required_satisfied
     }
 
+    pub fn any_extra_names_supported(&self, extra_names: &[String]) -> bool {
+        self.extra
+            .iter()
+            .any(|extra| extra_names.contains(&extra.name))
+    }
+
     pub fn default_required_extra(&self) -> Option<Vec<ExtraValue>> {
         self.extra
             .iter()

@@ -2,7 +2,10 @@ use enclose::enclose;
 use futures::FutureExt;
 use itertools::Itertools;
 
-use crate::constants::{CATALOG_RESOURCE_NAME, CONTENT_SETTINGS_STORAGE_KEY, STREAM_RESOURCE_NAME};
+use crate::constants::{
+    CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, CONTENT_SETTINGS_STORAGE_KEY,
+    LAST_VIDEOS_IDS_EXTRA_NAME, SEARCH_EXTRA_NAME, STREAM_RESOURCE_NAME,
+};
 use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
@@ -82,6 +85,13 @@ pub fn update_content_settings<E: Env + 'static>(
                         .manifest
                         .catalogs
                         .iter()
+                        .filter(|catalog| {
+                            !catalog.any_extra_names_supported(&[
+                                SEARCH_EXTRA_NAME.to_owned(),
+                                LAST_VIDEOS_IDS_EXTRA_NAME.to_owned(),
+                                CALENDAR_VIDEOS_IDS_EXTRA_NAME.to_owned(),
+                            ])
+                        })
                         .map(|catalog| (addon.to_owned(), catalog.to_owned()))
                 })
                 .enumerate()
@@ -104,7 +114,9 @@ pub fn update_content_settings<E: Env + 'static>(
                         .manifest
                         .catalogs
                         .iter()
-                        .filter(|catalog| catalog.are_extra_names_supported(&["search".to_owned()]))
+                        .filter(|catalog| {
+                            catalog.are_extra_names_supported(&[SEARCH_EXTRA_NAME.to_owned()])
+                        })
                         .map(|catalog| (addon.to_owned(), catalog.to_owned()))
                 })
                 .enumerate()
