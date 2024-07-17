@@ -9,7 +9,6 @@ use crate::constants::{
 use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::addon::ManifestResource;
 use crate::types::content_settings::{
     ContentSettings, ContentSettingsBucket, ContentSettingsCategory, ContentSettingsKey,
 };
@@ -71,18 +70,9 @@ pub fn update_content_settings<E: Env + 'static>(
                 .addons
                 .iter()
                 .filter(|addon| {
-                    addon
-                        .manifest
-                        .resources
-                        .iter()
-                        .any(|resource| match resource {
-                            ManifestResource::Short(name) => {
-                                [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&name.as_str())
-                            }
-                            ManifestResource::Full { name, .. } => {
-                                [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&name.as_str())
-                            }
-                        })
+                    addon.manifest.resources.iter().any(|resource| {
+                        [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&resource.name())
+                    })
                 })
                 .flat_map(|addon| {
                     addon
@@ -143,10 +133,7 @@ pub fn update_content_settings<E: Env + 'static>(
                         .manifest
                         .resources
                         .iter()
-                        .any(|resource| match resource {
-                            ManifestResource::Short(name) => *name == STREAM_RESOURCE_NAME,
-                            ManifestResource::Full { name, .. } => *name == STREAM_RESOURCE_NAME,
-                        })
+                        .any(|resource| resource.name() == STREAM_RESOURCE_NAME)
                 })
                 .enumerate()
                 .for_each(|(index, descriptor)| {
