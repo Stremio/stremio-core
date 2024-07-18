@@ -3,39 +3,10 @@ use std::hash::Hash;
 
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
-use url::Url;
 
 use crate::types::addon::{Descriptor, ManifestCatalog};
-use crate::types::content_settings::ContentSettings;
+use crate::types::content_settings::{ContentSettings, ContentSettingsKey};
 use crate::types::profile::UID;
-
-#[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContentSettingsKey {
-    pub transport_url: Url,
-    pub id: Option<String>,
-    pub r#type: Option<String>,
-}
-
-impl From<(&Descriptor, &ManifestCatalog)> for ContentSettingsKey {
-    fn from((descriptor, manifest_catalog): (&Descriptor, &ManifestCatalog)) -> Self {
-        Self {
-            transport_url: descriptor.transport_url.to_owned(),
-            id: Some(manifest_catalog.id.to_owned()),
-            r#type: Some(manifest_catalog.r#type.to_owned()),
-        }
-    }
-}
-
-impl From<&Descriptor> for ContentSettingsKey {
-    fn from(descriptor: &Descriptor) -> Self {
-        Self {
-            transport_url: descriptor.transport_url.to_owned(),
-            id: None,
-            r#type: None,
-        }
-    }
-}
 
 #[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
 pub enum ContentSettingsCategory {

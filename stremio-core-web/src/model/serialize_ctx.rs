@@ -17,7 +17,9 @@ mod model {
     use crate::model::deep_links_ext::DeepLinksExt;
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
     use stremio_core::types::addon::{Descriptor, ManifestCatalog};
-    use stremio_core::types::content_settings::{ContentSettings, ContentSettingsCategory};
+    use stremio_core::types::content_settings::{
+        ContentSettings, ContentSettingsCategory, ContentSettingsKey,
+    };
     use stremio_core::types::{
         events::Events, notifications::NotificationItem, profile::Profile, resource::MetaItemId,
     };
@@ -25,6 +27,7 @@ mod model {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct CtxContentSettings<'a> {
+        pub key: &'a ContentSettingsKey,
         pub addon: &'a Descriptor,
         pub catalog: Option<&'a ManifestCatalog>,
         #[serde(flatten)]
@@ -81,10 +84,11 @@ mod model {
                                     (Some(id), Some(r#type)) => addon
                                         .manifest
                                         .find_catalog(id, r#type)
-                                        .map(|catalog| (settings, addon, Some(catalog))),
-                                    _ => Some((settings, addon, None)),
+                                        .map(|catalog| (key, settings, addon, Some(catalog))),
+                                    _ => Some((key, settings, addon, None)),
                                 })
-                                .map(|(settings, addon, catalog)| CtxContentSettings {
+                                .map(|(key, settings, addon, catalog)| CtxContentSettings {
+                                    key,
                                     addon,
                                     catalog,
                                     settings,
