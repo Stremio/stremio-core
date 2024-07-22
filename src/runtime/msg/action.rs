@@ -160,7 +160,7 @@ pub enum ActionPlayer {
         paused: bool,
     },
     /// User has clicked on the next video button.
-    /// Used both by premium and basic users.
+    /// Used by both premium and basic users.
     /// Collects data only from basic non-guests users
     NextVideo,
     /// Video player has ended.
