@@ -529,6 +529,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 };
                 trakt_event_effects.join(update_library_item_effects)
             }
+            // Used by both premium and basic users
+            // Collects data only from basic non-guests users
             Msg::Action(Action::Player(ActionPlayer::NextVideo)) => {
                 let seek_history_effects = seek_update::<E>(
                     self.selected.as_ref(),
