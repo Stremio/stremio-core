@@ -1091,31 +1091,30 @@ fn seek_update<E: Env + 'static>(
 ) -> Effects {
     let has_seeks_or_outro = !seek_history.is_empty() || matches!(outro, Some(outro) if outro > 0);
 
-    let is_premium_user = profile
+    let should_collect_seek_logs = profile
         .auth
         .as_ref()
-        .and_then(|auth| {
-            auth.user
+        .map(|auth| {
+            let premium = auth
+                .user
                 .premium_expire
-                .filter(|premium_expire| premium_expire > &Utc::now())
+                .filter(|premium_expire| premium_expire > &Utc::now());
+
+            // only if user is not premium
+            premium.is_none()
         })
-        .is_some();
+        // and not guest
+        .unwrap_or_default();
+
     let seek_request_effects = match (
         has_seeks_or_outro,
         selected,
         video_params,
         series_info,
         library_item,
-        is_premium_user,
+        should_collect_seek_logs,
     ) {
-        (
-            true,
-            Some(selected),
-            Some(video_params),
-            Some(series_info),
-            Some(library_item),
-            false,
-        ) => {
+        (true, Some(selected), Some(video_params), Some(series_info), Some(library_item), true) => {
             // live streams will not have opensubtitle hash so just relying on URL and Torrent is enough.
             let stream_source_supported = matches!(
                 &selected.stream.source,
