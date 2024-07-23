@@ -298,6 +298,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // we do not have information whether the user is currently
                     // skipping the outro by Unloading the player.
                     None,
+                    &ctx.profile,
                 );
 
                 let item_state_update_effects =
@@ -529,6 +530,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 };
                 trakt_event_effects.join(update_library_item_effects)
             }
+            // Used by both premium and basic users
+            // Collects data only from basic non-guests users
             Msg::Action(Action::Player(ActionPlayer::NextVideo)) => {
                 let seek_history_effects = seek_update::<E>(
                     self.selected.as_ref(),
@@ -540,6 +543,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.library_item
                         .as_ref()
                         .map(|library_item| library_item.state.time_offset),
+                    &ctx.profile,
                 );
 
                 // Set time_offset to 0 as we switch to next video
@@ -1083,16 +1087,34 @@ fn seek_update<E: Env + 'static>(
     library_item: Option<&LibraryItem>,
     seek_history: &mut Vec<SeekLog>,
     outro: Option<u64>,
+    profile: &Profile,
 ) -> Effects {
     let has_seeks_or_outro = !seek_history.is_empty() || matches!(outro, Some(outro) if outro > 0);
+
+    let should_collect_seek_logs = profile
+        .auth
+        .as_ref()
+        .map(|auth| {
+            let premium = auth
+                .user
+                .premium_expire
+                .filter(|premium_expire| premium_expire > &Utc::now());
+
+            // only if user is not premium
+            premium.is_none()
+        })
+        // and not guest
+        .unwrap_or_default();
+
     let seek_request_effects = match (
         has_seeks_or_outro,
         selected,
         video_params,
         series_info,
         library_item,
+        should_collect_seek_logs,
     ) {
-        (true, Some(selected), Some(video_params), Some(series_info), Some(library_item)) => {
+        (true, Some(selected), Some(video_params), Some(series_info), Some(library_item), true) => {
             // live streams will not have opensubtitle hash so just relying on URL and Torrent is enough.
             let stream_source_supported = matches!(
                 &selected.stream.source,
