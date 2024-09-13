@@ -14,6 +14,7 @@ mod model {
     use itertools::Itertools;
     use serde::Serialize;
 
+    use crate::env::WebEnv;
     use crate::model::deep_links_ext::DeepLinksExt;
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
     use stremio_core::types::addon::{Descriptor, ManifestCatalog};
@@ -73,7 +74,7 @@ mod model {
             Self {
                 profile: SerializedProfile {
                     profile: &ctx.profile,
-                    has_premium: ctx.profile.has_premium(),
+                    has_premium: ctx.profile.has_premium::<WebEnv>(),
                 },
                 content_settings: ctx
                     .content_settings
