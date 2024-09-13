@@ -26,6 +26,14 @@ mod model {
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
+    pub struct SerializedProfile<'a> {
+        #[serde(flatten)]
+        pub profile: &'a Profile,
+        pub has_premium: bool,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct CtxContentSettings<'a> {
         pub key: &'a ContentSettingsKey,
         pub addon: &'a Descriptor,
@@ -37,8 +45,7 @@ mod model {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct Ctx<'a> {
-        /// keep the original Profile model inside.
-        pub profile: &'a Profile,
+        pub profile: SerializedProfile<'a>,
         pub content_settings: HashMap<&'a ContentSettingsCategory, Vec<CtxContentSettings<'a>>>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
@@ -64,7 +71,10 @@ mod model {
     impl<'a> From<&'a stremio_core::models::ctx::Ctx> for Ctx<'a> {
         fn from(ctx: &'a stremio_core::models::ctx::Ctx) -> Self {
             Self {
-                profile: &ctx.profile,
+                profile: SerializedProfile {
+                    profile: &ctx.profile,
+                    has_premium: ctx.profile.has_premium(),
+                },
                 content_settings: ctx
                     .content_settings
                     .items

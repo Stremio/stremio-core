@@ -26,6 +26,7 @@ pub struct Profile {
     #[serde(default)]
     pub addons_locked: bool,
     pub settings: Settings,
+    pub has_premium: bool,
 }
 
 impl Default for Profile {
@@ -35,6 +36,7 @@ impl Default for Profile {
             addons: OFFICIAL_ADDONS.to_owned(),
             addons_locked: false,
             settings: Settings::default(),
+            has_premium: false,
         }
     }
 }
