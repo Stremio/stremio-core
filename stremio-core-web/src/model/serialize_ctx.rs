@@ -10,11 +10,11 @@ pub fn serialize_ctx(ctx: &Ctx) -> JsValue {
 mod model {
     use std::collections::HashMap;
 
+    use crate::env::WebEnv;
+    use crate::model::deep_links_ext::DeepLinksExt;
     use chrono::{DateTime, Utc};
     use itertools::Itertools;
     use serde::Serialize;
-    use crate::env::WebEnv;
-    use crate::model::deep_links_ext::DeepLinksExt;
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
     use stremio_core::types::addon::{Descriptor, ManifestCatalog};
     use stremio_core::types::content_settings::{
