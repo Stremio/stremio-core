@@ -79,10 +79,10 @@ pub fn update_content_settings<E: Env + 'static>(
                         .catalogs
                         .iter()
                         .filter(|catalog| {
-                            !catalog.any_extra_names_supported(&[
-                                LAST_VIDEOS_IDS_EXTRA_NAME.to_owned(),
-                                CALENDAR_VIDEOS_IDS_EXTRA_NAME.to_owned(),
-                            ]) && !catalog.extra_name_required(SEARCH_EXTRA_NAME.to_owned())
+                            !catalog.any_extra_names_supported([
+                                LAST_VIDEOS_IDS_EXTRA_NAME,
+                                CALENDAR_VIDEOS_IDS_EXTRA_NAME,
+                            ]) && !catalog.extra_name_required(SEARCH_EXTRA_NAME)
                         })
                         .map(|catalog| (addon.to_owned(), catalog.to_owned()))
                 })
@@ -106,9 +106,7 @@ pub fn update_content_settings<E: Env + 'static>(
                         .manifest
                         .catalogs
                         .iter()
-                        .filter(|catalog| {
-                            catalog.are_extra_names_supported(&[SEARCH_EXTRA_NAME.to_owned()])
-                        })
+                        .filter(|catalog| catalog.are_extra_names_supported([SEARCH_EXTRA_NAME]))
                         .map(|catalog| (addon.to_owned(), catalog.to_owned()))
                 })
                 .enumerate()
