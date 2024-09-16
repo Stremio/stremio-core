@@ -290,7 +290,6 @@ pub fn update_profile<E: Env + 'static>(
                     addons: addons_result.to_owned().unwrap_or(OFFICIAL_ADDONS.clone()),
                     addons_locked: addons_result.is_err(),
                     settings: Settings::default(),
-                    has_premium: false,
                 };
                 if *profile != next_profile {
                     *profile = next_profile;
