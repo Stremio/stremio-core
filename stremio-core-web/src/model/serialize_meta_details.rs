@@ -234,16 +234,16 @@ pub fn serialize_meta_details(
             })
             .filter(|(.., addon)| {
                 !ctx.content_settings
-                    .is_addon_hidden_from(&ContentSettingsCategory::Streams, addon.to_owned())
+                    .addon_hidden(&ContentSettingsCategory::Streams, addon.to_owned())
             })
             .sorted_by(|a, b| {
                 let a_position = ctx
                     .content_settings
-                    .get_addon_position_from(&ContentSettingsCategory::Streams, a.1);
+                    .addon_position(&ContentSettingsCategory::Streams, a.1);
 
                 let b_position = ctx
                     .content_settings
-                    .get_addon_position_from(&ContentSettingsCategory::Streams, b.1);
+                    .addon_position(&ContentSettingsCategory::Streams, b.1);
 
                 Ord::cmp(&a_position, &b_position)
             })

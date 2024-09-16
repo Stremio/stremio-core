@@ -33,7 +33,7 @@ impl ContentSettingsBucket {
         Self { uid, items }
     }
 
-    pub fn add_item_to(
+    pub fn add(
         &mut self,
         category: ContentSettingsCategory,
         key: ContentSettingsKey,
@@ -44,12 +44,8 @@ impl ContentSettingsBucket {
         });
     }
 
-    pub fn modify_item_from<F>(
-        &mut self,
-        category: &ContentSettingsCategory,
-        key: &ContentSettingsKey,
-        f: F,
-    ) where
+    pub fn modify<F>(&mut self, category: &ContentSettingsCategory, key: &ContentSettingsKey, f: F)
+    where
         F: FnOnce(&mut ContentSettings),
     {
         self.items.entry(category.to_owned()).and_modify(|items| {
@@ -57,7 +53,7 @@ impl ContentSettingsBucket {
         });
     }
 
-    pub fn retain_items_from_all<F>(&mut self, f: F)
+    pub fn retain<F>(&mut self, f: F)
     where
         F: Copy + FnMut(&ContentSettingsKey, &mut ContentSettings) -> bool,
     {
@@ -66,7 +62,7 @@ impl ContentSettingsBucket {
             .for_each(|(.., items)| items.retain(f));
     }
 
-    pub fn get_from(
+    pub fn get(
         &self,
         category: &ContentSettingsCategory,
         key: ContentSettingsKey,
@@ -74,51 +70,47 @@ impl ContentSettingsBucket {
         self.items.get(category).and_then(|items| items.get(&key))
     }
 
-    pub fn is_addon_hidden_from(
-        &self,
-        category: &ContentSettingsCategory,
-        addon: &Descriptor,
-    ) -> bool {
+    pub fn addon_hidden(&self, category: &ContentSettingsCategory, addon: &Descriptor) -> bool {
         let key = ContentSettingsKey::from(addon);
-        match self.get_from(category, key) {
+        match self.get(category, key) {
             Some(item) => item.hidden,
             None => false,
         }
     }
 
-    pub fn is_addon_catalog_hidden_from(
+    pub fn catalog_hidden(
         &self,
         category: &ContentSettingsCategory,
         addon: &Descriptor,
         catalog: &ManifestCatalog,
     ) -> bool {
         let key = ContentSettingsKey::from((addon, catalog));
-        match self.get_from(category, key) {
+        match self.get(category, key) {
             Some(item) => item.hidden,
             None => false,
         }
     }
 
-    pub fn get_addon_position_from(
+    pub fn addon_position(
         &self,
         category: &ContentSettingsCategory,
         addon: &Descriptor,
     ) -> Option<usize> {
         let key = ContentSettingsKey::from(addon);
-        match self.get_from(category, key) {
+        match self.get(category, key) {
             Some(item) => Some(item.position),
             None => Some(0),
         }
     }
 
-    pub fn get_addon_catalog_position_from(
+    pub fn catalog_position(
         &self,
         category: &ContentSettingsCategory,
         addon: &Descriptor,
         catalog: &ManifestCatalog,
     ) -> Option<usize> {
         let key = ContentSettingsKey::from((addon, catalog));
-        match self.get_from(category, key) {
+        match self.get(category, key) {
             Some(item) => Some(item.position),
             None => Some(0),
         }

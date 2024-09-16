@@ -42,7 +42,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 filtered_keys.insert(position.to_owned(), key.to_owned());
 
                 filtered_keys.iter().enumerate().for_each(|(index, key)| {
-                    content_settings.modify_item_from(category, key, |item| {
+                    content_settings.modify(category, key, |item| {
                         item.position = index;
                     });
                 });
@@ -53,15 +53,14 @@ pub fn update_content_settings<E: Env + 'static>(
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility(category, key, state)))
             if profile.has_premium::<E>() =>
         {
-            content_settings.modify_item_from(category, key, |item| {
+            content_settings.modify(category, key, |item| {
                 item.hidden = !state;
             });
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Internal(Internal::UninstallAddon(addon)) => {
-            content_settings
-                .retain_items_from_all(|key, _| key.transport_url != addon.transport_url);
+            content_settings.retain(|key, _| key.transport_url != addon.transport_url);
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
@@ -90,7 +89,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 })
                 .enumerate()
                 .for_each(|(index, (descriptor, manifest_catalog))| {
-                    content_settings.add_item_to(
+                    content_settings.add(
                         ContentSettingsCategory::Board,
                         ContentSettingsKey::from((&descriptor, &manifest_catalog)),
                         ContentSettings {
@@ -115,7 +114,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 })
                 .enumerate()
                 .for_each(|(index, (descriptor, manifest_catalog))| {
-                    content_settings.add_item_to(
+                    content_settings.add(
                         ContentSettingsCategory::Search,
                         ContentSettingsKey::from((&descriptor, &manifest_catalog)),
                         ContentSettings {
@@ -137,7 +136,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 })
                 .enumerate()
                 .for_each(|(index, descriptor)| {
-                    content_settings.add_item_to(
+                    content_settings.add(
                         ContentSettingsCategory::Streams,
                         ContentSettingsKey::from(descriptor),
                         ContentSettings {

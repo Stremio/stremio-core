@@ -91,24 +91,20 @@ pub fn serialize_catalogs_with_extra(
                     })
             })
             .filter(|(addon, manifest_catalog, ..)| {
-                !ctx.content_settings.is_addon_catalog_hidden_from(
+                !ctx.content_settings.catalog_hidden(
                     &content_settings_category,
                     addon.to_owned(),
                     manifest_catalog.to_owned(),
                 )
             })
             .sorted_by(|a, b| {
-                let a_position = ctx.content_settings.get_addon_catalog_position_from(
-                    &content_settings_category,
-                    a.0,
-                    a.1,
-                );
+                let a_position =
+                    ctx.content_settings
+                        .catalog_position(&content_settings_category, a.0, a.1);
 
-                let b_position = ctx.content_settings.get_addon_catalog_position_from(
-                    &content_settings_category,
-                    b.0,
-                    b.1,
-                );
+                let b_position =
+                    ctx.content_settings
+                        .catalog_position(&content_settings_category, b.0, b.1);
 
                 Ord::cmp(&a_position, &b_position)
             })
