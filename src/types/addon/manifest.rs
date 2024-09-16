@@ -307,6 +307,12 @@ impl ManifestCatalog {
             .any(|extra| extra_names.contains(&extra.name))
     }
 
+    pub fn extra_name_required(&self, extra_name: String) -> bool {
+        self.extra
+            .iter()
+            .any(|extra| extra_name == extra.name && extra.is_required)
+    }
+
     pub fn default_required_extra(&self) -> Option<Vec<ExtraValue>> {
         self.extra
             .iter()
