@@ -13,7 +13,6 @@ mod model {
     use chrono::{DateTime, Utc};
     use itertools::Itertools;
     use serde::Serialize;
-
     use crate::env::WebEnv;
     use crate::model::deep_links_ext::DeepLinksExt;
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
