@@ -17,9 +17,7 @@ mod model {
     use serde::Serialize;
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
     use stremio_core::types::addon::{Descriptor, ManifestCatalog};
-    use stremio_core::types::content_settings::{
-        ContentSettings, ContentSettingsCategory, ContentSettingsKey,
-    };
+    use stremio_core::types::content_settings::{ContentSettings, ContentSettingsKey};
     use stremio_core::types::{
         events::Events, notifications::NotificationItem, profile::Profile, resource::MetaItemId,
     };
@@ -46,7 +44,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct Ctx<'a> {
         pub profile: SerializedProfile<'a>,
-        pub content_settings: HashMap<&'a ContentSettingsCategory, Vec<CtxContentSettings<'a>>>,
+        pub content_settings: Vec<CtxContentSettings<'a>>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
@@ -79,34 +77,26 @@ mod model {
                     .content_settings
                     .items
                     .iter()
-                    .map(|(category, items)| {
-                        (
-                            category,
-                            items
-                                .iter()
-                                .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
-                                .filter_map(|(key, value)| {
-                                    ctx.profile
-                                        .find_addon(&key.transport_url)
-                                        .map(|addon| (key, value, addon))
-                                })
-                                .filter_map(|(key, settings, addon)| match (&key.id, &key.r#type) {
-                                    (Some(id), Some(r#type)) => addon
-                                        .manifest
-                                        .find_catalog(id, r#type)
-                                        .map(|catalog| (key, settings, addon, Some(catalog))),
-                                    _ => Some((key, settings, addon, None)),
-                                })
-                                .map(|(key, settings, addon, catalog)| CtxContentSettings {
-                                    key,
-                                    addon,
-                                    catalog,
-                                    settings,
-                                })
-                                .collect_vec(),
-                        )
+                    .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
+                    .filter_map(|(key, value)| {
+                        ctx.profile
+                            .find_addon(&key.transport_url)
+                            .map(|addon| (key, value, addon))
                     })
-                    .collect(),
+                    .filter_map(|(key, settings, addon)| match (&key.id, &key.r#type) {
+                        (Some(id), Some(r#type)) => addon
+                            .manifest
+                            .find_catalog(id, r#type)
+                            .map(|catalog| (key, settings, addon, Some(catalog))),
+                        _ => Some((key, settings, addon, None)),
+                    })
+                    .map(|(key, settings, addon, catalog)| CtxContentSettings {
+                        key,
+                        addon,
+                        catalog,
+                        settings,
+                    })
+                    .collect_vec(),
                 notifications: Notifications {
                     items: ctx
                         .notifications

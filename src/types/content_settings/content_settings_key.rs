@@ -9,18 +9,27 @@ use serde_with::serde_as;
 use url::Url;
 
 use crate::types::addon::{Descriptor, ManifestCatalog};
+use crate::types::content_settings::ContentSettingsGroup;
 
 #[derive(Hash, Eq, PartialEq, Debug, Clone)]
 #[serde_as]
 pub struct ContentSettingsKey {
+    pub group: ContentSettingsGroup,
     pub transport_url: Url,
     pub r#type: Option<String>,
     pub id: Option<String>,
 }
 
-impl From<(&Descriptor, &ManifestCatalog)> for ContentSettingsKey {
-    fn from((descriptor, manifest_catalog): (&Descriptor, &ManifestCatalog)) -> Self {
+impl From<(&ContentSettingsGroup, &Descriptor, &ManifestCatalog)> for ContentSettingsKey {
+    fn from(
+        (group, descriptor, manifest_catalog): (
+            &ContentSettingsGroup,
+            &Descriptor,
+            &ManifestCatalog,
+        ),
+    ) -> Self {
         Self {
+            group: group.to_owned(),
             transport_url: descriptor.transport_url.to_owned(),
             id: Some(manifest_catalog.id.to_owned()),
             r#type: Some(manifest_catalog.r#type.to_owned()),
@@ -28,9 +37,10 @@ impl From<(&Descriptor, &ManifestCatalog)> for ContentSettingsKey {
     }
 }
 
-impl From<&Descriptor> for ContentSettingsKey {
-    fn from(descriptor: &Descriptor) -> Self {
+impl From<(&ContentSettingsGroup, &Descriptor)> for ContentSettingsKey {
+    fn from((group, descriptor): (&ContentSettingsGroup, &Descriptor)) -> Self {
         Self {
+            group: group.to_owned(),
             transport_url: descriptor.transport_url.to_owned(),
             id: None,
             r#type: None,
@@ -41,6 +51,7 @@ impl From<&Descriptor> for ContentSettingsKey {
 impl Display for ContentSettingsKey {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let string = vec![
+            Some(self.group.to_string()),
             Some(self.transport_url.to_string()),
             self.r#type.clone(),
             self.id.clone(),
@@ -63,11 +74,13 @@ impl FromStr for ContentSettingsKey {
             return Err("Invalid input string".into());
         }
 
-        let transport_url = Url::parse(parts[0]).map_err(|e| e.to_string())?;
-        let r#type = parts.get(1).cloned().map(String::from);
-        let id = parts.get(2).cloned().map(String::from);
+        let group = ContentSettingsGroup::from_str(parts[0]).unwrap();
+        let transport_url = Url::parse(parts[1]).map_err(|e| e.to_string())?;
+        let r#type = parts.get(2).cloned().map(String::from);
+        let id = parts.get(3).cloned().map(String::from);
 
         Ok(ContentSettingsKey {
+            group,
             transport_url,
             r#type,
             id,

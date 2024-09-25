@@ -10,7 +10,7 @@ use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::content_settings::{
-    ContentSettings, ContentSettingsBucket, ContentSettingsCategory, ContentSettingsKey,
+    ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
 };
 use crate::types::profile::Profile;
 
@@ -26,34 +26,33 @@ pub fn update_content_settings<E: Env + 'static>(
             *content_settings = next_content_settings;
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition(category, key, position)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition(key, position)))
             if profile.has_premium::<E>() =>
         {
-            let filtered_keys = content_settings.items.get(category).map(|items| {
-                items
+            if let Some(group) = content_settings.items.get(key).map(|item| &item.group) {
+                let mut ordered_keys = content_settings
+                    .items
                     .iter()
-                    .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
+                    .filter(|(k, item)| item.group == *group && *k != key)
+                    .sorted_by_key(|(.., item)| item.position)
                     .map(|(k, ..)| k.to_owned())
-                    .filter(|k| k != key)
-                    .collect_vec()
-            });
+                    .collect_vec();
 
-            if let Some(mut filtered_keys) = filtered_keys {
-                filtered_keys.insert(position.to_owned(), key.to_owned());
+                ordered_keys.insert(*position, key.to_owned());
 
-                filtered_keys.iter().enumerate().for_each(|(index, key)| {
-                    content_settings.modify(category, key, |item| {
+                for (index, key) in ordered_keys.iter().enumerate() {
+                    content_settings.modify(key, |item| {
                         item.position = index;
                     });
-                });
+                }
             }
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility(category, key, state)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility(key, state)))
             if profile.has_premium::<E>() =>
         {
-            content_settings.modify(category, key, |item| {
+            content_settings.modify(key, |item| {
                 item.hidden = !state;
             });
 
@@ -89,9 +88,13 @@ pub fn update_content_settings<E: Env + 'static>(
                 .enumerate()
                 .for_each(|(index, (descriptor, manifest_catalog))| {
                     content_settings.add(
-                        ContentSettingsCategory::Board,
-                        ContentSettingsKey::from((&descriptor, &manifest_catalog)),
+                        ContentSettingsKey::from((
+                            &ContentSettingsGroup::Board,
+                            &descriptor,
+                            &manifest_catalog,
+                        )),
                         ContentSettings {
+                            group: ContentSettingsGroup::Board,
                             position: index,
                             hidden: false,
                         },
@@ -112,9 +115,13 @@ pub fn update_content_settings<E: Env + 'static>(
                 .enumerate()
                 .for_each(|(index, (descriptor, manifest_catalog))| {
                     content_settings.add(
-                        ContentSettingsCategory::Search,
-                        ContentSettingsKey::from((&descriptor, &manifest_catalog)),
+                        ContentSettingsKey::from((
+                            &ContentSettingsGroup::Search,
+                            &descriptor,
+                            &manifest_catalog,
+                        )),
                         ContentSettings {
+                            group: ContentSettingsGroup::Search,
                             position: index,
                             hidden: false,
                         },
@@ -134,9 +141,9 @@ pub fn update_content_settings<E: Env + 'static>(
                 .enumerate()
                 .for_each(|(index, descriptor)| {
                     content_settings.add(
-                        ContentSettingsCategory::Streams,
-                        ContentSettingsKey::from(descriptor),
+                        ContentSettingsKey::from((&ContentSettingsGroup::Streams, descriptor)),
                         ContentSettings {
+                            group: ContentSettingsGroup::Streams,
                             position: index,
                             hidden: false,
                         },
@@ -146,7 +153,7 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Internal(Internal::ContentSettingsChanged) => {
-            Effects::one(push_catalogs_order_to_storage::<E>(content_settings)).unchanged()
+            Effects::one(push_content_settings_to_storage::<E>(content_settings)).unchanged()
         }
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
@@ -163,7 +170,7 @@ pub fn update_content_settings<E: Env + 'static>(
     }
 }
 
-fn push_catalogs_order_to_storage<E: Env + 'static>(
+fn push_content_settings_to_storage<E: Env + 'static>(
     content_settings: &ContentSettingsBucket,
 ) -> Effect {
     EffectFuture::Sequential(
