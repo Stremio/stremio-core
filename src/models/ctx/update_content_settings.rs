@@ -58,6 +58,15 @@ pub fn update_content_settings<E: Env + 'static>(
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle(key, name)))
+            if profile.has_premium::<E>() =>
+        {
+            content_settings.modify(key, |item| {
+                item.title = name.to_owned();
+            });
+
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+        }
         Msg::Internal(Internal::UninstallAddon(addon)) => {
             content_settings.retain(|key, _| key.transport_url != addon.transport_url);
 
@@ -97,6 +106,7 @@ pub fn update_content_settings<E: Env + 'static>(
                             group: ContentSettingsGroup::Board,
                             position: index,
                             hidden: false,
+                            title: None,
                         },
                     );
                 });
@@ -124,6 +134,7 @@ pub fn update_content_settings<E: Env + 'static>(
                             group: ContentSettingsGroup::Search,
                             position: index,
                             hidden: false,
+                            title: None,
                         },
                     );
                 });
@@ -146,6 +157,7 @@ pub fn update_content_settings<E: Env + 'static>(
                             group: ContentSettingsGroup::Streams,
                             position: index,
                             hidden: false,
+                            title: None,
                         },
                     );
                 });

@@ -10,6 +10,7 @@ pub struct ContentSettings {
     pub group: ContentSettingsGroup,
     pub position: usize,
     pub hidden: bool,
+    pub title: Option<String>,
 }
 
 #[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]

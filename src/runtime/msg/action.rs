@@ -53,6 +53,7 @@ pub enum ActionCtx {
     DismissNotificationItem(MetaItemId),
     UpdateContentPosition(ContentSettingsKey, usize),
     UpdateContentVisibility(ContentSettingsKey, bool),
+    UpdateContentTitle(ContentSettingsKey, Option<String>),
     ClearSearchHistory,
     PushUserToAPI,
     PullUserFromAPI,

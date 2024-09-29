@@ -39,6 +39,7 @@ mod model {
         pub id: String,
         pub name: String,
         pub r#type: String,
+        pub title: Option<String>,
         pub addon: DescriptorPreview<'a>,
         pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
         pub deep_links: DiscoverDeepLinks,
@@ -117,6 +118,11 @@ pub fn serialize_catalogs_with_extra(
                         .unwrap_or(&addon.manifest.name)
                         .to_string(),
                     r#type: manifest_catalog.r#type.to_string(),
+                    title: ctx.content_settings.catalog_title(
+                        &ContentSettingsGroup::Board,
+                        addon,
+                        manifest_catalog,
+                    ),
                     addon: model::DescriptorPreview {
                         manifest: model::ManifestPreview {
                             id: &addon.manifest.id,

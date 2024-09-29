@@ -71,4 +71,19 @@ impl ContentSettingsBucket {
         let key = ContentSettingsKey::from((group, addon, catalog));
         self.get(key).map_or(0, |item| item.position)
     }
+
+    pub fn addon_title(&self, group: &ContentSettingsGroup, addon: &Descriptor) -> Option<String> {
+        let key = ContentSettingsKey::from((group, addon));
+        self.get(key).and_then(|item| item.title.to_owned())
+    }
+
+    pub fn catalog_title(
+        &self,
+        group: &ContentSettingsGroup,
+        addon: &Descriptor,
+        catalog: &ManifestCatalog,
+    ) -> Option<String> {
+        let key = ContentSettingsKey::from((group, addon, catalog));
+        self.get(key).and_then(|item| item.title.to_owned())
+    }
 }
