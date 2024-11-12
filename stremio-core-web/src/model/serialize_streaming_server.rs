@@ -11,7 +11,7 @@ use url::Url;
 use wasm_bindgen::JsValue;
 
 mod model {
-    use stremio_core::types::torrent::InfoHash;
+    use stremio_core::types::{streaming_server::DownloadInfo, torrent::InfoHash};
 
     use super::*;
     type TorrentLoadable<'a> = Loadable<(&'a ResourcePath, MetaItemDeepLinks), &'a EnvError>;
@@ -27,6 +27,7 @@ mod model {
         pub device_info: &'a Loadable<DeviceInfo, EnvError>,
         pub torrent: Option<(&'a InfoHash, TorrentLoadable<'a>)>,
         pub statistics: Option<&'a Loadable<Statistics, EnvError>>,
+        pub downloads: &'a Loadable<Vec<DownloadInfo>, EnvError>,
     }
 }
 
@@ -54,6 +55,7 @@ pub fn serialize_streaming_server(streaming_server: &StreamingServer) -> JsValue
                 (info_hash, loadable)
             }),
         statistics: streaming_server.statistics.as_ref(),
+        downloads: &streaming_server.downloads,
     })
     .expect("JsValue from model::StreamingServer")
 }

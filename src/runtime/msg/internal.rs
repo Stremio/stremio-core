@@ -15,7 +15,8 @@ use crate::types::api::{
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
 use crate::types::profile::{Auth, AuthKey, Profile, User};
 use crate::types::streaming_server::{
-    DeviceInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics, StatisticsRequest,
+    DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
+    StatisticsRequest,
 };
 use crate::types::streams::StreamItemState;
 use crate::types::{
@@ -128,6 +129,30 @@ pub enum Internal {
         (Url, StatisticsRequest),
         Result<Option<Statistics>, EnvError>,
     ),
+    /// Result for adding a download.
+    StreamingServerAddDownloadResult(Result<DownloadInfo, EnvError>),
+    /// Result for getting all downloads.
+    StreamingServerGetAllDownloadsResult(Result<Vec<DownloadInfo>, EnvError>),
+    /// Result for getting download by id.
+    StreamingServerGetDownloadByIdResult {
+        id: String,
+        result: Result<DownloadInfo, EnvError>,
+    },
+    /// Result for pausing download by id.
+    StreamingServerPauseDownloadResult {
+        id: String,
+        result: Result<(), EnvError>,
+    },
+    /// Result for resuming download by id.
+    StreamingServerResumeDownloadResult {
+        id: String,
+        result: Result<(), EnvError>,
+    },
+    /// Result for removing download by id.
+    StreamingServerRemoveDownloadResult {
+        id: String,
+        result: Result<(), EnvError>,
+    },
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.
