@@ -10,8 +10,7 @@ use crate::constants::META_RESOURCE_NAME;
 use crate::models::common::{eq_update, Loadable};
 use crate::models::ctx::{Ctx, CtxError};
 use crate::runtime::msg::{
-    Action, ActionStreamingServer, CreateTorrentArgs, DownloadAction, Event, Internal, Msg,
-    PlayOnDeviceArgs,
+    Action, ActionStreamingServer, CreateTorrentArgs, Event, Internal, Msg, PlayOnDeviceArgs,
 };
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx};
 use crate::types::addon::ResourcePath;
@@ -225,28 +224,24 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     _ => Effects::none().unchanged(),
                 }
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::DownloadAction(
-                download_action,
-            ))) => match download_action {
-                DownloadAction::Add { url } => {
-                    Effects::one(add_download::<E>(&self.selected.transport_url, url))
-                }
-                DownloadAction::GetAll => {
-                    Effects::one(get_all_downloads::<E>(&self.selected.transport_url))
-                }
-                DownloadAction::GetById { id } => {
-                    Effects::one(get_download_by_id::<E>(&self.selected.transport_url, id))
-                }
-                DownloadAction::Pause { id } => {
-                    Effects::one(pause_download::<E>(&self.selected.transport_url, id))
-                }
-                DownloadAction::Resume { id } => {
-                    Effects::one(resume_download::<E>(&self.selected.transport_url, id))
-                }
-                DownloadAction::Remove { id } => {
-                    Effects::one(remove_download::<E>(&self.selected.transport_url, id))
-                }
-            },
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(url))) => {
+                Effects::one(add_download::<E>(&self.selected.transport_url, url))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads)) => {
+                Effects::one(get_all_downloads::<E>(&self.selected.transport_url))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloadById(id))) => {
+                Effects::one(get_download_by_id::<E>(&self.selected.transport_url, id))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::PauseDownload(id))) => {
+                Effects::one(pause_download::<E>(&self.selected.transport_url, id))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::ResumeDownload(id))) => {
+                Effects::one(resume_download::<E>(&self.selected.transport_url, id))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::RemoveDownload(id))) => {
+                Effects::one(remove_download::<E>(&self.selected.transport_url, id))
+            }
             Msg::Internal(Internal::StreamingServerAddDownloadResult(result)) => match result {
                 Ok(download_info) => {
                     match &mut self.downloads {

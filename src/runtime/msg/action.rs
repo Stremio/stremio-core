@@ -128,16 +128,6 @@ pub struct PlayOnDeviceArgs {
 }
 
 #[derive(Clone, Deserialize, Debug)]
-pub enum DownloadAction {
-    Add { url: String },
-    GetAll,
-    GetById { id: String },
-    Pause { id: String },
-    Resume { id: String },
-    Remove { id: String },
-}
-
-#[derive(Clone, Deserialize, Debug)]
 #[serde(tag = "action", content = "args")]
 pub enum ActionStreamingServer {
     Reload,
@@ -145,7 +135,12 @@ pub enum ActionStreamingServer {
     CreateTorrent(CreateTorrentArgs),
     GetStatistics(StreamingServerStatisticsRequest),
     PlayOnDevice(PlayOnDeviceArgs),
-    DownloadAction(DownloadAction),
+    GetDownloads,
+    GetDownloadById(String),
+    AddDownload(String),
+    PauseDownload(String),
+    ResumeDownload(String),
+    RemoveDownload(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]
