@@ -134,24 +134,13 @@ pub enum Internal {
     /// Result for getting all downloads.
     StreamingServerGetAllDownloadsResult(Result<Vec<DownloadInfo>, EnvError>),
     /// Result for getting download by id.
-    StreamingServerGetDownloadByIdResult {
-        id: String,
-        result: Result<DownloadInfo, EnvError>,
-    },
+    StreamingServerGetDownloadByIdResult(String, Result<DownloadInfo, EnvError>),
     /// Result for pausing download by id.
-    StreamingServerPauseDownloadResult {
-        id: String,
-        result: Result<(), EnvError>,
-    },
+    StreamingServerPauseDownloadResult(String, Result<(), EnvError>),
     /// Result for resuming download by id.
-    StreamingServerResumeDownloadResult {
-        id: String,
-        result: Result<(), EnvError>,
-    },
+    StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
     /// Result for removing download by id.
-    StreamingServerRemoveDownloadResult {
-        result: Result<(), EnvError>,
-    },
+    StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.

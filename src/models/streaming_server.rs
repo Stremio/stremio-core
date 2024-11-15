@@ -253,7 +253,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 ),
                 Err(error) => eq_update(&mut self.downloads, Some(Loadable::Err(error.clone()))),
             },
-            Msg::Internal(Internal::StreamingServerGetDownloadByIdResult { id, result }) => {
+            Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result)) => {
                 match result {
                     Ok(download_info) => {
                         if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
@@ -268,8 +268,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     Err(_error) => Effects::none(),
                 }
             }
-            Msg::Internal(Internal::StreamingServerPauseDownloadResult { id, result })
-            | Msg::Internal(Internal::StreamingServerResumeDownloadResult { id, result }) => {
+            Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, result))
+            | Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, result)) => {
                 match result {
                     Ok(_) => {
                         Effects::one(get_download_by_id::<E>(&self.selected.transport_url, id))
@@ -277,7 +277,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     Err(_error) => Effects::none(),
                 }
             }
-            Msg::Internal(Internal::StreamingServerRemoveDownloadResult { result }) => match result
+            Msg::Internal(Internal::StreamingServerRemoveDownloadResult(_, result)) => match result
             {
                 Ok(_) => Effects::one(get_all_downloads::<E>(&self.selected.transport_url)),
                 Err(_error) => Effects::none(),
@@ -820,7 +820,7 @@ fn get_download_by_id<E: Env + 'static>(url: &Url, id: &str) -> Effect {
     EffectFuture::Concurrent(
         E::fetch::<_, DownloadInfo>(request)
             .map(enclose!((id) move |result| {
-                Msg::Internal(Internal::StreamingServerGetDownloadByIdResult { id, result })
+                Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result))
             }))
             .boxed_env(),
     )
@@ -841,7 +841,7 @@ fn pause_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
         E::fetch::<_, serde_json::Value>(request)
             .map(enclose!((id) move |result| {
                 let res = result.map(|_| ());
-                Msg::Internal(Internal::StreamingServerPauseDownloadResult { id, result: res })
+                Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, res))
             }))
             .boxed_env(),
     )
@@ -862,7 +862,7 @@ fn resume_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
         E::fetch::<_, serde_json::Value>(request)
             .map(enclose!((id) move |result| {
                 let res = result.map(|_| ());
-                Msg::Internal(Internal::StreamingServerResumeDownloadResult { id, result: res })
+                Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, res))
             }))
             .boxed_env(),
     )
@@ -878,11 +878,12 @@ fn remove_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
         .body(())
         .expect("Request construction failed");
 
+    let id = id.to_string();
     EffectFuture::Concurrent(
         E::fetch::<_, serde_json::Value>(request)
             .map(enclose!(() move |result| {
                 let res = result.map(|_| ());
-                Msg::Internal(Internal::StreamingServerRemoveDownloadResult { result: res })
+                Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id, res))
             }))
             .boxed_env(),
     )
