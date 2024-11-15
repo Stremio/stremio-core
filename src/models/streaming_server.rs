@@ -243,21 +243,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id))
             }
             Msg::Internal(Internal::StreamingServerAddDownloadResult(result)) => match result {
-                Ok(download_info) => {
-                    match &mut self.downloads {
-                        Some(Loadable::Ready(downloads)) => {
-                            downloads.push(download_info.clone());
-                        }
-                        _ => {
-                            self.downloads = Some(Loadable::Ready(vec![download_info.clone()]));
-                        }
-                    }
-                    Effects::none()
-                }
-                Err(error) => {
-                    self.downloads = Some(Loadable::Err(error.clone()));
-                    Effects::none()
-                }
+                Ok(_) => Effects::one(get_all_downloads::<E>(&self.selected.transport_url)),
+                Err(error) => eq_update(&mut self.downloads, Some(Loadable::Err(error.clone()))),
             },
             Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result)) => match result {
                 Ok(downloads) => eq_update(
