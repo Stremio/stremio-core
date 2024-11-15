@@ -52,7 +52,7 @@ pub struct StreamingServer {
     pub torrent: Option<(InfoHash, Loadable<ResourcePath, EnvError>)>,
     /// [`Loadable::Loading`] is used only on the first statistics request.
     pub statistics: Option<Loadable<Statistics, EnvError>>,
-    pub downloads: Loadable<Vec<DownloadInfo>, EnvError>,
+    pub downloads: Option<Loadable<Vec<DownloadInfo>, EnvError>>,
 }
 
 impl StreamingServer {
@@ -78,7 +78,7 @@ impl StreamingServer {
                 device_info: Loadable::Loading,
                 torrent: None,
                 statistics: None,
-                downloads: Loadable::Loading,
+                downloads: None,
             },
             effects.unchanged(),
         )
@@ -245,28 +245,31 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
             Msg::Internal(Internal::StreamingServerAddDownloadResult(result)) => match result {
                 Ok(download_info) => {
                     match &mut self.downloads {
-                        Loadable::Ready(downloads) => {
+                        Some(Loadable::Ready(downloads)) => {
                             downloads.push(download_info.clone());
                         }
                         _ => {
-                            self.downloads = Loadable::Ready(vec![download_info.clone()]);
+                            self.downloads = Some(Loadable::Ready(vec![download_info.clone()]));
                         }
                     }
                     Effects::none()
                 }
                 Err(error) => {
-                    self.downloads = Loadable::Err(error.clone());
+                    self.downloads = Some(Loadable::Err(error.clone()));
                     Effects::none()
                 }
             },
             Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result)) => match result {
-                Ok(downloads) => eq_update(&mut self.downloads, Loadable::Ready(downloads.clone())),
-                Err(error) => eq_update(&mut self.downloads, Loadable::Err(error.clone())),
+                Ok(downloads) => eq_update(
+                    &mut self.downloads,
+                    Some(Loadable::Ready(downloads.clone())),
+                ),
+                Err(error) => eq_update(&mut self.downloads, Some(Loadable::Err(error.clone()))),
             },
             Msg::Internal(Internal::StreamingServerGetDownloadByIdResult { id, result }) => {
                 match result {
                     Ok(download_info) => {
-                        if let Loadable::Ready(downloads) = &mut self.downloads {
+                        if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
                             if let Some(existing) = downloads.iter_mut().find(|d| d.id == *id) {
                                 *existing = download_info.clone();
                             } else {
@@ -306,6 +309,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 self.remote_url = None;
                 self.torrent = None;
                 self.statistics = None;
+                self.downloads = None;
                 Effects::many(vec![
                     get_settings::<E>(&self.selected.transport_url),
                     get_playback_devices::<E>(&self.selected.transport_url),
@@ -347,8 +351,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                         let settings_effects =
                             eq_update(&mut self.settings, Loadable::Err(error.to_owned()));
                         let torrent_effects = eq_update(&mut self.torrent, None);
-                        let downloads_effects =
-                            eq_update(&mut self.downloads, Loadable::Err(error.to_owned()));
                         base_url_effects
                             .join(remote_url_effects)
                             .join(playback_devices_effects)
@@ -356,7 +358,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                             .join(device_info_effects)
                             .join(settings_effects)
                             .join(torrent_effects)
-                            .join(downloads_effects)
                     }
                 }
             }
@@ -414,8 +415,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                         let settings_effects =
                             eq_update(&mut self.settings, Loadable::Err(error.to_owned()));
                         let torrent_effects = eq_update(&mut self.torrent, None);
-                        let downloads_effects =
-                            eq_update(&mut self.downloads, Loadable::Err(error.to_owned()));
                         base_url_effects
                             .join(remote_url_effects)
                             .join(playback_devices_effects)
@@ -423,7 +422,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                             .join(device_info_effects)
                             .join(settings_effects)
                             .join(torrent_effects)
-                            .join(downloads_effects)
                     }
                 }
             }
