@@ -150,7 +150,6 @@ pub enum Internal {
     },
     /// Result for removing download by id.
     StreamingServerRemoveDownloadResult {
-        id: String,
         result: Result<(), EnvError>,
     },
     /// Result for fetching resource from addons.
