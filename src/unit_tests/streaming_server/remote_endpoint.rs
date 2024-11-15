@@ -17,7 +17,8 @@ use crate::{
         api::SuccessResponse,
         profile::{Auth, AuthKey, Profile},
         streaming_server::{
-            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, Settings as StreamingServerSettings, SettingsResponse
+            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo,
+            Settings as StreamingServerSettings, SettingsResponse,
         },
         True,
     },
