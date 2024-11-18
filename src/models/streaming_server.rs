@@ -254,9 +254,31 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
             {
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id))
             }
-            Msg::Internal(Internal::StreamingServerAddDownloadResult(result)) => match result {
-                Ok(_) => Effects::one(get_all_downloads::<E>(&self.selected.transport_url)),
-                Err(error) => eq_update(&mut self.downloads, Some(Loadable::Err(error.clone()))),
+            Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => match result {
+                Ok(_) => {
+                    let downloads_effects = eq_update(
+                        &mut self.downloads,
+                        Some(Loadable::Loading),
+                    );
+                    Effects::msg(Msg::Event(Event::DownloadAdded {
+                        download_url: download_url.to_owned(),
+                    }))
+                    .unchanged()
+                    .join(downloads_effects)
+                },
+                Err(error) => {
+                    let downloads_effects = eq_update(&mut self.downloads, Some(Loadable::Err(error.clone())));
+                    Effects::msg(Msg::Event(Event::Error {
+                        error: CtxError::Env(EnvError::Other(format!(
+                            "Failed to add download: {error}",
+                        ))),
+                        source: Box::new(Event::DownloadAdded {
+                            download_url: download_url.to_owned(),
+                        }),
+                    }))
+                    .unchanged()
+                    .join(downloads_effects)
+                },
             },
             Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result)) => match result {
                 Ok(downloads) => eq_update(
@@ -790,10 +812,12 @@ fn add_download<E: Env + 'static>(url: &Url, download_url: &str) -> Effect {
         .body(())
         .expect("Request construction failed");
 
+    let download_url = download_url.to_string();
+
     EffectFuture::Concurrent(
         E::fetch::<_, DownloadInfo>(request)
             .map(enclose!(() move |result| {
-                Msg::Internal(Internal::StreamingServerAddDownloadResult(result))
+                Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result))
             }))
             .boxed_env(),
     )

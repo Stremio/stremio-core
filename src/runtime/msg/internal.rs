@@ -130,7 +130,7 @@ pub enum Internal {
         Result<Option<Statistics>, EnvError>,
     ),
     /// Result for adding a download.
-    StreamingServerAddDownloadResult(Result<DownloadInfo, EnvError>),
+    StreamingServerAddDownloadResult(String, Result<DownloadInfo, EnvError>),
     /// Result for getting all downloads.
     StreamingServerGetAllDownloadsResult(Result<Vec<DownloadInfo>, EnvError>),
     /// Result for getting download by id.
