@@ -257,10 +257,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 match result {
                     Ok(download_info) => {
                         if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
-                            if let Some(existing) = downloads.iter_mut().find(|d| d.id == *id) {
-                                *existing = download_info.clone();
-                            } else {
-                                downloads.push(download_info.clone());
+                            if let Some(existing_download) =
+                                downloads.iter_mut().find(|d| d.id == *id)
+                            {
+                                *existing_download = download_info.clone();
                             }
                         }
                         Effects::none()
