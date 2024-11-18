@@ -224,22 +224,34 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     _ => Effects::none().unchanged(),
                 }
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(url))) => {
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(url)))
+                if ctx.profile.has_premium::<E>() =>
+            {
                 Effects::one(add_download::<E>(&self.selected.transport_url, url))
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads)) => {
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads))
+                if ctx.profile.has_premium::<E>() =>
+            {
                 Effects::one(get_all_downloads::<E>(&self.selected.transport_url))
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloadById(id))) => {
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloadById(id)))
+                if ctx.profile.has_premium::<E>() =>
+            {
                 Effects::one(get_download_by_id::<E>(&self.selected.transport_url, id))
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::PauseDownload(id))) => {
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::PauseDownload(id)))
+                if ctx.profile.has_premium::<E>() =>
+            {
                 Effects::one(pause_download::<E>(&self.selected.transport_url, id))
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::ResumeDownload(id))) => {
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::ResumeDownload(id)))
+                if ctx.profile.has_premium::<E>() =>
+            {
                 Effects::one(resume_download::<E>(&self.selected.transport_url, id))
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::RemoveDownload(id))) => {
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::RemoveDownload(id)))
+                if ctx.profile.has_premium::<E>() =>
+            {
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id))
             }
             Msg::Internal(Internal::StreamingServerAddDownloadResult(result)) => match result {
