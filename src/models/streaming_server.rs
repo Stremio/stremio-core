@@ -254,32 +254,33 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
             {
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id))
             }
-            Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => match result {
-                Ok(_) => {
-                    let downloads_effects = eq_update(
-                        &mut self.downloads,
-                        Some(Loadable::Loading),
-                    );
-                    Effects::msg(Msg::Event(Event::DownloadAdded {
-                        download_url: download_url.to_owned(),
-                    }))
-                    .unchanged()
-                    .join(downloads_effects)
-                },
-                Err(error) => {
-                    let downloads_effects = eq_update(&mut self.downloads, Some(Loadable::Err(error.clone())));
-                    Effects::msg(Msg::Event(Event::Error {
-                        error: CtxError::Env(EnvError::Other(format!(
-                            "Failed to add download: {error}",
-                        ))),
-                        source: Box::new(Event::DownloadAdded {
+            Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => {
+                match result {
+                    Ok(_) => {
+                        let downloads_effects =
+                            eq_update(&mut self.downloads, Some(Loadable::Loading));
+                        Effects::msg(Msg::Event(Event::DownloadAdded {
                             download_url: download_url.to_owned(),
-                        }),
-                    }))
-                    .unchanged()
-                    .join(downloads_effects)
-                },
-            },
+                        }))
+                        .unchanged()
+                        .join(downloads_effects)
+                    }
+                    Err(error) => {
+                        let downloads_effects =
+                            eq_update(&mut self.downloads, Some(Loadable::Err(error.clone())));
+                        Effects::msg(Msg::Event(Event::Error {
+                            error: CtxError::Env(EnvError::Other(format!(
+                                "Failed to add download: {error}",
+                            ))),
+                            source: Box::new(Event::DownloadAdded {
+                                download_url: download_url.to_owned(),
+                            }),
+                        }))
+                        .unchanged()
+                        .join(downloads_effects)
+                    }
+                }
+            }
             Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result)) => match result {
                 Ok(downloads) => eq_update(
                     &mut self.downloads,
