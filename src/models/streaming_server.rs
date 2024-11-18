@@ -257,13 +257,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
             Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => {
                 match result {
                     Ok(_) => {
-                        let downloads_effects =
-                            eq_update(&mut self.downloads, Some(Loadable::Loading));
-                        Effects::msg(Msg::Event(Event::DownloadAdded {
-                            download_url: download_url.to_owned(),
-                        }))
-                        .unchanged()
-                        .join(downloads_effects)
+                        let downloads_effect = get_all_downloads::<E>(&self.selected.transport_url);
+                        let download_added_event = Msg::Event(Event::DownloadAdded {
+                            download_url: download_url.clone(),
+                        });
+                        Effects::one(downloads_effect).join(Effects::msg(download_added_event))
                     }
                     Err(error) => {
                         let downloads_effects =
