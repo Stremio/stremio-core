@@ -19,13 +19,22 @@ mod model {
         events::Events, notifications::NotificationItem, profile::Profile, resource::MetaItemId,
     };
 
+    use crate::env::WebEnv;
     use crate::model::deep_links_ext::DeepLinksExt;
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SerializedProfile<'a> {
+        #[serde(flatten)]
+        pub profile: &'a Profile,
+        pub has_premium: bool,
+    }
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct Ctx<'a> {
         /// keep the original Profile model inside.
-        pub profile: &'a Profile,
+        pub profile: SerializedProfile<'a>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
@@ -50,7 +59,10 @@ mod model {
     impl<'a> From<&'a stremio_core::models::ctx::Ctx> for Ctx<'a> {
         fn from(ctx: &'a stremio_core::models::ctx::Ctx) -> Self {
             Self {
-                profile: &ctx.profile,
+                profile: SerializedProfile {
+                    profile: &ctx.profile,
+                    has_premium: ctx.profile.has_premium::<WebEnv>(),
+                },
                 notifications: Notifications {
                     items: ctx
                         .notifications
