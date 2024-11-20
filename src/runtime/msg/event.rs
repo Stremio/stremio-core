@@ -146,7 +146,7 @@ pub enum Event {
         download_url: String,
     },
     DownloadOpened {
-        id: String,
+        streaming_url: String,
     },
     Error {
         error: CtxError,

@@ -320,11 +320,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 Ok(_) => Effects::one(get_all_downloads::<E>(&self.selected.transport_url)),
                 Err(_error) => Effects::none(),
             },
-            Msg::Internal(Internal::StreamingServerOpenDownloadResult(id, result)) => {
+            Msg::Internal(Internal::StreamingServerOpenDownloadResult(streaming_url, result)) => {
                 match result {
                     Ok(_) => {
-                        let download_opened_event =
-                            Msg::Event(Event::DownloadOpened { id: id.clone() });
+                        let download_opened_event = Msg::Event(Event::DownloadOpened {
+                            streaming_url: streaming_url.clone(),
+                        });
                         Effects::msg(download_opened_event)
                     }
                     Err(error) => {
@@ -334,10 +335,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                         Effects::msg(Msg::Event(Event::Error {
                             error: CtxError::Env(EnvError::Other(format!(
                                 "Failed to open download with id {}: {}",
-                                id,
+                                streaming_url,
                                 error.to_owned(),
                             ))),
-                            source: Box::new(Event::DownloadOpened { id: id.to_owned() }),
+                            source: Box::new(Event::DownloadOpened {
+                                streaming_url: streaming_url.to_owned(),
+                            }),
                         }))
                         .unchanged()
                         .join(downloads_effects)
@@ -956,7 +959,7 @@ fn remove_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
 
 fn open_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
     let endpoint = url
-        .join(&format!("/downloader/open?id={}", id))
+        .join(&format!("/downloader/stream?id={}", id))
         .expect("URL construction failed");
 
     let request = Request::get(endpoint.as_str())
