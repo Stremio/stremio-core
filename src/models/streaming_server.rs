@@ -254,6 +254,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
             {
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id))
             }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::OpenDownload(id)))
+                if ctx.profile.has_premium::<E>() =>
+            {
+                Effects::one(open_download::<E>(&self.selected.transport_url, id))
+            }
             Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => {
                 match result {
                     Ok(_) => {
@@ -315,6 +320,30 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 Ok(_) => Effects::one(get_all_downloads::<E>(&self.selected.transport_url)),
                 Err(_error) => Effects::none(),
             },
+            Msg::Internal(Internal::StreamingServerOpenDownloadResult(id, result)) => {
+                match result {
+                    Ok(_) => {
+                        let download_opened_event =
+                            Msg::Event(Event::DownloadOpened { id: id.clone() });
+                        Effects::msg(download_opened_event)
+                    }
+                    Err(error) => {
+                        let downloads_effects =
+                            Effects::one(get_all_downloads::<E>(&self.selected.transport_url));
+
+                        Effects::msg(Msg::Event(Event::Error {
+                            error: CtxError::Env(EnvError::Other(format!(
+                                "Failed to open download with id {}: {}",
+                                id,
+                                error.to_owned(),
+                            ))),
+                            source: Box::new(Event::DownloadOpened { id: id.to_owned() }),
+                        }))
+                        .unchanged()
+                        .join(downloads_effects)
+                    }
+                }
+            }
             Msg::Internal(Internal::ProfileChanged)
                 if self.selected.transport_url != ctx.profile.settings.streaming_server_url =>
             {
@@ -919,6 +948,27 @@ fn remove_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
             .map(enclose!(() move |result| {
                 let res = result.map(|_| ());
                 Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id, res))
+            }))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn open_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
+    let endpoint = url
+        .join(&format!("/downloader/open?id={}", id))
+        .expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    let id = id.to_string();
+    EffectFuture::Concurrent(
+        E::fetch::<_, serde_json::Value>(request)
+            .map(enclose!((id) move |result| {
+                let res = result.map(|_| ());
+                Msg::Internal(Internal::StreamingServerOpenDownloadResult(id, res))
             }))
             .boxed_env(),
     )

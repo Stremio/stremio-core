@@ -145,6 +145,9 @@ pub enum Event {
     DownloadAdded {
         download_url: String,
     },
+    DownloadOpened {
+        id: String,
+    },
     Error {
         error: CtxError,
         source: Box<Event>,

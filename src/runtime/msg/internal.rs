@@ -141,6 +141,8 @@ pub enum Internal {
     StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
     /// Result for removing download by id.
     StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
+    /// Result for opening a download by id.
+    StreamingServerOpenDownloadResult(String, Result<(), EnvError>),
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.

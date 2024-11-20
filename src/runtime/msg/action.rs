@@ -141,6 +141,7 @@ pub enum ActionStreamingServer {
     PauseDownload(String),
     ResumeDownload(String),
     RemoveDownload(String),
+    OpenDownload(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]
