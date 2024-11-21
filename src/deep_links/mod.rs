@@ -14,6 +14,7 @@ use crate::{
         profile::Settings,
         query_params_encode,
         resource::{MetaItem, MetaItemPreview, Stream, StreamSource, Video},
+        streaming_server::DownloadInfo,
         streams::StreamsItem,
     },
 };
@@ -442,6 +443,19 @@ impl
 pub struct StreamDeepLinks {
     pub player: String,
     pub external_player: ExternalPlayerLink,
+}
+
+impl StreamDeepLinks {
+    pub fn from_download_info(
+        download_info: &DownloadInfo,
+        streaming_server_url: Url,
+        settings: &Settings,
+    ) -> Self {
+        let streaming_server_url_cloned = streaming_server_url.clone();
+        let stream = Stream::from((download_info, streaming_server_url));
+
+        Self::from((&stream, &Some(streaming_server_url_cloned), settings))
+    }
 }
 
 impl From<(&Stream, &Option<Url>, &Settings)> for StreamDeepLinks {

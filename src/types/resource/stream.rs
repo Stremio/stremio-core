@@ -16,7 +16,7 @@ use stremio_serde_hex::{SerHex, Strict};
 
 use crate::{
     constants::{BASE64, URI_COMPONENT_ENCODE_SET, YOUTUBE_ADDON_ID_PREFIX},
-    types::{resource::Subtitles, streams::StreamSourceTrait},
+    types::{resource::Subtitles, streaming_server::DownloadInfo, streams::StreamSourceTrait},
 };
 
 /// # Examples
@@ -168,6 +168,7 @@ impl Stream {
                 external_url.as_ref().map(|url| url.to_string())
             }
             StreamSource::PlayerFrame { player_frame_url } => Some(player_frame_url.to_string()),
+            StreamSource::None => None,
         }
     }
 
@@ -302,6 +303,42 @@ impl Stream {
         ) {
             (Some(a), Some(b)) => a == b,
             _ => false,
+        }
+    }
+
+    pub fn downloaded_stream_url(&self, streaming_server_base_url: &Url) -> Option<Url> {
+        match &self.source {
+            StreamSource::Url { url } => streaming_server_base_url.join(url.path()).ok(),
+            _ => None,
+        }
+    }
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        Stream {
+            source: StreamSource::None,
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: StreamBehaviorHints::default(),
+        }
+    }
+}
+
+impl From<(&DownloadInfo, Url)> for Stream {
+    fn from((download_info, base_url): (&DownloadInfo, Url)) -> Self {
+        let path = format!("/downloader/stream?id={}", download_info.id);
+
+        let url = base_url.join(&path).expect("Failed to construct URL");
+
+        let source = StreamSource::Url { url };
+
+        Stream {
+            source,
+            name: download_info.file_name.clone(),
+            ..Default::default()
         }
     }
 }
@@ -485,6 +522,7 @@ pub enum StreamSource {
         #[serde(skip_serializing_if = "Option::is_none")]
         webos_url: Option<String>,
     },
+    None,
 }
 
 type ExternalStreamSource = (Option<Url>, Option<Url>, Option<String>, Option<String>);

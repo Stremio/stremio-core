@@ -141,7 +141,8 @@ impl WebEnv {
                         StreamSource::Rar { .. } => "Rar",
                         StreamSource::Zip { .. } => "Zip",
                         StreamSource::External { .. } => "External",
-                        StreamSource::PlayerFrame { .. } => "PlayerFrame"
+                        StreamSource::PlayerFrame { .. } => "PlayerFrame",
+                        StreamSource::None { .. } =>  "None",
                     }
                 }),
             ),
