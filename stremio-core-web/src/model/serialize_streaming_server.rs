@@ -23,9 +23,9 @@ mod model {
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
-    pub struct DownloadInfoWithDeepLinks {
+    pub struct DownloadInfoWithDeepLinks<'a> {
         #[serde(flatten)]
-        pub download_info: DownloadInfo,
+        pub download_info: &'a DownloadInfo,
         pub deep_links: DownloadDeepLinks,
     }
 
@@ -41,7 +41,7 @@ mod model {
         pub device_info: &'a Loadable<DeviceInfo, EnvError>,
         pub torrent: Option<(&'a InfoHash, TorrentLoadable<'a>)>,
         pub statistics: Option<&'a Loadable<Statistics, EnvError>>,
-        pub downloads: Option<&'a Loadable<Vec<DownloadInfoWithDeepLinks>, EnvError>>,
+        pub downloads: Option<&'a Loadable<Vec<DownloadInfoWithDeepLinks<'a>>, EnvError>>,
     }
 }
 
@@ -51,7 +51,7 @@ pub fn serialize_streaming_server(streaming_server: &StreamingServer) -> JsValue
             .downloads
             .as_ref()
             .map(|downloads_loadable| match downloads_loadable {
-                Loadable::Ready(download_infos) => {
+                Loadable::Ready(downloads) => {
                     let streaming_server_url = match &streaming_server.base_url {
                         Some(url) => url.clone(),
                         None => {
@@ -60,21 +60,19 @@ pub fn serialize_streaming_server(streaming_server: &StreamingServer) -> JsValue
                             ))
                         }
                     };
-                    let download_infos_with_deep_links: Vec<DownloadInfoWithDeepLinks> =
-                        download_infos
-                            .iter()
-                            .map(|download_info| {
-                                let stream =
-                                    Stream::from((download_info, streaming_server_url.clone()));
-                                let deep_links =
-                                    DownloadDeepLinks::from(&stream).into_web_deep_links();
-                                DownloadInfoWithDeepLinks {
-                                    download_info: download_info.clone(),
-                                    deep_links,
-                                }
-                            })
-                            .collect();
-                    Loadable::Ready(download_infos_with_deep_links)
+                    let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> = downloads
+                        .iter()
+                        .map(|download_info| {
+                            let stream =
+                                Stream::from((download_info, streaming_server_url.clone()));
+                            let deep_links = DownloadDeepLinks::from(&stream).into_web_deep_links();
+                            DownloadInfoWithDeepLinks {
+                                download_info,
+                                deep_links,
+                            }
+                        })
+                        .collect();
+                    Loadable::Ready(downloads_with_deep_links)
                 }
                 Loadable::Loading => Loadable::Loading,
                 Loadable::Err(err) => Loadable::Err(err.clone()),
