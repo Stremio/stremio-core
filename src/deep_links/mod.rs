@@ -14,7 +14,6 @@ use crate::{
         profile::Settings,
         query_params_encode,
         resource::{MetaItem, MetaItemPreview, Stream, StreamSource, Video},
-        streaming_server::DownloadInfo,
         streams::StreamsItem,
     },
 };
@@ -658,17 +657,6 @@ impl From<&String> for LocalSearchItemDeepLinks {
 #[serde(rename_all = "camelCase")]
 pub struct DownloadDeepLinks {
     pub player: String,
-}
-
-impl DownloadDeepLinks {
-    pub fn stream_from_download_info(
-        download_info: &DownloadInfo,
-        streaming_server_url: Url,
-    ) -> Self {
-        let stream = Stream::from((download_info, streaming_server_url));
-
-        Self::from(&stream)
-    }
 }
 
 impl From<&Stream> for DownloadDeepLinks {
