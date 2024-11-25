@@ -21,6 +21,4 @@ pub struct DownloadInfo {
     pub status: String,
     /// Error message
     pub error: Option<String>,
-    /// Streaming Url
-    pub streaming_url: Option<String>,
 }

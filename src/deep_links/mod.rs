@@ -445,19 +445,6 @@ pub struct StreamDeepLinks {
     pub external_player: ExternalPlayerLink,
 }
 
-impl StreamDeepLinks {
-    pub fn from_download_info(
-        download_info: &DownloadInfo,
-        streaming_server_url: Url,
-        settings: &Settings,
-    ) -> Self {
-        let streaming_server_url_cloned = streaming_server_url.clone();
-        let stream = Stream::from((download_info, streaming_server_url));
-
-        Self::from((&stream, &Some(streaming_server_url_cloned), settings))
-    }
-}
-
 impl From<(&Stream, &Option<Url>, &Settings)> for StreamDeepLinks {
     /// Create a [`StreamDeepLinks`] using the [`Stream`],
     /// the server url (from [`StreamingServer::base_url`] which indicates a running or not server)
@@ -663,6 +650,39 @@ impl From<&String> for LocalSearchItemDeepLinks {
                 "stremio:///search?query={}",
                 utf8_percent_encode(query, URI_COMPONENT_ENCODE_SET),
             ),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadDeepLinks {
+    pub player: String,
+}
+
+impl DownloadDeepLinks {
+    pub fn stream_from_download_info(
+        download_info: &DownloadInfo,
+        streaming_server_url: Url,
+    ) -> Self {
+        let stream = Stream::from((download_info, streaming_server_url));
+
+        Self::from(&stream)
+    }
+}
+
+impl From<&Stream> for DownloadDeepLinks {
+    fn from(stream: &Stream) -> Self {
+        DownloadDeepLinks {
+            player: stream
+                .encode()
+                .map(|stream| {
+                    format!(
+                        "stremio:///player/{}",
+                        utf8_percent_encode(&stream, URI_COMPONENT_ENCODE_SET),
+                    )
+                })
+                .unwrap_or_else(|error| ErrorLink::from(error).into()),
         }
     }
 }

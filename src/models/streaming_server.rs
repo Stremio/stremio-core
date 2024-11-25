@@ -7,7 +7,6 @@ use sha1::{Digest, Sha1};
 use url::Url;
 
 use crate::constants::META_RESOURCE_NAME;
-use crate::deep_links::StreamDeepLinks;
 use crate::models::common::{eq_update, Loadable};
 use crate::models::ctx::{Ctx, CtxError};
 use crate::runtime::msg::{
@@ -18,7 +17,6 @@ use crate::types::addon::ResourcePath;
 use crate::types::api::SuccessResponse;
 use crate::types::empty_string_as_null;
 use crate::types::profile::{AuthKey, Profile};
-use crate::types::resource::Stream;
 use crate::types::streaming_server::{
     CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo, DownloadInfo, GetHTTPSResponse,
     NetworkInfo, Settings, SettingsResponse, Statistics, StatisticsRequest,
@@ -256,11 +254,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
             {
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id))
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::OpenDownload(id)))
-                if ctx.profile.has_premium::<E>() =>
-            {
-                Effects::one(open_download(id))
-            }
             Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => {
                 match result {
                     Ok(_) => {
@@ -322,62 +315,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 Ok(_) => Effects::one(get_all_downloads::<E>(&self.selected.transport_url)),
                 Err(_error) => Effects::none(),
             },
-            Msg::Internal(Internal::StreamingServerOpenDownloadResult(id, result)) => {
-                match result {
-                    Ok(_) => {
-                        let download_info_opt =
-                            if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
-                                downloads.iter().find(|d| d.id == *id).cloned()
-                            } else {
-                                None
-                            };
-
-                        if let Some(download_info) = download_info_opt {
-                            let streaming_server_url = self.selected.transport_url.clone();
-                            let streaming_server_url_cloned = streaming_server_url.clone();
-                            let stream = Stream::from((&download_info, streaming_server_url));
-                            let settings = &ctx.profile.settings;
-
-                            let stream_deep_links = StreamDeepLinks::from((
-                                &stream,
-                                &Some(streaming_server_url_cloned),
-                                settings,
-                            ));
-
-                            let streaming_url = stream_deep_links.player.clone();
-
-                            let mut updated_download_info = download_info.clone();
-                            updated_download_info.streaming_url = Some(streaming_url);
-
-                            if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
-                                if let Some(existing_download_info) =
-                                    downloads.iter_mut().find(|d| d.id == *id)
-                                {
-                                    *existing_download_info = updated_download_info;
-                                }
-                            }
-                            Effects::none()
-                        } else {
-                            Effects::one(get_download_by_id::<E>(&self.selected.transport_url, id))
-                        }
-                    }
-                    Err(error) => {
-                        let downloads_effects =
-                            Effects::one(get_all_downloads::<E>(&self.selected.transport_url));
-
-                        Effects::msg(Msg::Event(Event::Error {
-                            error: CtxError::Env(EnvError::Other(format!(
-                                "Failed to open download with id {}: {}",
-                                id,
-                                error.to_owned(),
-                            ))),
-                            source: Box::new(Event::DownloadOpened { id: id.to_owned() }),
-                        }))
-                        .unchanged()
-                        .join(downloads_effects)
-                    }
-                }
-            }
             Msg::Internal(Internal::ProfileChanged)
                 if self.selected.transport_url != ctx.profile.settings.streaming_server_url =>
             {
@@ -986,13 +923,6 @@ fn remove_download<E: Env + 'static>(url: &Url, id: &str) -> Effect {
             .boxed_env(),
     )
     .into()
-}
-
-fn open_download(id: &str) -> Effect {
-    let id = id.to_string();
-    Effect::Msg(Box::new(Msg::Internal(
-        Internal::StreamingServerOpenDownloadResult(id, Ok(())),
-    )))
 }
 
 #[cfg(test)]
