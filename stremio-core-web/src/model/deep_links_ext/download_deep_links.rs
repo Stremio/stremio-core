@@ -4,7 +4,7 @@ use stremio_core::deep_links::DownloadDeepLinks;
 impl DeepLinksExt for DownloadDeepLinks {
     fn into_web_deep_links(self) -> Self {
         Self {
-            player: self.player.replace("stremio://", "#"),
+            player: self.player.map(|player| player.replace("stremio://", "#")),
         }
     }
 }

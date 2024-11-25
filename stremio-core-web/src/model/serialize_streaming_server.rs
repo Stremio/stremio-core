@@ -52,26 +52,23 @@ pub fn serialize_streaming_server(streaming_server: &StreamingServer) -> JsValue
             .as_ref()
             .map(|downloads_loadable| match downloads_loadable {
                 Loadable::Ready(downloads) => {
-                    let streaming_server_url = match &streaming_server.base_url {
-                        Some(url) => url.clone(),
-                        None => {
-                            return Loadable::Err(EnvError::Other(
-                                "No streaming server base URL".into(),
-                            ))
-                        }
-                    };
-                    let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> = downloads
-                        .iter()
-                        .map(|download_info| {
-                            let stream =
-                                Stream::from((download_info, streaming_server_url.clone()));
-                            let deep_links = DownloadDeepLinks::from(&stream).into_web_deep_links();
-                            DownloadInfoWithDeepLinks {
-                                download_info,
-                                deep_links,
-                            }
-                        })
-                        .collect();
+                    let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> =
+                        downloads
+                            .iter()
+                            .map(|download_info| {
+                                let stream = streaming_server.base_url.as_ref().map(
+                                    |streaming_server_url| {
+                                        Stream::from((download_info, streaming_server_url))
+                                    },
+                                );
+                                let deep_links =
+                                    DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
+                                DownloadInfoWithDeepLinks {
+                                    download_info,
+                                    deep_links,
+                                }
+                            })
+                            .collect();
                     Loadable::Ready(downloads_with_deep_links)
                 }
                 Loadable::Loading => Loadable::Loading,
