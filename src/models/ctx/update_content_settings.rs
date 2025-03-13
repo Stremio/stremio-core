@@ -21,7 +21,7 @@ pub fn update_content_settings<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Action(Action::Ctx(ActionCtx::Logout)) | Msg::Internal(Internal::Logout) => {
+        Msg::Action(Action::Ctx(ActionCtx::Logout)) | Msg::Internal(Internal::Logout(_)) => {
             let next_content_settings = ContentSettingsBucket::default();
             *content_settings = next_content_settings;
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))

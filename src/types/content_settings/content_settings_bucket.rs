@@ -44,7 +44,7 @@ impl ContentSettingsBucket {
 
     pub fn addon_hidden(&self, group: &ContentSettingsGroup, addon: &Descriptor) -> bool {
         let key = ContentSettingsKey::from((group, addon));
-        self.get(key).map_or(false, |item| item.hidden)
+        self.get(key).is_some_and(|item| item.hidden)
     }
 
     pub fn catalog_hidden(
@@ -54,7 +54,7 @@ impl ContentSettingsBucket {
         catalog: &ManifestCatalog,
     ) -> bool {
         let key = ContentSettingsKey::from((group, addon, catalog));
-        self.get(key).map_or(false, |item| item.hidden)
+        self.get(key).is_some_and(|item| item.hidden)
     }
 
     pub fn addon_position(&self, group: &ContentSettingsGroup, addon: &Descriptor) -> usize {

@@ -11,6 +11,7 @@ use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
 use crate::types::resource::{Stream, StreamBehaviorHints, StreamSource};
 use crate::types::search_history::SearchHistoryBucket;
+use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::{StreamsBucket, StreamsItem, StreamsItemKey};
 use crate::types::True;
 use crate::unit_tests::{
@@ -110,6 +111,7 @@ fn actionctx_uninstalladdon() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -206,6 +208,7 @@ fn actionctx_uninstalladdon_with_user() {
                     marketing: true,
                     from: Some("tests".to_owned()),
                 },
+                ..Default::default()
             },
         }),
         addons: vec![addon.to_owned()],
@@ -224,6 +227,7 @@ fn actionctx_uninstalladdon_with_user() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -318,6 +322,7 @@ fn actionctx_uninstalladdon_protected() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -395,6 +400,7 @@ fn actionctx_uninstalladdon_not_installed() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -480,6 +486,7 @@ fn actionctx_uninstalladdon_streams_bucket() {
                 LibraryBucket::default(),
                 streams,
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),

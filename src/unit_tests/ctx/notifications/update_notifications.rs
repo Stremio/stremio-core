@@ -40,6 +40,7 @@ use crate::{
             Video, VideoId,
         },
         search_history::SearchHistoryBucket,
+        server_urls::ServerUrlsBucket,
         streams::StreamsBucket,
     },
     unit_tests::{
@@ -241,6 +242,7 @@ fn test_pull_notifications_and_play_in_player() {
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
@@ -391,6 +393,7 @@ fn test_pull_notifications_test_cases() {
                     LibraryBucket::new(None, test.library_items),
                     StreamsBucket::default(),
                     ContentSettingsBucket::default(),
+                    ServerUrlsBucket::new::<TestEnv>(None),
                     NotificationsBucket::new::<TestEnv>(None, test.notification_items),
                     SearchHistoryBucket::default(),
                     DismissedEventsBucket::default(),
@@ -489,6 +492,7 @@ fn test_dismiss_notification() {
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(
                     None,
                     vec![
@@ -560,7 +564,7 @@ fn test_dismiss_notification() {
         events[3],
         RuntimeEvent::CoreEvent(crate::runtime::msg::Event::NotificationsPushedToStorage {
             ids
-        }) if ids == &vec!["tt2".to_string()]
+        }) if ids == &["tt2".to_string()]
     );
     assert_matches!(
         events[4],

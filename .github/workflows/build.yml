@@ -1,9 +1,12 @@
 name: Build
 
 on:
+  # build on each push as we build the stremio-core-web npm package
+  # and upload it to gh-pages for testing with stremio-web.
+  # For pull requests we do not build the package and if
+  # developer pushes a commit without opening a PR
+  # this will still create a package for testing!
   push:
-    branches:
-      - development
   pull_request:
     branches:
       - development
@@ -46,7 +49,7 @@ jobs:
 
     env:
       NODE_VERSION: 12
-      WASM_PACK_VERSION: 0.12.1
+      WASM_PACK_VERSION: 0.13.1
     # No need to check core-web if core itself is not passing
     needs: build-core
     runs-on: ubuntu-latest

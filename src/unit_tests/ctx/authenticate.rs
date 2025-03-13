@@ -2,6 +2,7 @@ use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::search_history::SearchHistoryBucket;
+use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::{
     constants::{LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY},
@@ -38,6 +39,7 @@ fn user_fixture() -> User {
             marketing: true,
             from: Some("tests".to_owned()),
         },
+        ..Default::default()
     }
 }
 
@@ -109,6 +111,7 @@ fn actionctx_authenticate_login() {
         LibraryBucket::default(),
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -251,6 +254,7 @@ fn actionctx_authenticate_login_with_token() {
         LibraryBucket::default(),
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -392,6 +396,7 @@ fn actionctx_authenticate_facebook() {
         LibraryBucket::default(),
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -533,6 +538,7 @@ fn actionctx_authenticate_register() {
         LibraryBucket::default(),
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
