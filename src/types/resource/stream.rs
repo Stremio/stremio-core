@@ -74,6 +74,19 @@ pub struct Stream<S: StreamSourceTrait = StreamSource> {
     pub behavior_hints: StreamBehaviorHints,
 }
 
+impl<S: StreamSourceTrait + Default> Default for Stream<S> {
+    fn default() -> Self {
+        Self {
+            source: S::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: Default::default(),
+        }
+    }
+}
+
 impl Stream {
     pub fn magnet_url(&self) -> Option<Magnet> {
         match &self.source {

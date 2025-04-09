@@ -1,4 +1,4 @@
-use crate::types::profile::{FrameRateMatchingStrategy, Settings};
+use crate::types::profile::{FrameRateMatchingStrategy, Settings, StreamFormatPreference};
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
 use url::Url;
@@ -39,11 +39,33 @@ fn settings() {
             ),
             server_in_foreground: false,
             send_crash_reports: true,
+            stream_format_preferences: vec![
+                StreamFormatPreference {
+                    format: "mkv".to_owned(),
+                    priority: 1,
+                    enabled: true,
+                },
+                StreamFormatPreference {
+                    format: "mp4".to_owned(),
+                    priority: 2,
+                    enabled: true,
+                },
+                StreamFormatPreference {
+                    format: "avi".to_owned(),
+                    priority: 3,
+                    enabled: true,
+                },
+                StreamFormatPreference {
+                    format: "webm".to_owned(),
+                    priority: 4,
+                    enabled: true,
+                },
+            ],
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 30,
+                len: 31,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -114,6 +136,57 @@ fn settings() {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
+            Token::Str("streamFormatPreferences"),
+            Token::Seq { len: Some(4) },
+            // First preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("mkv"),
+            Token::Str("priority"),
+            Token::U8(1),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            // Second preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("mp4"),
+            Token::Str("priority"),
+            Token::U8(2),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            // Third preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("avi"),
+            Token::Str("priority"),
+            Token::U8(3),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            // Fourth preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("webm"),
+            Token::Str("priority"),
+            Token::U8(4),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            Token::SeqEnd,
             Token::StructEnd,
         ],
     );
@@ -189,6 +262,57 @@ fn settings_de() {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
+            Token::Str("streamFormatPreferences"),
+            Token::Seq { len: Some(4) },
+            // First preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("mkv"),
+            Token::Str("priority"),
+            Token::U8(1),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            // Second preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("mp4"),
+            Token::Str("priority"),
+            Token::U8(2),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            // Third preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("avi"),
+            Token::Str("priority"),
+            Token::U8(3),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            // Fourth preference
+            Token::Struct {
+                name: "StreamFormatPreference",
+                len: 3,
+            },
+            Token::Str("format"),
+            Token::Str("webm"),
+            Token::Str("priority"),
+            Token::U8(4),
+            Token::Str("enabled"),
+            Token::Bool(true),
+            Token::StructEnd,
+            Token::SeqEnd,
             Token::StructEnd,
         ],
     );

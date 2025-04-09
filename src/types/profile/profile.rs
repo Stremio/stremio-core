@@ -58,6 +58,17 @@ impl Profile {
             .map(|trakt| E::now() < trakt.created_at + trakt.expires_in)
             .unwrap_or_default()
     }
+
+    pub fn has_premium<E: Env>(&self) -> bool {
+        self.auth
+            .as_ref()
+            .and_then(|auth| {
+                auth.user
+                    .premium_expire
+                    .map(|premium_expire| premium_expire > E::now())
+            })
+            .is_some_and(|has_premium| has_premium)
+    }
 }
 
 struct DescriptorUniqueVecAdapter;

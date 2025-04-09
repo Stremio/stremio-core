@@ -21,7 +21,7 @@ use crate::{
         addon::Descriptor,
         api::AuthRequest,
         library::LibraryItemId,
-        profile::Settings as ProfileSettings,
+        profile::{Settings as ProfileSettings, StreamFormatPreference},
         resource::{MetaItemId, MetaItemPreview, Video},
         streaming_server::{
             Settings as StreamingServerSettings,
@@ -42,6 +42,7 @@ pub enum ActionCtx {
     UpgradeAddon(Descriptor),
     UninstallAddon(Descriptor),
     UpdateSettings(ProfileSettings),
+    UpdateStreamFormatPreferences(Vec<StreamFormatPreference>),
     AddToLibrary(MetaItemPreview),
     RemoveFromLibrary(String),
     RewindLibraryItem(String),

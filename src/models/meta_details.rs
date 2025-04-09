@@ -23,7 +23,7 @@ use crate::{
         library::{LibraryBucket, LibraryItem},
         profile::Profile,
         resource::{MetaItem, Stream},
-        streams::StreamsBucket,
+        streams::{sort_streams_by_format, StreamsBucket},
     },
 };
 
@@ -84,8 +84,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 );
                 let watched_effects =
                     watched_update(&mut self.watched, &self.meta_items, &self.library_item);
-                let library_item_sync_effects = library_item_sync(&self.library_item, &ctx.profile);
-                library_item_sync_effects
+                let libraty_item_sync_effects = library_item_sync(&self.library_item, &ctx.profile);
+
+                let format_sorting_effects = format_sorting_update::<E>(
+                    &mut self.meta_streams,
+                    &mut self.streams,
+                    &ctx.profile,
+                );
+
+                libraty_item_sync_effects
                     .join(selected_effects)
                     .join(selected_override_effects)
                     .join(meta_items_effects)
@@ -94,6 +101,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     .join(last_used_stream_effects)
                     .join(library_item_effects)
                     .join(watched_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Action(Action::Unload) => {
                 let selected_effects = eq_update(&mut self.selected, None);
@@ -575,4 +583,27 @@ fn watched_update(
         })
         .map(|(meta_item, library_item)| library_item.state.watched_bitfield(&meta_item.videos));
     eq_update(watched, next_watched)
+}
+
+fn format_sorting_update<E: Env + 'static>(
+    meta_streams: &mut [ResourceLoadable<Vec<Stream>>],
+    streams: &mut [ResourceLoadable<Vec<Stream>>],
+    profile: &Profile,
+) -> Effects {
+    let has_premium = profile.has_premium::<E>();
+    let format_preferences = &profile.settings.stream_format_preferences;
+
+    for meta_stream in meta_streams.iter_mut() {
+        if let Some(Loadable::Ready(streams)) = &mut meta_stream.content {
+            sort_streams_by_format(streams, format_preferences, has_premium);
+        }
+    }
+
+    for stream in streams.iter_mut() {
+        if let Some(Loadable::Ready(streams)) = &mut stream.content {
+            sort_streams_by_format(streams, format_preferences, has_premium);
+        }
+    }
+
+    Effects::none()
 }

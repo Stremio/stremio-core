@@ -243,6 +243,20 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged()
             }
         }
+        Msg::Action(Action::Ctx(ActionCtx::UpdateStreamFormatPreferences(preferences))) => {
+            if profile.settings.stream_format_preferences != *preferences {
+                profile.settings.stream_format_preferences = preferences.clone();
+                Effects::msg(Msg::Event(Event::StreamFormatPreferencesPushedToStorage {
+                    uid: profile.uid(),
+                }))
+                .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
+            } else {
+                Effects::msg(Msg::Event(Event::StreamFormatPreferencesPushedToStorage {
+                    uid: profile.uid(),
+                }))
+                .unchanged()
+            }
+        }
         Msg::Internal(Internal::ProfileChanged) => {
             Effects::one(push_profile_to_storage::<E>(profile)).unchanged()
         }

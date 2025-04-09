@@ -5,6 +5,14 @@ use url::Url;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct StreamFormatPreference {
+    pub format: String,
+    pub priority: u8,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub interface_language: String,
     pub streaming_server_url: Url,
@@ -42,6 +50,8 @@ pub struct Settings {
     pub streaming_server_warning_dismissed: Option<DateTime<Utc>>,
     pub server_in_foreground: bool,
     pub send_crash_reports: bool,
+    #[serde(default)]
+    pub stream_format_preferences: Vec<StreamFormatPreference>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +94,28 @@ impl Default for Settings {
             streaming_server_warning_dismissed: None,
             server_in_foreground: false,
             send_crash_reports: true,
+            stream_format_preferences: vec![
+                StreamFormatPreference {
+                    format: "mkv".to_owned(),
+                    priority: 1,
+                    enabled: true,
+                },
+                StreamFormatPreference {
+                    format: "mp4".to_owned(),
+                    priority: 2,
+                    enabled: true,
+                },
+                StreamFormatPreference {
+                    format: "avi".to_owned(),
+                    priority: 3,
+                    enabled: true,
+                },
+                StreamFormatPreference {
+                    format: "webm".to_owned(),
+                    priority: 4,
+                    enabled: true,
+                },
+            ],
         }
     }
 }

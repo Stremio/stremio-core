@@ -45,6 +45,9 @@ pub enum Event {
     StreamsPushedToStorage {
         uid: UID,
     },
+    StreamFormatPreferencesPushedToStorage {
+        uid: UID,
+    },
     SearchHistoryPushedToStorage {
         uid: UID,
     },
