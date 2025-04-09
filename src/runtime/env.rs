@@ -676,8 +676,8 @@ fn migrate_storage_schema_to_v17<E: Env>() -> TryEnvFuture<()> {
 
 fn migrate_storage_schema_to_v18<E: Env>() -> TryEnvFuture<()> {
     E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
-    .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&18)))
-    .boxed_env()
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&18)))
+        .boxed_env()
 }
 
 fn migrate_storage_schema_to_v19<E: Env>() -> TryEnvFuture<()> {
@@ -1332,6 +1332,20 @@ mod test {
     }
     #[tokio::test]
     async fn test_migration_from_17_to_18() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+
+        migrate_storage_schema_to_v18::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        assert_storage_schema_version(18);
+        {
+            assert_storage_schema_version(18);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_18_to_19() {
         {
             let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
             let profile_before = json!({
@@ -1345,17 +1359,17 @@ mod test {
             });
 
             // setup storage for migration
-            set_profile_and_schema_version(&profile_before, 17);
+            set_profile_and_schema_version(&profile_before, 18);
 
             // migrate storage
-            migrate_storage_schema_to_v18::<TestEnv>()
+            migrate_storage_schema_to_v19::<TestEnv>()
                 .await
                 .expect("Should migrate");
 
             let storage = STORAGE.read().expect("Should lock");
 
             assert_eq!(
-                &18.to_string(),
+                &19.to_string(),
                 storage
                     .get(SCHEMA_VERSION_STORAGE_KEY)
                     .expect("Should have the schema set"),
@@ -1368,20 +1382,6 @@ mod test {
                     .expect("Should have the profile set"),
                 "Profile should match"
             );
-        }
-    }
-
-    #[tokio::test]
-    async fn test_migration_from_18_to_19() {
-        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
-
-        migrate_storage_schema_to_v19::<TestEnv>()
-            .await
-            .expect("Should migrate");
-
-        assert_storage_schema_version(19);
-        {
-            assert_storage_schema_version(19);
         }
     }
 }
