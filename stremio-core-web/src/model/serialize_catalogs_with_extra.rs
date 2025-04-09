@@ -1,5 +1,6 @@
 use itertools::Itertools;
 use serde::Serialize;
+use stremio_core::types::content_settings::ContentSettingsGroup;
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -48,6 +49,7 @@ pub struct ResourceLoadable<'a> {
     pub id: String,
     pub name: String,
     pub r#type: String,
+    pub title: Option<String>,
     pub addon: DescriptorPreview<'a>,
     pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
     pub deep_links: DiscoverDeepLinks,
@@ -66,6 +68,19 @@ impl<'a> CatalogsWithExtra<'a> {
         ctx: &'a Ctx,
         streaming_server: &stremio_core::models::streaming_server::StreamingServer,
     ) -> Self {
+        let content_settings_group = catalogs_with_extra
+            .selected
+            .as_ref()
+            .and_then(|selected| {
+                selected
+                    .extra
+                    .iter()
+                    .find(|extra_value| extra_value.name == "search")
+            })
+            .map_or(ContentSettingsGroup::Board, |_| {
+                ContentSettingsGroup::Search
+            });
+
         Self {
             selected: &catalogs_with_extra.selected,
             catalogs: catalogs_with_extra
@@ -89,6 +104,24 @@ impl<'a> CatalogsWithExtra<'a> {
                                 .map(|manifest_catalog| (addon, manifest_catalog, catalog))
                         })
                 })
+                .filter(|(addon, manifest_catalog, ..)| {
+                    !ctx.content_settings.catalog_hidden(
+                        &content_settings_group,
+                        addon.to_owned(),
+                        manifest_catalog.to_owned(),
+                    )
+                })
+                .sorted_by(|a, b| {
+                    let a_position =
+                        ctx.content_settings
+                            .catalog_position(&content_settings_group, a.0, a.1);
+
+                    let b_position =
+                        ctx.content_settings
+                            .catalog_position(&content_settings_group, b.0, b.1);
+
+                    Ord::cmp(&a_position, &b_position)
+                })
                 .map(|(addon, manifest_catalog, catalog)| ResourceLoadable {
                     id: manifest_catalog.id.to_string(),
                     name: manifest_catalog
@@ -97,6 +130,11 @@ impl<'a> CatalogsWithExtra<'a> {
                         .unwrap_or(&addon.manifest.name)
                         .to_string(),
                     r#type: manifest_catalog.r#type.to_string(),
+                    title: ctx.content_settings.catalog_title(
+                        &ContentSettingsGroup::Board,
+                        addon,
+                        manifest_catalog,
+                    ),
                     addon: DescriptorPreview {
                         manifest: ManifestPreview {
                             id: &addon.manifest.id,

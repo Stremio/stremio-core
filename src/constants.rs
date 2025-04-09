@@ -16,8 +16,11 @@ pub const STREAMING_SERVER_URLS_STORAGE_KEY: &str = "streaming_server_urls";
 pub const NOTIFICATIONS_STORAGE_KEY: &str = "notifications";
 pub const CALENDAR_STORAGE_KEY: &str = "calendar";
 pub const DISMISSED_EVENTS_STORAGE_KEY: &str = "dismissed_events";
+pub const CONTENT_SETTINGS_STORAGE_KEY: &str = "content_settings";
 pub const LIBRARY_COLLECTION_NAME: &str = "libraryItem";
 pub const SEARCH_EXTRA_NAME: &str = "search";
+pub const LAST_VIDEOS_IDS_EXTRA_NAME: &str = "lastVideosIds";
+pub const CALENDAR_VIDEOS_IDS_EXTRA_NAME: &str = "calendarVideosIds";
 /// `https://{ADDON_UR}/meta/...` resource
 pub const META_RESOURCE_NAME: &str = "meta";
 pub const STREAM_RESOURCE_NAME: &str = "stream";

@@ -95,6 +95,8 @@ pub enum Internal {
     StreamingServerUrlsBucketChanged,
     /// User notifications have changed
     NotificationsChanged,
+    /// Content settings have changed
+    ContentSettingsChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,

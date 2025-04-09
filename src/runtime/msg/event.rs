@@ -54,6 +54,9 @@ pub enum Event {
     NotificationsPushedToStorage {
         ids: Vec<String>,
     },
+    CatalogsPushedToStorage {
+        uid: UID,
+    },
     DismissedEventsPushedToStorage {
         uid: UID,
     },

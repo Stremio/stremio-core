@@ -3,6 +3,7 @@ use std::ops::Range;
 use serde::Deserialize;
 use url::Url;
 
+use crate::types::content_settings::ContentSettingsKey;
 use crate::types::profile::Password;
 use crate::types::streams::StreamItemState;
 use crate::{
@@ -54,6 +55,9 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
+    UpdateContentPosition(ContentSettingsKey, usize),
+    UpdateContentVisibility(ContentSettingsKey, bool),
+    UpdateContentTitle(ContentSettingsKey, Option<String>),
     ClearSearchHistory,
     PushUserToAPI,
     PullUserFromAPI,

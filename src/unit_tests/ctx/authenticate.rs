@@ -1,3 +1,4 @@
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::search_history::SearchHistoryBucket;
@@ -109,6 +110,7 @@ fn actionctx_authenticate_login() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -251,6 +253,7 @@ fn actionctx_authenticate_login_with_token() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -392,6 +395,7 @@ fn actionctx_authenticate_facebook() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -533,6 +537,7 @@ fn actionctx_authenticate_register() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),

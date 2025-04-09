@@ -1,8 +1,8 @@
 use crate::addon_transport::{AddonHTTPTransport, AddonTransport, UnsupportedTransport};
 use crate::constants::{
-    DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY,
-    PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY,
-    STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
+    LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY,
+    SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
 };
 use crate::models::ctx::Ctx;
 use crate::models::streaming_server::StreamingServer;
@@ -288,6 +288,12 @@ pub trait Env {
                         .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
                         .await?;
                     schema_version = 18;
+                }
+                if schema_version == 18 {
+                    migrate_storage_schema_to_v19::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 19;
                 }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
@@ -669,6 +675,12 @@ fn migrate_storage_schema_to_v17<E: Env>() -> TryEnvFuture<()> {
 }
 
 fn migrate_storage_schema_to_v18<E: Env>() -> TryEnvFuture<()> {
+    E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
+    .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&18)))
+    .boxed_env()
+}
+
+fn migrate_storage_schema_to_v19<E: Env>() -> TryEnvFuture<()> {
     E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
         .and_then(|mut profile| {
             match profile
@@ -687,9 +699,10 @@ fn migrate_storage_schema_to_v18<E: Env>() -> TryEnvFuture<()> {
                 _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
             }
         })
-        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&18)))
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&19)))
         .boxed_env()
 }
+
 #[cfg(test)]
 mod test {
     use serde_json::{json, Value};
@@ -704,9 +717,9 @@ mod test {
                 migrate_storage_schema_to_v12, migrate_storage_schema_to_v13,
                 migrate_storage_schema_to_v14, migrate_storage_schema_to_v15,
                 migrate_storage_schema_to_v16, migrate_storage_schema_to_v17,
-                migrate_storage_schema_to_v18, migrate_storage_schema_to_v6,
-                migrate_storage_schema_to_v7, migrate_storage_schema_to_v8,
-                migrate_storage_schema_to_v9,
+                migrate_storage_schema_to_v18, migrate_storage_schema_to_v19,
+                migrate_storage_schema_to_v6, migrate_storage_schema_to_v7,
+                migrate_storage_schema_to_v8, migrate_storage_schema_to_v9,
             },
             Env,
         },
@@ -1232,6 +1245,7 @@ mod test {
             .await
             .expect("Should migrate");
 
+        assert_storage_schema_version(15);
         {
             assert_storage_schema_version(15);
         }
@@ -1354,6 +1368,20 @@ mod test {
                     .expect("Should have the profile set"),
                 "Profile should match"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_18_to_19() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+
+        migrate_storage_schema_to_v19::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        assert_storage_schema_version(19);
+        {
+            assert_storage_schema_version(19);
         }
     }
 }

@@ -142,6 +142,12 @@ impl Manifest {
             }
         }
     }
+
+    pub fn find_catalog(&self, id: &String, r#type: &String) -> Option<&ManifestCatalog> {
+        self.catalogs
+            .iter()
+            .find(|catalog| catalog.id == *id && catalog.r#type == *r#type)
+    }
 }
 
 #[serde_as]
@@ -255,7 +261,7 @@ impl From<&str> for ManifestResource {
 
 impl ManifestResource {
     #[inline]
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match self {
             ManifestResource::Short(name) => name,
             ManifestResource::Full { name, .. } => name,
@@ -292,11 +298,11 @@ impl ManifestCatalog {
             });
         all_supported && required_satisfied
     }
-    pub fn are_extra_names_supported(&self, extra_names: &[String]) -> bool {
-        let all_supported = extra_names.iter().all(|extra_name| {
+    pub fn are_extra_names_supported<T: AsRef<str>>(&self, extra_names: impl AsRef<[T]>) -> bool {
+        let all_supported = extra_names.as_ref().iter().all(|extra_name| {
             self.extra
                 .iter()
-                .any(|extra_prop| &extra_prop.name == extra_name)
+                .any(|extra_prop| extra_prop.name == extra_name.as_ref())
         });
         let required_satisfied = self
             .extra
@@ -304,10 +310,26 @@ impl ManifestCatalog {
             .filter(|extra_prop| extra_prop.is_required)
             .all(|extra_prop| {
                 extra_names
+                    .as_ref()
                     .iter()
-                    .any(|extra_name| extra_name == &extra_prop.name)
+                    .any(|extra_name| extra_name.as_ref() == extra_prop.name)
             });
         all_supported && required_satisfied
+    }
+
+    pub fn any_extra_names_supported<T: AsRef<str>>(&self, extra_names: impl AsRef<[T]>) -> bool {
+        self.extra.iter().any(|extra| {
+            extra_names
+                .as_ref()
+                .iter()
+                .any(|name| name.as_ref() == extra.name)
+        })
+    }
+
+    pub fn extra_name_required(&self, extra_name: impl AsRef<str>) -> bool {
+        self.extra
+            .iter()
+            .any(|extra| extra_name.as_ref() == extra.name && extra.is_required)
     }
 
     pub fn default_required_extra(&self) -> Option<Vec<ExtraValue>> {

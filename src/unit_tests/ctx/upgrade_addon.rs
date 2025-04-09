@@ -3,6 +3,7 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Runtime, RuntimeAction};
 use crate::types::addon::{Descriptor, Manifest};
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -89,6 +90,7 @@ fn actionctx_addon_upgrade() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -182,6 +184,7 @@ fn actionctx_addon_upgrade_fail_due_to_different_url() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

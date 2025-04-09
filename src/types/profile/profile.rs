@@ -69,6 +69,12 @@ impl Profile {
             })
             .is_some_and(|has_premium| has_premium)
     }
+
+    pub fn find_addon(&self, transport_url: &Url) -> Option<&Descriptor> {
+        self.addons
+            .iter()
+            .find(|addon| addon.transport_url == *transport_url)
+    }
 }
 
 struct DescriptorUniqueVecAdapter;
