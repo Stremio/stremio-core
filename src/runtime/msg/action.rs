@@ -22,7 +22,7 @@ use crate::{
         addon::Descriptor,
         api::AuthRequest,
         library::LibraryItemId,
-        profile::{Settings as ProfileSettings, StreamFormatPreference},
+        profile::Settings as ProfileSettings,
         resource::{MetaItemId, MetaItemPreview, Video},
         streaming_server::{
             Settings as StreamingServerSettings,
@@ -43,7 +43,6 @@ pub enum ActionCtx {
     UpgradeAddon(Descriptor),
     UninstallAddon(Descriptor),
     UpdateSettings(ProfileSettings),
-    UpdateStreamFormatPreferences(Vec<StreamFormatPreference>),
     AddToLibrary(MetaItemPreview),
     RemoveFromLibrary(String),
     RewindLibraryItem(String),
@@ -80,6 +79,12 @@ pub enum ActionCtx {
     AddServerUrl(Url),
     /// Delete a server URL from the list of available streaming servers
     DeleteServerUrl(Url),
+    /// Create a new stream preset
+    CreateStreamPreset(String, Vec<String>),
+    /// Delete a stream preset
+    DeleteStreamPreset(String),
+    /// Select a stream preset
+    SelectStreamPreset(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]

@@ -4,8 +4,8 @@ use crate::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
         ctx::{
             update_content_settings, update_events, update_library, update_notifications,
-            update_profile, update_search_history, update_streaming_server_urls, update_streams,
-            update_trakt_addon, CtxError, OtherError,
+            update_profile, update_search_history, update_stream_presets,
+            update_streaming_server_urls, update_streams, update_trakt_addon, CtxError, OtherError,
         },
     },
     runtime::{
@@ -25,6 +25,7 @@ use crate::{
         resource::MetaItem,
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket,
         streams::StreamsBucket,
     },
 };
@@ -58,6 +59,8 @@ pub struct Ctx {
     pub streams: StreamsBucket,
     pub content_settings: ContentSettingsBucket,
     #[serde(skip)]
+    pub stream_presets: StreamPresetsBucket,
+    #[serde(skip)]
     pub streaming_server_urls: ServerUrlsBucket,
     #[serde(skip)]
     pub search_history: SearchHistoryBucket,
@@ -86,6 +89,7 @@ impl Ctx {
         library: LibraryBucket,
         streams: StreamsBucket,
         content_settings: ContentSettingsBucket,
+        stream_presets: StreamPresetsBucket,
         streaming_server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -96,6 +100,7 @@ impl Ctx {
             library,
             streams,
             content_settings,
+            stream_presets,
             streaming_server_urls,
             search_history,
             dismissed_events,
@@ -163,6 +168,8 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.status,
                     msg,
                 );
+                let stream_presets_effects =
+                    update_stream_presets::<E>(&mut self.stream_presets, &self.status, msg);
                 self.status = CtxStatus::Ready;
                 Effects::msg(Msg::Event(Event::UserLoggedOut { uid }))
                     .unchanged()
@@ -176,6 +183,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(trakt_addon_effects)
                     .join(notifications_effects)
+                    .join(stream_presets_effects)
             }
             Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => {
                 let profile_effects =
@@ -212,6 +220,8 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
                 let events_effects =
                     update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let stream_presets_effects =
+                    update_stream_presets::<E>(&mut self.stream_presets, &self.status, msg);
                 let ctx_effects = match &self.status {
                     CtxStatus::Loading(loading_auth_request)
                         if loading_auth_request == auth_request =>
@@ -282,6 +292,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(notifications_effects)
                     .join(search_history_effects)
                     .join(events_effects)
+                    .join(stream_presets_effects)
                     .join(ctx_effects)
             }
             _ => {
@@ -319,6 +330,8 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
                 let events_effects =
                     update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let stream_presets_effects =
+                    update_stream_presets::<E>(&mut self.stream_presets, &self.status, msg);
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
@@ -328,6 +341,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(notifications_effects)
                     .join(search_history_effects)
                     .join(events_effects)
+                    .join(stream_presets_effects)
             }
         }
     }

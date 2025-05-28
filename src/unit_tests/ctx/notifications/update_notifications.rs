@@ -29,19 +29,10 @@ use crate::{
         addon::{
             Descriptor, Manifest, ManifestCatalog, ManifestExtra, ResourcePath, ResourceRequest,
             ResourceResponse,
-        },
-        content_settings::ContentSettingsBucket,
-        events::DismissedEventsBucket,
-        library::{LibraryBucket, LibraryItem, LibraryItemState},
-        notifications::{NotificationItem, NotificationsBucket},
-        profile::Profile,
-        resource::{
+        }, content_settings::ContentSettingsBucket, events::DismissedEventsBucket, library::{LibraryBucket, LibraryItem, LibraryItemState}, notifications::{NotificationItem, NotificationsBucket}, profile::Profile, resource::{
             MetaItem, MetaItemId, MetaItemPreview, PosterShape, SeriesInfo, Stream, StreamSource,
             Video, VideoId,
-        },
-        search_history::SearchHistoryBucket,
-        server_urls::ServerUrlsBucket,
-        streams::StreamsBucket,
+        }, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket
     },
     unit_tests::{
         default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, NOW, REQUESTS, STATES,
@@ -242,6 +233,7 @@ fn test_pull_notifications_and_play_in_player() {
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -393,6 +385,7 @@ fn test_pull_notifications_test_cases() {
                     LibraryBucket::new(None, test.library_items),
                     StreamsBucket::default(),
                     ContentSettingsBucket::default(),
+                    StreamPresetsBucket::default(),
                     ServerUrlsBucket::new::<TestEnv>(None),
                     NotificationsBucket::new::<TestEnv>(None, test.notification_items),
                     SearchHistoryBucket::default(),
@@ -492,6 +485,7 @@ fn test_dismiss_notification() {
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(
                     None,

@@ -12,15 +12,12 @@ use stremio_core::{
     constants::{
         CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
         LIBRARY_STORAGE_KEY, NOTIFICATIONS_STORAGE_KEY, PROFILE_STORAGE_KEY,
-        SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+        SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY, STREAM_PRESETS_STORAGE_KEY,
     },
     models::common::Loadable,
     runtime::{msg::Action, Env, EnvError, Runtime, RuntimeAction, RuntimeEvent},
     types::{
-        content_settings::ContentSettingsBucket, events::DismissedEventsBucket,
-        library::LibraryBucket, notifications::NotificationsBucket, profile::Profile,
-        resource::Stream, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
-        streams::StreamsBucket,
+        content_settings::ContentSettingsBucket, events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket, profile::Profile, resource::Stream, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket
     },
 };
 
@@ -70,6 +67,7 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                 WebEnv::get_storage::<LibraryBucket>(LIBRARY_STORAGE_KEY),
                 WebEnv::get_storage::<StreamsBucket>(STREAMS_STORAGE_KEY),
                 WebEnv::get_storage::<ContentSettingsBucket>(CONTENT_SETTINGS_STORAGE_KEY),
+                WebEnv::get_storage::<StreamPresetsBucket>(STREAM_PRESETS_STORAGE_KEY),
                 WebEnv::get_storage::<ServerUrlsBucket>(STREAMING_SERVER_URLS_STORAGE_KEY),
                 WebEnv::get_storage::<NotificationsBucket>(NOTIFICATIONS_STORAGE_KEY),
                 WebEnv::get_storage::<SearchHistoryBucket>(SEARCH_HISTORY_STORAGE_KEY),
@@ -82,6 +80,7 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                     other_bucket,
                     streams_bucket,
                     content_settings_bucket,
+                    stream_presets_bucket,
                     server_urls_bucket,
                     notifications_bucket,
                     search_history_bucket,
@@ -99,6 +98,8 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                         streams_bucket.unwrap_or_else(|| StreamsBucket::new(profile.uid()));
                     let content_settings_bucket = content_settings_bucket
                         .unwrap_or(ContentSettingsBucket::new(profile.uid()));
+                    let stream_presets_bucket = stream_presets_bucket
+                        .unwrap_or(StreamPresetsBucket::new(profile.uid()));
                     let server_urls_bucket =
                         server_urls_bucket
                             .unwrap_or(ServerUrlsBucket::new::<WebEnv>(profile.uid()));
@@ -113,6 +114,7 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                         library,
                         streams_bucket,
                         content_settings_bucket,
+                        stream_presets_bucket,
                         server_urls_bucket,
                         notifications_bucket,
                         search_history_bucket,

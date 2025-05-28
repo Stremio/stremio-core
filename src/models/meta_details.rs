@@ -23,7 +23,8 @@ use crate::{
         library::{LibraryBucket, LibraryItem},
         profile::Profile,
         resource::{MetaItem, Stream},
-        streams::{sort_streams_by_format, StreamsBucket},
+        stream_presets::sort_streams_by_preset,
+        streams::StreamsBucket,
     },
 };
 
@@ -86,11 +87,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     watched_update(&mut self.watched, &self.meta_items, &self.library_item);
                 let libraty_item_sync_effects = library_item_sync(&self.library_item, &ctx.profile);
 
-                let format_sorting_effects = format_sorting_update::<E>(
-                    &mut self.meta_streams,
-                    &mut self.streams,
-                    &ctx.profile,
-                );
+                let format_sorting_effects =
+                    format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
 
                 libraty_item_sync_effects
                     .join(selected_effects)
@@ -588,20 +586,19 @@ fn watched_update(
 fn format_sorting_update<E: Env + 'static>(
     meta_streams: &mut [ResourceLoadable<Vec<Stream>>],
     streams: &mut [ResourceLoadable<Vec<Stream>>],
-    profile: &Profile,
+    ctx: &Ctx,
 ) -> Effects {
-    let has_premium = profile.has_premium::<E>();
-    let format_preferences = &profile.settings.stream_format_preferences;
+    let has_premium = ctx.profile.has_premium::<E>();
 
     for meta_stream in meta_streams.iter_mut() {
         if let Some(Loadable::Ready(streams)) = &mut meta_stream.content {
-            sort_streams_by_format(streams, format_preferences, has_premium);
+            sort_streams_by_preset(streams, &ctx.stream_presets, has_premium);
         }
     }
 
     for stream in streams.iter_mut() {
         if let Some(Loadable::Ready(streams)) = &mut stream.content {
-            sort_streams_by_format(streams, format_preferences, has_premium);
+            sort_streams_by_preset(streams, &ctx.stream_presets, has_premium);
         }
     }
 

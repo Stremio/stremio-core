@@ -29,10 +29,20 @@ mod model {
     pub struct Ctx<'a> {
         pub profile: Profile<'a>,
         pub content_settings: Vec<CtxContentSettings<'a>>,
+        pub stream_presets: Vec<CtxStreamPreset<'a>>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
         pub streaming_server_urls: Vec<StreamingServerUrlItem>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct CtxStreamPreset<'a> {
+        pub name: &'a String,
+        pub keywords: &'a Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub selected: Option<bool>,
     }
 
     #[derive(Serialize)]
@@ -130,6 +140,13 @@ mod model {
                         settings,
                     })
                     .collect_vec(),
+                stream_presets: ctx.stream_presets.presets.iter()
+                    .map(|preset| CtxStreamPreset {
+                        name: &preset.name,
+                        keywords: &preset.keywords,
+                        selected: Some(ctx.stream_presets.active_preset_id.as_ref().map(|id| id == &preset.id).unwrap_or(false)),
+                    })
+                    .collect(),
                 notifications: Notifications {
                     items: ctx
                         .notifications

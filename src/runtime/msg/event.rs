@@ -157,6 +157,9 @@ pub enum Event {
     StreamingServerUrlsPushedToStorage {
         uid: UID,
     },
+    StreamPresetsPushedToStorage {
+        uid: UID,
+    },
     Error {
         error: CtxError,
         source: Box<Event>,

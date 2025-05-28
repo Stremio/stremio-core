@@ -17,6 +17,7 @@ pub const NOTIFICATIONS_STORAGE_KEY: &str = "notifications";
 pub const CALENDAR_STORAGE_KEY: &str = "calendar";
 pub const DISMISSED_EVENTS_STORAGE_KEY: &str = "dismissed_events";
 pub const CONTENT_SETTINGS_STORAGE_KEY: &str = "content_settings";
+pub const STREAM_PRESETS_STORAGE_KEY: &str = "stream_presets";
 pub const LIBRARY_COLLECTION_NAME: &str = "libraryItem";
 pub const SEARCH_EXTRA_NAME: &str = "search";
 pub const LAST_VIDEOS_IDS_EXTRA_NAME: &str = "lastVideosIds";

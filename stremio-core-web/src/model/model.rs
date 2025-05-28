@@ -25,10 +25,7 @@ use stremio_core::{
     },
     runtime::Effects,
     types::{
-        addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
-        events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
-        profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket,
-        server_urls::ServerUrlsBucket, streams::StreamsBucket,
+        addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket, events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket, profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket
     },
     Model,
 };
@@ -67,6 +64,7 @@ impl WebModel {
         library: LibraryBucket,
         streams: StreamsBucket,
         content_settings: ContentSettingsBucket,
+        stream_presets: StreamPresetsBucket,
         server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -91,6 +89,7 @@ impl WebModel {
                 library,
                 streams,
                 content_settings,
+                stream_presets,
                 server_urls,
                 notifications,
                 search_history,
