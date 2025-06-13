@@ -80,6 +80,7 @@ fn actionctx_removefromlibrary() {
                             id: "user_id".into(),
                             email: "user_email".to_owned(),
                             fb_id: None,
+                            apple_id: None,
                             avatar: None,
                             last_modified: TestEnv::now(),
                             date_registered: TestEnv::now(),
@@ -134,7 +135,7 @@ fn actionctx_removefromlibrary() {
             .read()
             .unwrap()
             .get(LIBRARY_RECENT_STORAGE_KEY)
-            .map_or(false, |data| {
+            .is_some_and(|data| {
                 serde_json::from_str::<LibraryBucket>(data).unwrap()
                     == LibraryBucket::new(Some("id".into()), vec![library_item_removed])
             }),
@@ -223,7 +224,7 @@ fn actionctx_removefromlibrary_not_added() {
             .read()
             .unwrap()
             .get(LIBRARY_RECENT_STORAGE_KEY)
-            .map_or(false, |data| {
+            .is_some_and(|data| {
                 serde_json::from_str::<LibraryBucket>(data).unwrap()
                     == LibraryBucket::new(None, vec![library_item])
             }),
