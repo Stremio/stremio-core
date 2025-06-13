@@ -690,10 +690,7 @@ fn migrate_storage_schema_to_v19<E: Env>() -> TryEnvFuture<()> {
                 .and_then(|settings| settings.as_object_mut())
             {
                 Some(settings) => {
-                    settings.insert(
-                        "streamFormatPreferences".to_owned(),
-                        serde_json::Value::Array(vec![]),
-                    );
+                    settings.insert("hideSpoilers".to_owned(), serde_json::Value::Bool(false));
                     E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
                 }
                 _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
@@ -1354,7 +1351,7 @@ mod test {
 
             let migrated_profile = json!({
                 "settings": {
-                    "streamFormatPreferences": [],
+                    "hideSpoilers": false,
                 }
             });
 
