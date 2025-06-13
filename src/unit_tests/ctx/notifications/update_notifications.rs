@@ -29,10 +29,20 @@ use crate::{
         addon::{
             Descriptor, Manifest, ManifestCatalog, ManifestExtra, ResourcePath, ResourceRequest,
             ResourceResponse,
-        }, content_settings::ContentSettingsBucket, events::DismissedEventsBucket, library::{LibraryBucket, LibraryItem, LibraryItemState}, notifications::{NotificationItem, NotificationsBucket}, profile::Profile, resource::{
+        },
+        content_settings::ContentSettingsBucket,
+        events::DismissedEventsBucket,
+        library::{LibraryBucket, LibraryItem, LibraryItemState},
+        notifications::{NotificationItem, NotificationsBucket},
+        profile::Profile,
+        resource::{
             MetaItem, MetaItemId, MetaItemPreview, PosterShape, SeriesInfo, Stream, StreamSource,
             Video, VideoId,
-        }, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket
+        },
+        search_history::SearchHistoryBucket,
+        server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket,
+        streams::StreamsBucket,
     },
     unit_tests::{
         default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, NOW, REQUESTS, STATES,

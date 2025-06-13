@@ -68,8 +68,7 @@ fn test_create_stream_preset() {
         "One preset should be created"
     );
     assert_eq!(
-        model.ctx.stream_presets.presets[0].name,
-        "HD",
+        model.ctx.stream_presets.presets[0].name, "HD",
         "Preset name should be HD"
     );
     assert_eq!(
@@ -119,7 +118,9 @@ fn test_delete_stream_preset() {
     );
 
     // Get the preset ID
-    let preset_id = runtime.model().unwrap().ctx.stream_presets.presets[0].id.clone();
+    let preset_id = runtime.model().unwrap().ctx.stream_presets.presets[0]
+        .id
+        .clone();
 
     // Test deleting the preset
     TestEnv::run(|| {
@@ -177,7 +178,9 @@ fn test_select_stream_preset() {
     );
 
     // Get the preset ID
-    let preset_id = runtime.model().unwrap().ctx.stream_presets.presets[0].id.clone();
+    let preset_id = runtime.model().unwrap().ctx.stream_presets.presets[0]
+        .id
+        .clone();
 
     // Test selecting the preset
     TestEnv::run(|| {
@@ -232,11 +235,21 @@ fn test_stream_sorting_with_preset() {
 
     // The 1080p stream should be first, followed by 720p
     assert!(
-        streams[0].behavior_hints.filename.as_ref().unwrap().contains("1080p"),
+        streams[0]
+            .behavior_hints
+            .filename
+            .as_ref()
+            .unwrap()
+            .contains("1080p"),
         "1080p stream should be first"
     );
     assert!(
-        streams[1].behavior_hints.filename.as_ref().unwrap().contains("720p"),
+        streams[1]
+            .behavior_hints
+            .filename
+            .as_ref()
+            .unwrap()
+            .contains("720p"),
         "720p stream should be second"
     );
 }

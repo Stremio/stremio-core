@@ -11,7 +11,10 @@ use crate::{
         Env, Runtime, RuntimeAction,
     },
     types::{
-        addon::ExtraValue, content_settings::ContentSettingsBucket, events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket, profile::Profile, search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket
+        addon::ExtraValue, content_settings::ContentSettingsBucket, events::DismissedEventsBucket,
+        library::LibraryBucket, notifications::NotificationsBucket, profile::Profile,
+        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket, streams::StreamsBucket,
     },
     unit_tests::{TestEnv, STORAGE},
 };

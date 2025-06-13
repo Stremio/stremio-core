@@ -140,11 +140,20 @@ mod model {
                         settings,
                     })
                     .collect_vec(),
-                stream_presets: ctx.stream_presets.presets.iter()
+                stream_presets: ctx
+                    .stream_presets
+                    .presets
+                    .iter()
                     .map(|preset| CtxStreamPreset {
                         name: &preset.name,
                         keywords: &preset.keywords,
-                        selected: Some(ctx.stream_presets.active_preset_id.as_ref().map(|id| id == &preset.id).unwrap_or(false)),
+                        selected: Some(
+                            ctx.stream_presets
+                                .active_preset_id
+                                .as_ref()
+                                .map(|id| id == &preset.id)
+                                .unwrap_or(false),
+                        ),
                     })
                     .collect(),
                 notifications: Notifications {
