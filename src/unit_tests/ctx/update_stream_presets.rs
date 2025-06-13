@@ -10,7 +10,7 @@ use crate::types::profile::Profile;
 use crate::types::resource::Stream;
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::{sort_streams_by_preset, StreamPresetsBucket};
+use crate::types::stream_presets::{filter_streams_by_preset, StreamPresetsBucket};
 use crate::types::streams::StreamsBucket;
 use crate::unit_tests::{TestEnv, STORAGE};
 use stremio_derive::Model;
@@ -185,7 +185,7 @@ fn test_select_stream_preset() {
 }
 
 #[test]
-fn test_stream_sorting_with_preset() {
+fn test_stream_filtering_with_preset() {
     let mut streams = vec![
         Stream {
             behavior_hints: crate::types::resource::StreamBehaviorHints {
@@ -208,35 +208,67 @@ fn test_stream_sorting_with_preset() {
             },
             ..Default::default()
         },
+        Stream {
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.4k.mkv".to_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     ];
 
     let mut stream_presets = StreamPresetsBucket::default();
     stream_presets.create_preset("HD".to_string());
     let preset_id = stream_presets.presets[0].id.clone();
     if let Some(preset) = stream_presets.presets.last_mut() {
-        preset.keywords = vec!["1080p".to_string(), "720p".to_string()];
+        preset.keywords = vec!["1080p".to_string(), "4k".to_string()];
     }
     stream_presets.select_preset(&preset_id);
 
-    sort_streams_by_preset(&mut streams, &stream_presets, true);
+    filter_streams_by_preset(&mut streams, &stream_presets, true);
 
-    // The 1080p stream should be first, followed by 720p
+    // Should only have streams containing "1080p" or "4k" keywords
+    assert_eq!(streams.len(), 2, "Should filter to 2 streams");
+
+    // Check that the remaining streams contain the keywords
     assert!(
         streams[0]
             .behavior_hints
             .filename
             .as_ref()
             .unwrap()
-            .contains("1080p"),
-        "1080p stream should be first"
+            .contains("1080p")
+            || streams[0]
+                .behavior_hints
+                .filename
+                .as_ref()
+                .unwrap()
+                .contains("4k"),
+        "First stream should contain preset keyword"
     );
+
     assert!(
         streams[1]
             .behavior_hints
             .filename
             .as_ref()
             .unwrap()
-            .contains("720p"),
-        "720p stream should be second"
+            .contains("1080p")
+            || streams[1]
+                .behavior_hints
+                .filename
+                .as_ref()
+                .unwrap()
+                .contains("4k"),
+        "Second stream should contain preset keyword"
+    );
+
+    // Verify that streams without keywords are filtered out
+    assert!(
+        !streams.iter().any(
+            |s| s.behavior_hints.filename.as_ref().unwrap().contains("720p")
+                || s.behavior_hints.filename.as_ref().unwrap() == "movie.mp4"
+        ),
+        "Streams without preset keywords should be filtered out"
     );
 }

@@ -713,7 +713,6 @@ fn migrate_storage_schema_to_v20<E: Env>() -> TryEnvFuture<()> {
         .boxed_env()
 }
 
-
 #[cfg(test)]
 mod test {
     use serde_json::{json, Value};

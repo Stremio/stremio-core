@@ -445,57 +445,6 @@ impl DefaultTokens for Settings {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
-            Token::Str("streamFormatPreferences"),
-            Token::Seq { len: Some(4) },
-            // First preference
-            Token::Struct {
-                name: "StreamFormatPreference",
-                len: 3,
-            },
-            Token::Str("format"),
-            Token::Str("mkv"),
-            Token::Str("priority"),
-            Token::U8(1),
-            Token::Str("enabled"),
-            Token::Bool(true),
-            Token::StructEnd,
-            // Second preference
-            Token::Struct {
-                name: "StreamFormatPreference",
-                len: 3,
-            },
-            Token::Str("format"),
-            Token::Str("mp4"),
-            Token::Str("priority"),
-            Token::U8(2),
-            Token::Str("enabled"),
-            Token::Bool(true),
-            Token::StructEnd,
-            // Third preference
-            Token::Struct {
-                name: "StreamFormatPreference",
-                len: 3,
-            },
-            Token::Str("format"),
-            Token::Str("avi"),
-            Token::Str("priority"),
-            Token::U8(3),
-            Token::Str("enabled"),
-            Token::Bool(true),
-            Token::StructEnd,
-            // Fourth preference
-            Token::Struct {
-                name: "StreamFormatPreference",
-                len: 3,
-            },
-            Token::Str("format"),
-            Token::Str("webm"),
-            Token::Str("priority"),
-            Token::U8(4),
-            Token::Str("enabled"),
-            Token::Bool(true),
-            Token::StructEnd,
-            Token::SeqEnd,
             Token::StructEnd,
         ]
     }
