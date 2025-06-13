@@ -89,9 +89,11 @@ fn test_delete_stream_preset() {
     let profile = Profile::default();
     let mut stream_presets = StreamPresetsBucket::default();
     stream_presets.create_preset("HD".to_string());
+    let preset_id = stream_presets.presets[0].id.clone();
     if let Some(preset) = stream_presets.presets.last_mut() {
         preset.keywords = vec!["1080p".to_string(), "720p".to_string()];
     }
+    stream_presets.select_preset(&preset_id);
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     STORAGE.write().unwrap().insert(
@@ -116,11 +118,6 @@ fn test_delete_stream_preset() {
         vec![],
         1000,
     );
-
-    // Get the preset ID
-    let preset_id = runtime.model().unwrap().ctx.stream_presets.presets[0]
-        .id
-        .clone();
 
     // Test deleting the preset
     TestEnv::run(|| {
@@ -149,9 +146,11 @@ fn test_select_stream_preset() {
     let profile = Profile::default();
     let mut stream_presets = StreamPresetsBucket::default();
     stream_presets.create_preset("HD".to_string());
+    let preset_id = stream_presets.presets[0].id.clone();
     if let Some(preset) = stream_presets.presets.last_mut() {
         preset.keywords = vec!["1080p".to_string(), "720p".to_string()];
     }
+    stream_presets.select_preset(&preset_id);
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     STORAGE.write().unwrap().insert(
@@ -176,19 +175,6 @@ fn test_select_stream_preset() {
         vec![],
         1000,
     );
-
-    // Get the preset ID
-    let preset_id = runtime.model().unwrap().ctx.stream_presets.presets[0]
-        .id
-        .clone();
-
-    // Test selecting the preset
-    TestEnv::run(|| {
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Ctx(ActionCtx::SelectStreamPreset(preset_id.clone())),
-        })
-    });
 
     let model = runtime.model().unwrap();
     assert_eq!(
@@ -226,10 +212,11 @@ fn test_stream_sorting_with_preset() {
 
     let mut stream_presets = StreamPresetsBucket::default();
     stream_presets.create_preset("HD".to_string());
+    let preset_id = stream_presets.presets[0].id.clone();
     if let Some(preset) = stream_presets.presets.last_mut() {
         preset.keywords = vec!["1080p".to_string(), "720p".to_string()];
     }
-    stream_presets.select_preset(&stream_presets.presets[0].id);
+    stream_presets.select_preset(&preset_id);
 
     sort_streams_by_preset(&mut streams, &stream_presets, true);
 

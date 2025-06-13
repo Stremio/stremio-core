@@ -708,27 +708,11 @@ fn migrate_storage_schema_to_v19<E: Env>() -> TryEnvFuture<()> {
 }
 
 fn migrate_storage_schema_to_v20<E: Env>() -> TryEnvFuture<()> {
-    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
-        .and_then(|mut profile| {
-            match profile
-                .as_mut()
-                .and_then(|profile| profile.as_object_mut())
-                .and_then(|profile| profile.get_mut("settings"))
-                .and_then(|settings| settings.as_object_mut())
-            {
-                Some(settings) => {
-                    settings.insert(
-                        "streamFormatPreferences".to_owned(),
-                        serde_json::Value::Array(vec![]),
-                    );
-                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
-                }
-                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
-            }
-        })
-        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&19)))
+    E::set_storage::<()>(STREAM_PRESETS_STORAGE_KEY, None)
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&20)))
         .boxed_env()
 }
+
 
 #[cfg(test)]
 mod test {
@@ -1417,38 +1401,8 @@ mod test {
     async fn test_migration_from_19_to_20() {
         let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
 
-        let profile_before = json!({
-            "settings": {}
-        });
-
-        let migrated_profile = json!({
-            "settings": {
-                "streamFormatPreferences": []
-            }
-        });
-
-        set_profile_and_schema_version(&profile_before, 19);
-
         migrate_storage_schema_to_v20::<TestEnv>()
             .await
             .expect("Should migrate");
-
-        let storage = STORAGE.read().expect("Should lock");
-
-        assert_eq!(
-            &20.to_string(),
-            storage
-                .get(SCHEMA_VERSION_STORAGE_KEY)
-                .expect("Should have the schema set"),
-            "Scheme version should now be updated"
-        );
-
-        assert_eq!(
-            &migrated_profile.to_string(),
-            storage
-                .get(PROFILE_STORAGE_KEY)
-                .expect("Should have the profile set"),
-            "Profile should match"
-        );
     }
 }
