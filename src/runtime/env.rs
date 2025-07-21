@@ -289,6 +289,12 @@ pub trait Env {
                         .await?;
                     schema_version = 18;
                 }
+                if schema_version == 18 {
+                    migrate_storage_schema_to_v19::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 19;
+                }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
                         "Storage schema version must be upgraded from {} to {}",
@@ -688,6 +694,12 @@ fn migrate_storage_schema_to_v18<E: Env>() -> TryEnvFuture<()> {
         .boxed_env()
 }
 
+fn migrate_storage_schema_to_v19<E: Env>() -> TryEnvFuture<()> {
+    E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&19)))
+        .boxed_env()
+}
+
 #[cfg(test)]
 mod test {
     use serde_json::{json, Value};
@@ -702,9 +714,9 @@ mod test {
                 migrate_storage_schema_to_v12, migrate_storage_schema_to_v13,
                 migrate_storage_schema_to_v14, migrate_storage_schema_to_v15,
                 migrate_storage_schema_to_v16, migrate_storage_schema_to_v17,
-                migrate_storage_schema_to_v18, migrate_storage_schema_to_v6,
-                migrate_storage_schema_to_v7, migrate_storage_schema_to_v8,
-                migrate_storage_schema_to_v9,
+                migrate_storage_schema_to_v18, migrate_storage_schema_to_v19,
+                migrate_storage_schema_to_v6, migrate_storage_schema_to_v7,
+                migrate_storage_schema_to_v8, migrate_storage_schema_to_v9,
             },
             Env,
         },
@@ -1354,6 +1366,20 @@ mod test {
                     .expect("Should have the profile set"),
                 "Profile should match"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_18_to_19() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+
+        migrate_storage_schema_to_v19::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        assert_storage_schema_version(19);
+        {
+            assert_storage_schema_version(19);
         }
     }
 }
