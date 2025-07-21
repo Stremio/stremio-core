@@ -39,6 +39,7 @@ mod model {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct CtxStreamPreset<'a> {
+        pub id: &'a String,
         pub name: &'a String,
         pub keywords: &'a Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -145,6 +146,7 @@ mod model {
                     .presets
                     .iter()
                     .map(|preset| CtxStreamPreset {
+                        id: &preset.id,
                         name: &preset.name,
                         keywords: &preset.keywords,
                         selected: Some(

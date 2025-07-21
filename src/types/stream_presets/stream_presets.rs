@@ -60,10 +60,12 @@ impl StreamPresetsBucket {
     }
 
     pub fn select_preset(&mut self, preset_id_to_select: &str) -> bool {
-        if self.presets.iter().any(|p| p.id == preset_id_to_select)
-            && self.active_preset_id.as_deref() != Some(preset_id_to_select)
-        {
-            self.active_preset_id = Some(preset_id_to_select.to_string());
+        if self.presets.iter().any(|p| p.id == preset_id_to_select) {
+            if self.active_preset_id.as_deref() == Some(preset_id_to_select) {
+                self.active_preset_id = None;
+            } else {
+                self.active_preset_id = Some(preset_id_to_select.to_string());
+            }
             return true;
         }
         false
