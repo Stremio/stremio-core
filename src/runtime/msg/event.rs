@@ -118,6 +118,7 @@ pub enum Event {
     SettingsUpdated {
         settings: Settings,
     },
+    CatalogSettingsPushedToAPI,
     LibraryItemAdded {
         id: LibraryItemId,
     },

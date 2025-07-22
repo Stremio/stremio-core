@@ -75,6 +75,15 @@ pub enum APIRequest {
         user: User,
     },
     #[serde(rename_all = "camelCase")]
+    GetUserCatalogSettings {
+        auth_key: AuthKey,
+    },
+    #[serde(rename_all = "camelCase")]
+    SaveUserCatalogSettings {
+        auth_key: AuthKey,
+        catalog_weights: serde_json::Value,
+    },
+    #[serde(rename_all = "camelCase")]
     DataExport {
         auth_key: AuthKey,
     },
@@ -166,6 +175,8 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::AddonCollectionSet { .. } => "addonCollectionSet".to_owned(),
             APIRequest::GetUser { .. } => "getUser".to_owned(),
             APIRequest::SaveUser { .. } => "saveUser".to_owned(),
+            APIRequest::GetUserCatalogSettings { .. } => "getUserCatalogSettings".to_owned(),
+            APIRequest::SaveUserCatalogSettings { .. } => "saveUserCatalogSettings".to_owned(),
             APIRequest::DataExport { .. } => "dataExport".to_owned(),
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),

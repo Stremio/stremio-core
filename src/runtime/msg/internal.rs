@@ -8,9 +8,9 @@ use crate::models::streaming_server::PlaybackDevice;
 use crate::runtime::EnvError;
 use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
 use crate::types::api::{
-    APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GetModalResponse,
-    GetNotificationResponse, LinkCodeResponse, LinkDataResponse, SeekLogRequest, SkipGapsRequest,
-    SkipGapsResponse, SuccessResponse,
+    APIRequest, AuthRequest, CatalogSettingsResponse, DataExportResponse, DatastoreRequest,
+    GetModalResponse, GetNotificationResponse, LinkCodeResponse, LinkDataResponse, SeekLogRequest,
+    SkipGapsRequest, SkipGapsResponse, SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
 use crate::types::profile::{Auth, AuthKey, Profile, User};
@@ -51,6 +51,8 @@ pub enum Internal {
     UserAPIResult(APIRequest, Result<User, CtxError>),
     /// Result for deleting account from API.
     DeleteAccountAPIResult(APIRequest, Result<SuccessResponse, CtxError>),
+    /// Result for catalog settings API calls.
+    CatalogSettingsAPIResult(APIRequest, Result<CatalogSettingsResponse, CtxError>),
     /// Result for library sync plan with API.
     LibrarySyncPlanResult(DatastoreRequest, Result<LibraryPlanResponse, CtxError>),
     /// Result for pull library items from API.

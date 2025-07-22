@@ -13,6 +13,7 @@ use crate::types::{
     library::LibraryItem,
     profile::{AuthKey, User},
     True,
+    content_settings::CatalogWeights,
 };
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -84,6 +85,12 @@ pub struct LibraryItemModified(
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SuccessResponse {
     pub success: True,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSettingsResponse {
+    pub catalog_weights: CatalogWeights,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]

@@ -284,6 +284,51 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(ctx_effects)
             }
+            Msg::Internal(Internal::CatalogSettingsAPIResult(_, _)) => {
+                let profile_effects =
+                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let library_effects =
+                    update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
+                let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
+                let content_settings_effects = update_content_settings::<E>(
+                    &mut self.content_settings,
+                    &mut self.profile,
+                    &self.status,
+                    msg,
+                );
+                let server_urls_effects = update_streaming_server_urls::<E>(
+                    &mut self.streaming_server_urls,
+                    &self.status,
+                    msg,
+                );
+                let trakt_addon_effects = update_trakt_addon::<E>(
+                    &mut self.trakt_addon,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
+                let notifications_effects = update_notifications::<E>(
+                    &mut self.notifications,
+                    &mut self.notification_catalogs,
+                    &self.profile,
+                    &self.library,
+                    &self.status,
+                    msg,
+                );
+                let search_history_effects =
+                    update_search_history::<E>(&mut self.search_history, &self.status, msg);
+                let events_effects =
+                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                profile_effects
+                    .join(library_effects)
+                    .join(streams_effects)
+                    .join(content_settings_effects)
+                    .join(server_urls_effects)
+                    .join(trakt_addon_effects)
+                    .join(notifications_effects)
+                    .join(search_history_effects)
+                    .join(events_effects)
+            }
             _ => {
                 let profile_effects =
                     update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
