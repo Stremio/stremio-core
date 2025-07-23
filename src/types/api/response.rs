@@ -10,10 +10,10 @@ use url::Url;
 
 use crate::types::{
     addon::Descriptor,
+    content_settings::CatalogWeights,
     library::LibraryItem,
     profile::{AuthKey, User},
     True,
-    content_settings::CatalogWeights,
 };
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ pub struct SuccessResponse {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CatalogSettingsResponse {
+pub struct ContentSettingsResponse {
     pub catalog_weights: CatalogWeights,
 }
 

@@ -15,7 +15,8 @@ use crate::{
     types::{
         api::{
             fetch_api, APIRequest, APIResult, AuthRequest, AuthResponse, CollectionResponse,
-            DatastoreCommand, DatastoreRequest, LibraryItemsResponse, SuccessResponse,
+            ContentSettingsResponse, DatastoreCommand, DatastoreRequest, LibraryItemsResponse,
+            SuccessResponse,
         },
         content_settings::ContentSettingsBucket,
         events::{DismissedEventsBucket, Events},
@@ -284,7 +285,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(ctx_effects)
             }
-            Msg::Internal(Internal::CatalogSettingsAPIResult(_, _)) => {
+            Msg::Internal(Internal::ContentSettingsAPIResult(_, _)) => {
                 let profile_effects =
                     update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
                 let library_effects =
@@ -436,8 +437,38 @@ fn authenticate<E: Env + 'static>(auth_request: &AuthRequest) -> Effect {
                     })
             };
 
-            let (addon_collection_result, datastore_library_result) =
-                future::join(addon_collection_fut, datastore_library_fut).await;
+            let content_settings_fut = async {
+                if auth
+                    .user
+                    .premium_expire
+                    .map_or(false, |expire| expire > E::now())
+                {
+                    let request = APIRequest::GetUserCatalogSettings {
+                        auth_key: auth.key.to_owned(),
+                    };
+
+                    fetch_api::<E, _, _, ContentSettingsResponse>(&request)
+                        .inspect(move |result| {
+                            trace!(?result, ?request, "Get user's Content Settings request")
+                        })
+                        .await
+                        .map_err(CtxError::from)
+                        .and_then(|result| match result {
+                            APIResult::Ok(result) => Ok(result),
+                            APIResult::Err(error) => Err(CtxError::from(error)),
+                        })
+                } else {
+                    future::err(CtxError::from(OtherError::UserNotLoggedIn)).await
+                }
+            };
+
+            let (addon_collection_result, datastore_library_result, content_settings_result) =
+                future::join3(
+                    addon_collection_fut,
+                    datastore_library_fut,
+                    content_settings_fut,
+                )
+                .await;
 
             if let Err(error) = addon_collection_result.as_ref() {
                 error!("Failed to fetch Addon collection from API: {error:?}");
@@ -450,6 +481,7 @@ fn authenticate<E: Env + 'static>(auth_request: &AuthRequest) -> Effect {
                 auth,
                 addons_result: addon_collection_result,
                 library_items_result: datastore_library_result,
+                content_settings_result,
             })
         }
         .map(enclose!((auth_request) move |result| {

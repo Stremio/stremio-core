@@ -23,7 +23,10 @@ use stremio_core::{
         player::Player,
         streaming_server::StreamingServer,
     },
-    runtime::Effects,
+    runtime::{
+        msg::{Action, ActionCtx, Msg},
+        Effects,
+    },
     types::{
         addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
@@ -85,6 +88,7 @@ impl WebModel {
             InstalledAddonsWithFilters::new(&profile);
         let (streaming_server, streaming_server_effects) = StreamingServer::new::<WebEnv>(&profile);
         let (local_search, local_search_effects) = LocalSearch::new::<WebEnv>();
+
         let model = WebModel {
             ctx: Ctx::new(
                 profile,

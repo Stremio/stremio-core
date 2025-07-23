@@ -98,6 +98,7 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                     let streams_bucket =
                         streams_bucket.unwrap_or_else(|| StreamsBucket::new(profile.uid()));
                     let content_settings_bucket = content_settings_bucket
+                        .filter(|bucket| bucket.uid == profile.uid())
                         .unwrap_or(ContentSettingsBucket::new(profile.uid()));
                     let server_urls_bucket =
                         server_urls_bucket
