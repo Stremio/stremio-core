@@ -17,6 +17,7 @@ fn user() {
                 date_registered: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 trakt: None,
                 premium_expire: None,
+                premium_prefs: None,
                 gdpr_consent: GDPRConsent::default(),
                 ..Default::default()
             },
@@ -30,6 +31,7 @@ fn user() {
                 date_registered: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 trakt: None,
                 premium_expire: None,
+                premium_prefs: None,
                 gdpr_consent: GDPRConsent::default(),
                 ..Default::default()
             },
@@ -40,7 +42,7 @@ fn user() {
                 Token::Seq { len: Some(2) },
                 Token::Struct {
                     name: "User",
-                    len: 10,
+                    len: 11,
                 },
                 Token::Str("_id"),
                 Token::Str("id"),
@@ -61,6 +63,8 @@ fn user() {
                 Token::None,
                 Token::Str("premium_expire"),
                 Token::None,
+                Token::Str("premiumPrefs"),
+                Token::None,
                 Token::Str("gdpr_consent"),
             ],
             GDPRConsent::default_tokens(),
@@ -68,7 +72,7 @@ fn user() {
                 Token::StructEnd,
                 Token::Struct {
                     name: "User",
-                    len: 10,
+                    len: 11,
                 },
                 Token::Str("_id"),
                 Token::Str("id"),
@@ -88,6 +92,8 @@ fn user() {
                 Token::None,
                 Token::Str("premium_expire"),
                 Token::None,
+                Token::Str("premiumPrefs"),
+                Token::None,
                 Token::Str("gdpr_consent"),
             ],
             GDPRConsent::default_tokens(),
@@ -106,6 +112,7 @@ fn user() {
             date_registered: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
             trakt: None,
             premium_expire: None,
+            premium_prefs: None,
             gdpr_consent: GDPRConsent::default(),
             ..Default::default()
         },
