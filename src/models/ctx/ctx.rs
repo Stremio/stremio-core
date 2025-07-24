@@ -15,8 +15,7 @@ use crate::{
     types::{
         api::{
             fetch_api, APIRequest, APIResult, AuthRequest, AuthResponse, CollectionResponse,
-            ContentSettingsResponse, DatastoreCommand, DatastoreRequest, LibraryItemsResponse,
-            SuccessResponse,
+            DatastoreCommand, DatastoreRequest, LibraryItemsResponse, SuccessResponse,
         },
         content_settings::ContentSettingsBucket,
         events::{DismissedEventsBucket, Events},
@@ -285,51 +284,6 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(ctx_effects)
             }
-            Msg::Internal(Internal::ContentSettingsAPIResult(_, _)) => {
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
-                let library_effects =
-                    update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
-                let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
-                let content_settings_effects = update_content_settings::<E>(
-                    &mut self.content_settings,
-                    &mut self.profile,
-                    &self.status,
-                    msg,
-                );
-                let server_urls_effects = update_streaming_server_urls::<E>(
-                    &mut self.streaming_server_urls,
-                    &self.status,
-                    msg,
-                );
-                let trakt_addon_effects = update_trakt_addon::<E>(
-                    &mut self.trakt_addon,
-                    &self.profile,
-                    &self.status,
-                    msg,
-                );
-                let notifications_effects = update_notifications::<E>(
-                    &mut self.notifications,
-                    &mut self.notification_catalogs,
-                    &self.profile,
-                    &self.library,
-                    &self.status,
-                    msg,
-                );
-                let search_history_effects =
-                    update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
-                profile_effects
-                    .join(library_effects)
-                    .join(streams_effects)
-                    .join(content_settings_effects)
-                    .join(server_urls_effects)
-                    .join(trakt_addon_effects)
-                    .join(notifications_effects)
-                    .join(search_history_effects)
-                    .join(events_effects)
-            }
             _ => {
                 let profile_effects =
                     update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
@@ -437,38 +391,8 @@ fn authenticate<E: Env + 'static>(auth_request: &AuthRequest) -> Effect {
                     })
             };
 
-            let content_settings_fut = async {
-                if auth
-                    .user
-                    .premium_expire
-                    .map_or(false, |expire| expire > E::now())
-                {
-                    let request = APIRequest::GetUserCatalogSettings {
-                        auth_key: auth.key.to_owned(),
-                    };
-
-                    fetch_api::<E, _, _, ContentSettingsResponse>(&request)
-                        .inspect(move |result| {
-                            trace!(?result, ?request, "Get user's Content Settings request")
-                        })
-                        .await
-                        .map_err(CtxError::from)
-                        .and_then(|result| match result {
-                            APIResult::Ok(result) => Ok(result),
-                            APIResult::Err(error) => Err(CtxError::from(error)),
-                        })
-                } else {
-                    future::err(CtxError::from(OtherError::UserNotLoggedIn)).await
-                }
-            };
-
-            let (addon_collection_result, datastore_library_result, content_settings_result) =
-                future::join3(
-                    addon_collection_fut,
-                    datastore_library_fut,
-                    content_settings_fut,
-                )
-                .await;
+            let (addon_collection_result, datastore_library_result) =
+                future::join(addon_collection_fut, datastore_library_fut).await;
 
             if let Err(error) = addon_collection_result.as_ref() {
                 error!("Failed to fetch Addon collection from API: {error:?}");
@@ -481,7 +405,6 @@ fn authenticate<E: Env + 'static>(auth_request: &AuthRequest) -> Effect {
                 auth,
                 addons_result: addon_collection_result,
                 library_items_result: datastore_library_result,
-                content_settings_result,
             })
         }
         .map(enclose!((auth_request) move |result| {

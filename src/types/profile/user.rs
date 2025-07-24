@@ -9,6 +9,7 @@ use derivative::Derivative;
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DefaultOnError, DefaultOnNull, DurationSeconds, NoneAsEmptyString};
 
+use crate::types::content_settings::PremiumUserPreferences;
 use crate::{constants::NEW_USER_DAYS, runtime::Env};
 
 #[serde_as]
@@ -112,6 +113,9 @@ pub struct User {
     pub trakt: Option<TraktInfo>,
     #[serde(rename = "premium_expire")]
     pub premium_expire: Option<DateTime<Utc>>,
+    #[serde(rename = "premiumPrefs")]
+    #[serde(default)]
+    pub premium_prefs: Option<PremiumUserPreferences>,
     #[serde(rename = "gdpr_consent")]
     pub gdpr_consent: GDPRConsent,
 }

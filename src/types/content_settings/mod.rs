@@ -6,3 +6,6 @@ pub use content_settings::*;
 
 mod content_settings_bucket;
 pub use content_settings_bucket::*;
+
+mod premium_user_prefs;
+pub use premium_user_prefs::*;

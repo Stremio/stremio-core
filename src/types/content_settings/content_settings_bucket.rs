@@ -7,7 +7,7 @@ use crate::types::addon::{Descriptor, ManifestCatalog};
 use crate::types::content_settings::{ContentSettings, ContentSettingsGroup, ContentSettingsKey};
 use crate::types::profile::UID;
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(untagged)]
 pub enum CatalogWeight {
     Simple(i32),
@@ -44,7 +44,7 @@ impl CatalogWeight {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
 pub struct CatalogWeights {
     pub board: Vec<CatalogWeight>,
     pub search: Vec<CatalogWeight>,
@@ -258,8 +258,9 @@ impl ContentSettingsBucket {
                 ContentSettingsGroup::Search => 1,
                 ContentSettingsGroup::Streams => 2,
             };
-            
-            group_order(&a.1.group).cmp(&group_order(&b.1.group))
+
+            group_order(&a.1.group)
+                .cmp(&group_order(&b.1.group))
                 .then(a.1.position.cmp(&b.1.position))
         });
 
@@ -285,21 +286,6 @@ impl ContentSettingsBucket {
                 self.items.insert(key, settings);
             }
         }
-    }
-
-    fn find_next_weight_id(&self, group: &ContentSettingsGroup) -> usize {
-        let max_id = self
-            .weight_ids
-            .iter()
-            .filter(|(key, _)| {
-                self.items
-                    .get(key)
-                    .map_or(false, |settings| settings.group == *group)
-            })
-            .map(|(_, weight_id)| weight_id.unsigned_abs() as usize)
-            .max()
-            .unwrap_or(0);
-        max_id + 1
     }
 
     /// Remove catalogs when addon is uninstalled

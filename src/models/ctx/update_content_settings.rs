@@ -10,9 +10,7 @@ use crate::constants::{
 use crate::models::ctx::{CtxError, CtxStatus, OtherError};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::api::{
-    fetch_api, APIRequest, APIResult, ContentSettingsResponse, SuccessResponse,
-};
+use crate::types::api::{fetch_api, APIRequest, APIResult, SuccessResponse};
 use crate::types::content_settings::{
     CatalogWeights, ContentSettings, ContentSettingsBucket, ContentSettingsGroup,
     ContentSettingsKey,
@@ -55,7 +53,7 @@ pub fn update_content_settings<E: Env + 'static>(
             let catalog_settings_sync_effects = match profile.auth_key() {
                 Some(auth_key) => {
                     let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_content_settings_to_api::<E>(catalog_weights, auth_key))
+                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
                 }
                 _ => Effects::none().unchanged(),
@@ -74,7 +72,7 @@ pub fn update_content_settings<E: Env + 'static>(
             let catalog_settings_sync_effects = match profile.auth_key() {
                 Some(auth_key) => {
                     let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_content_settings_to_api::<E>(catalog_weights, auth_key))
+                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
                 }
                 _ => Effects::none().unchanged(),
@@ -93,7 +91,7 @@ pub fn update_content_settings<E: Env + 'static>(
             let catalog_settings_sync_effects = match profile.auth_key() {
                 Some(auth_key) => {
                     let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_content_settings_to_api::<E>(catalog_weights, auth_key))
+                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
                 }
                 _ => Effects::none().unchanged(),
@@ -103,21 +101,13 @@ pub fn update_content_settings<E: Env + 'static>(
                 .join(catalog_settings_sync_effects)
         }
         Msg::Action(Action::Ctx(ActionCtx::PullContentSettingsFromAPI)) => {
-            match profile.auth_key() {
-                Some(auth_key) if profile.has_premium::<E>() => {
-                    Effects::one(pull_content_settings_from_api::<E>(auth_key)).unchanged()
-                }
-                _ => Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::UserNotLoggedIn),
-                    source: Box::new(Event::ContentSettingsPushedToAPI),
-                }))
-                .unchanged(),
-            }
+            // Premium preferences are now pulled via GetUser, so we don't need a separate API call
+            Effects::none().unchanged()
         }
         Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => match profile.auth_key() {
             Some(auth_key) if profile.has_premium::<E>() => {
                 let catalog_weights = content_settings.to_catalog_weights();
-                Effects::one(push_content_settings_to_api::<E>(catalog_weights, auth_key))
+                Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                     .unchanged()
             }
             _ => Effects::msg(Msg::Event(Event::Error {
@@ -132,7 +122,7 @@ pub fn update_content_settings<E: Env + 'static>(
             let catalog_settings_sync_effects = match profile.auth_key() {
                 Some(auth_key) if profile.has_premium::<E>() => {
                     let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_content_settings_to_api::<E>(catalog_weights, auth_key))
+                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
                 }
                 _ => Effects::none().unchanged(),
@@ -150,14 +140,9 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::one(push_content_settings_to_storage::<E>(content_settings)).unchanged()
         }
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
-            (
-                CtxStatus::Loading(loading_auth_request),
-                Ok(CtxAuthResponse {
-                    auth,
-                    content_settings_result,
-                    ..
-                }),
-            ) if loading_auth_request == auth_request => {
+            (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
+                if loading_auth_request == auth_request =>
+            {
                 let next_content_settings =
                     ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
                 *content_settings = next_content_settings;
@@ -168,26 +153,18 @@ pub fn update_content_settings<E: Env + 'static>(
                     .premium_expire
                     .map_or(false, |expire| expire > E::now())
                 {
-                    // Process content settings result if available
-                    if let Ok(catalog_settings_response) = content_settings_result {
-                        // First load the catalogs with defaults
-                        let new_catalogs =
-                            collect_new_catalogs_from_profile(content_settings, profile);
-                        content_settings.add_new_catalogs_with_weights(new_catalogs);
+                    // First load the catalogs with defaults
+                    let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
+                    content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                        // Then apply the catalog weights from API
-                        content_settings.update_from_catalog_weights(
-                            catalog_settings_response.catalog_weights.clone(),
-                        );
-
-                        Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                    } else {
-                        // If no content settings from API, just load catalogs with defaults
-                        let new_catalogs =
-                            collect_new_catalogs_from_profile(content_settings, profile);
-                        content_settings.add_new_catalogs_with_weights(new_catalogs);
-                        Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+                    // Apply catalog weights from user if available
+                    if let Some(ref premium_prefs) = auth.user.premium_prefs {
+                        if let Some(ref catalog_weights) = premium_prefs.catalog_weights {
+                            content_settings.update_from_catalog_weights(catalog_weights.clone());
+                        }
                     }
+
+                    Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 } else {
                     // For non-premium users, just create empty bucket
                     Effects::none().unchanged()
@@ -195,31 +172,7 @@ pub fn update_content_settings<E: Env + 'static>(
             }
             _ => Effects::none().unchanged(),
         },
-        Msg::Internal(Internal::ContentSettingsAPIResult(
-            APIRequest::GetUserCatalogSettings { auth_key },
-            result,
-        )) if profile.auth_key() == Some(auth_key) && profile.has_premium::<E>() => {
-            match result {
-                Ok(catalog_settings_response) => {
-                    // First load the catalogs with defaults
-                    let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
-                    content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                    // Then apply the catalog weights from API
-                    content_settings.update_from_catalog_weights(
-                        catalog_settings_response.catalog_weights.clone(),
-                    );
-
-                    Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                }
-                Err(_) => {
-                    // If API fails, load catalogs with default settings
-                    let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
-                    content_settings.add_new_catalogs_with_weights(new_catalogs);
-                    Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                }
-            }
-        }
         _ => Effects::none().unchanged(),
     }
 }
@@ -243,34 +196,17 @@ fn push_content_settings_to_storage<E: Env + 'static>(
     .into()
 }
 
-fn pull_content_settings_from_api<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
-    let request = APIRequest::GetUserCatalogSettings {
-        auth_key: auth_key.to_owned(),
-    };
-
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, ContentSettingsResponse>(&request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => future::ok(result),
-                APIResult::Err(error) => future::err(CtxError::from(error)),
-            })
-            .map(move |result| Msg::Internal(Internal::ContentSettingsAPIResult(request, result)))
-            .boxed_env(),
-    )
-    .into()
-}
-
-fn push_content_settings_to_api<E: Env + 'static>(
+fn push_catalog_weights_to_api<E: Env + 'static>(
     catalog_weights: CatalogWeights,
     auth_key: &AuthKey,
 ) -> Effect {
-    let weights_json =
+    let catalog_weights_json =
         serde_json::to_value(&catalog_weights).expect("Failed to serialize catalog weights");
 
-    let request = APIRequest::SaveUserCatalogSettings {
+    let request = APIRequest::SavePremiumUserPreference {
         auth_key: auth_key.to_owned(),
-        catalog_weights: weights_json.clone(),
+        action: "saveCatalogWeights".to_string(),
+        catalog_weights: catalog_weights_json,
     };
 
     EffectFuture::Concurrent(
@@ -296,20 +232,23 @@ fn collect_new_catalogs_from_profile(
     content_settings: &ContentSettingsBucket,
     profile: &Profile,
 ) -> HashMap<ContentSettingsKey, ContentSettings> {
-    use std::collections::HashMap;
     let mut new_catalogs = HashMap::new();
     let mut position_counter = 0;
 
     // Collect Board catalogs - iterate by addon order, then by catalogs
     for descriptor in profile.addons.iter() {
-        if descriptor.manifest.resources.iter().any(|resource| {
-            [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&resource.name())
-        }) {
+        if descriptor
+            .manifest
+            .resources
+            .iter()
+            .any(|resource| [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&resource.name()))
+        {
             for manifest_catalog in descriptor.manifest.catalogs.iter() {
                 if !manifest_catalog.any_extra_names_supported([
                     LAST_VIDEOS_IDS_EXTRA_NAME,
                     CALENDAR_VIDEOS_IDS_EXTRA_NAME,
-                ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME) {
+                ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+                {
                     let key = ContentSettingsKey::from((
                         &ContentSettingsGroup::Board,
                         descriptor,
@@ -365,7 +304,12 @@ fn collect_new_catalogs_from_profile(
 
     // Collect Streams catalogs - iterate by addon order
     for descriptor in profile.addons.iter() {
-        if descriptor.manifest.resources.iter().any(|resource| resource.name() == STREAM_RESOURCE_NAME) {
+        if descriptor
+            .manifest
+            .resources
+            .iter()
+            .any(|resource| resource.name() == STREAM_RESOURCE_NAME)
+        {
             let key = ContentSettingsKey::from((&ContentSettingsGroup::Streams, descriptor));
             if !content_settings.items.contains_key(&key) {
                 new_catalogs.insert(

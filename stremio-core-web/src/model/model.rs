@@ -23,10 +23,7 @@ use stremio_core::{
         player::Player,
         streaming_server::StreamingServer,
     },
-    runtime::{
-        msg::{Action, ActionCtx, Msg},
-        Effects,
-    },
+    runtime::Effects,
     types::{
         addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
