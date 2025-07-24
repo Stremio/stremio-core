@@ -150,8 +150,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 // Only process content settings for premium users
                 if auth
                     .user
-                    .premium_expire
-                    .map_or(false, |expire| expire > E::now())
+                    .premium_expire.is_some_and(|expire| expire > E::now())
                 {
                     // First load the catalogs with defaults
                     let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
