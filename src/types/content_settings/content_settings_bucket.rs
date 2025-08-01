@@ -347,7 +347,8 @@ impl ContentSettingsBucket {
             for (new_position, (key, settings)) in items_in_group.iter_mut().enumerate() {
                 settings.position = new_position;
                 // Update the weight ID to match the new position (starting from 1)
-                self.weight_ids.insert(key.clone(), (new_position + 1) as i32);
+                self.weight_ids
+                    .insert(key.clone(), (new_position + 1) as i32);
             }
         }
     }
