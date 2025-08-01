@@ -134,7 +134,18 @@ pub fn update_content_settings<E: Env + 'static>(
         Msg::Internal(Internal::ProfileChanged) if profile.has_premium::<E>() => {
             let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
             content_settings.add_new_catalogs_with_weights(new_catalogs);
+
+            let catalog_settings_sync_effects = match profile.auth_key() {
+                Some(auth_key) if profile.has_premium::<E>() => {
+                    let catalog_weights = content_settings.to_catalog_weights();
+                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
+                        .unchanged()
+                }
+                _ => Effects::none().unchanged(),
+            };
+
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+                .join(catalog_settings_sync_effects)
         }
         Msg::Internal(Internal::ContentSettingsChanged) => {
             Effects::one(push_content_settings_to_storage::<E>(content_settings)).unchanged()

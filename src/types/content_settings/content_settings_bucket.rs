@@ -266,12 +266,35 @@ impl ContentSettingsBucket {
 
         for (key, mut settings) in sorted_items {
             if !self.items.contains_key(&key) {
-                // Assign weight ID based on position + 1 (positions are 0-indexed, weight IDs start from 1)
-                // This ensures weight IDs follow the addon installation order
-                let weight_id = (settings.position + 1) as i32;
+                // Calculate the next available weight ID for the group
+                let next_weight_id = match settings.group {
+                    ContentSettingsGroup::Board => {
+                        self.items
+                            .values()
+                            .filter(|s| s.group == ContentSettingsGroup::Board)
+                            .count()
+                            + 1
+                    }
+                    ContentSettingsGroup::Search => {
+                        self.items
+                            .values()
+                            .filter(|s| s.group == ContentSettingsGroup::Search)
+                            .count()
+                            + 1
+                    }
+                    ContentSettingsGroup::Streams => {
+                        self.items
+                            .values()
+                            .filter(|s| s.group == ContentSettingsGroup::Streams)
+                            .count()
+                            + 1
+                    }
+                };
+
+                // Assign the next available weight ID
+                let weight_id = next_weight_id as i32;
 
                 // Update the position to be sequential within the existing group
-                // but preserve the addon installation order
                 let group_size = self
                     .items
                     .values()
@@ -279,7 +302,7 @@ impl ContentSettingsBucket {
                     .count();
                 settings.position = group_size;
 
-                // Store the weight ID based on original position from addon order
+                // Store the weight ID
                 self.weight_ids.insert(key.clone(), weight_id);
 
                 // Add to items
@@ -291,13 +314,41 @@ impl ContentSettingsBucket {
     /// Remove catalogs when addon is uninstalled
     /// Removes from both items and weight_ids
     pub fn remove_catalogs_by_transport_url(&mut self, transport_url: &url::Url) {
-        // Remove from items and weight_ids
-        self.items.retain(|key, _| {
-            let should_keep = key.transport_url != *transport_url;
-            if !should_keep {
-                self.weight_ids.remove(key);
+        // Collect the keys of the items to be removed
+        let keys_to_remove: Vec<_> = self
+            .items
+            .iter()
+            .filter(|(key, _)| key.transport_url == *transport_url)
+            .map(|(key, _)| key.clone())
+            .collect();
+
+        // Remove the items and their weight IDs
+        for key in &keys_to_remove {
+            self.items.remove(key);
+            self.weight_ids.remove(key);
+        }
+
+        // Reindex the remaining weights for each group
+        for group in &[
+            ContentSettingsGroup::Board,
+            ContentSettingsGroup::Search,
+            ContentSettingsGroup::Streams,
+        ] {
+            let mut items_in_group: Vec<_> = self
+                .items
+                .iter_mut()
+                .filter(|(_, settings)| settings.group == *group)
+                .collect();
+
+            // Sort by current position to maintain order
+            items_in_group.sort_by_key(|(_, settings)| settings.position);
+
+            // Reindex positions and weights sequentially
+            for (new_position, (key, settings)) in items_in_group.iter_mut().enumerate() {
+                settings.position = new_position;
+                // Update the weight ID to match the new position (starting from 1)
+                self.weight_ids.insert(key.clone(), (new_position + 1) as i32);
             }
-            should_keep
-        });
+        }
     }
 }
