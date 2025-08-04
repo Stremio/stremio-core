@@ -7,6 +7,9 @@ use crate::types::addon::{Descriptor, ManifestCatalog};
 use crate::types::content_settings::{ContentSettings, ContentSettingsGroup, ContentSettingsKey};
 use crate::types::profile::UID;
 
+const HIDDEN_WEIGHT_THRESHOLD: i32 = 0;
+const WEIGHT_ID_BASE: usize = 1;
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(untagged)]
 pub enum CatalogWeight {
@@ -17,30 +20,30 @@ pub enum CatalogWeight {
 impl CatalogWeight {
     pub fn id(&self) -> i32 {
         match self {
-            CatalogWeight::Simple(id) => *id,
-            CatalogWeight::WithTitle(id, _) => *id,
+            Self::Simple(id) => *id,
+            Self::WithTitle(id, _) => *id,
         }
     }
 
     pub fn title(&self) -> Option<&String> {
         match self {
-            CatalogWeight::Simple(_) => None,
-            CatalogWeight::WithTitle(_, title) => Some(title),
+            Self::Simple(_) => None,
+            Self::WithTitle(_, title) => Some(title),
         }
     }
 
     pub fn set_hidden(&mut self, hidden: bool) {
-        let id = self.id().abs();
+        let absolute_id = self.id().abs();
+        let new_id = if hidden { -absolute_id } else { absolute_id };
+
         *self = match self {
-            CatalogWeight::Simple(_) => CatalogWeight::Simple(if hidden { -id } else { id }),
-            CatalogWeight::WithTitle(_, title) => {
-                CatalogWeight::WithTitle(if hidden { -id } else { id }, title.clone())
-            }
+            Self::Simple(_) => Self::Simple(new_id),
+            Self::WithTitle(_, title) => Self::WithTitle(new_id, title.clone()),
         };
     }
 
     pub fn is_hidden(&self) -> bool {
-        self.id() < 0
+        self.id() < HIDDEN_WEIGHT_THRESHOLD
     }
 }
 
@@ -76,7 +79,6 @@ impl CatalogWeights {
 pub struct ContentSettingsBucket {
     pub uid: UID,
     pub items: HashMap<ContentSettingsKey, ContentSettings>,
-    // Store weight ID for each item to preserve API weight IDs
     #[serde(default)]
     weight_ids: HashMap<ContentSettingsKey, i32>,
 }
@@ -158,16 +160,100 @@ impl ContentSettingsBucket {
     }
 
     /// Convert content settings to catalog weights structure for API sync
-    /// Uses stored weight IDs to preserve original API weight values
     pub fn to_catalog_weights(&self) -> CatalogWeights {
-        let board = self.create_weights_for_group(&ContentSettingsGroup::Board);
-        let search = self.create_weights_for_group(&ContentSettingsGroup::Search);
-        let streams = self.create_weights_for_group(&ContentSettingsGroup::Streams);
-
         CatalogWeights {
-            board,
-            search,
-            streams,
+            board: self.create_weights_for_group(&ContentSettingsGroup::Board),
+            search: self.create_weights_for_group(&ContentSettingsGroup::Search),
+            streams: self.create_weights_for_group(&ContentSettingsGroup::Streams),
+        }
+    }
+
+    /// update content settings when weights received from API
+    pub fn update_from_catalog_weights(&mut self, catalog_weights: CatalogWeights) {
+        self.apply_weights_for_group(&ContentSettingsGroup::Board, &catalog_weights.board);
+        self.apply_weights_for_group(&ContentSettingsGroup::Search, &catalog_weights.search);
+        self.apply_weights_for_group(&ContentSettingsGroup::Streams, &catalog_weights.streams);
+    }
+
+    /// Add new catalogs when installing new addons
+    pub fn add_new_catalogs_with_weights(
+        &mut self,
+        new_items: HashMap<ContentSettingsKey, ContentSettings>,
+    ) {
+        let mut sorted_items: Vec<_> = new_items.into_iter().collect();
+        sorted_items.sort_by(|a, b| {
+            let group_order = |group: &ContentSettingsGroup| match group {
+                ContentSettingsGroup::Board => 0,
+                ContentSettingsGroup::Search => 1,
+                ContentSettingsGroup::Streams => 2,
+            };
+
+            group_order(&a.1.group)
+                .cmp(&group_order(&b.1.group))
+                .then(a.1.position.cmp(&b.1.position))
+        });
+
+        for (key, mut settings) in sorted_items {
+            let next_weight_id = self
+                .items
+                .values()
+                .filter(|s| s.group == settings.group)
+                .count()
+                + WEIGHT_ID_BASE;
+
+            let group_size = self
+                .items
+                .values()
+                .filter(|s| s.group == settings.group)
+                .count();
+
+            if let std::collections::hash_map::Entry::Vacant(e) = self.items.entry(key.clone()) {
+                settings.position = group_size;
+                self.weight_ids.insert(key.clone(), next_weight_id as i32);
+                e.insert(settings);
+            }
+        }
+    }
+
+    fn calculate_weight_id(position: usize) -> i32 {
+        (position + WEIGHT_ID_BASE) as i32
+    }
+
+    /// Remove catalogs when addon is uninstalled.
+    pub fn remove_catalogs_by_transport_url(&mut self, transport_url: &url::Url) {
+        // Collect keys to remove.
+        let keys_to_remove: Vec<_> = self
+            .items
+            .iter()
+            .filter(|(key, _)| key.transport_url == *transport_url)
+            .map(|(key, _)| key.clone())
+            .collect();
+
+        // remove keys
+        for key in &keys_to_remove {
+            self.items.remove(key);
+            self.weight_ids.remove(key);
+        }
+
+        // reindex weights
+        for group in &[
+            ContentSettingsGroup::Board,
+            ContentSettingsGroup::Search,
+            ContentSettingsGroup::Streams,
+        ] {
+            let mut items_in_group: Vec<_> = self
+                .items
+                .iter_mut()
+                .filter(|(_, settings)| settings.group == *group)
+                .collect();
+
+            items_in_group.sort_by_key(|(_, settings)| settings.position);
+
+            for (new_position, (key, settings)) in items_in_group.iter_mut().enumerate() {
+                settings.position = new_position;
+                self.weight_ids
+                    .insert(key.clone(), Self::calculate_weight_id(new_position));
+            }
         }
     }
 
@@ -177,12 +263,11 @@ impl ContentSettingsBucket {
             .filter(|(_, settings)| settings.group == *group)
             .sorted_by_key(|(_, settings)| settings.position)
             .map(|(key, settings)| {
-                // Get the weight ID from storage, or generate one based on position
                 let weight_id = self
                     .weight_ids
                     .get(key)
                     .copied()
-                    .unwrap_or((settings.position + 1) as i32);
+                    .unwrap_or(Self::calculate_weight_id(settings.position));
 
                 let final_weight_id = if settings.hidden {
                     -weight_id.abs()
@@ -198,34 +283,24 @@ impl ContentSettingsBucket {
             .collect()
     }
 
-    /// Update content settings from catalog weights received from API
-    /// This preserves the weight IDs and updates local positions and visibility
-    pub fn update_from_catalog_weights(&mut self, catalog_weights: CatalogWeights) {
-        self.apply_weights_for_group(&ContentSettingsGroup::Board, &catalog_weights.board);
-        self.apply_weights_for_group(&ContentSettingsGroup::Search, &catalog_weights.search);
-        self.apply_weights_for_group(&ContentSettingsGroup::Streams, &catalog_weights.streams);
-    }
-
     fn apply_weights_for_group(&mut self, group: &ContentSettingsGroup, weights: &[CatalogWeight]) {
         if weights.is_empty() {
             return;
         }
 
-        // Update existing items based on weight array
         for (index, weight) in weights.iter().enumerate() {
             let weight_id = weight.id();
             let abs_weight_id = weight_id.abs();
             let is_hidden = weight.is_hidden();
             let title = weight.title().cloned();
 
-            // Find item with this weight ID and update it
             for (key, settings) in self.items.iter_mut() {
                 if settings.group == *group {
                     let current_weight_id = self
                         .weight_ids
                         .get(key)
                         .copied()
-                        .unwrap_or((settings.position + 1) as i32)
+                        .unwrap_or(Self::calculate_weight_id(settings.position))
                         .abs();
 
                     if current_weight_id == abs_weight_id {
@@ -234,121 +309,10 @@ impl ContentSettingsBucket {
                         if let Some(custom_title) = title.clone() {
                             settings.title = Some(custom_title);
                         }
-                        // Store the weight ID for future reference
                         self.weight_ids.insert(key.clone(), abs_weight_id);
                         break;
                     }
                 }
-            }
-        }
-    }
-
-    /// Add new catalogs from newly installed addons
-    /// Assigns weight IDs based on position to preserve addon installation order
-    pub fn add_new_catalogs_with_weights(
-        &mut self,
-        new_items: HashMap<ContentSettingsKey, ContentSettings>,
-    ) {
-        // Sort new items by group and position to maintain order
-        let mut sorted_items: Vec<_> = new_items.into_iter().collect();
-        sorted_items.sort_by(|a, b| {
-            // Define group order: Board(0), Search(1), Streams(2)
-            let group_order = |group: &ContentSettingsGroup| match group {
-                ContentSettingsGroup::Board => 0,
-                ContentSettingsGroup::Search => 1,
-                ContentSettingsGroup::Streams => 2,
-            };
-
-            group_order(&a.1.group)
-                .cmp(&group_order(&b.1.group))
-                .then(a.1.position.cmp(&b.1.position))
-        });
-
-        for (key, mut settings) in sorted_items {
-            if !self.items.contains_key(&key) {
-                // Calculate the next available weight ID for the group
-                let next_weight_id = match settings.group {
-                    ContentSettingsGroup::Board => {
-                        self.items
-                            .values()
-                            .filter(|s| s.group == ContentSettingsGroup::Board)
-                            .count()
-                            + 1
-                    }
-                    ContentSettingsGroup::Search => {
-                        self.items
-                            .values()
-                            .filter(|s| s.group == ContentSettingsGroup::Search)
-                            .count()
-                            + 1
-                    }
-                    ContentSettingsGroup::Streams => {
-                        self.items
-                            .values()
-                            .filter(|s| s.group == ContentSettingsGroup::Streams)
-                            .count()
-                            + 1
-                    }
-                };
-
-                // Assign the next available weight ID
-                let weight_id = next_weight_id as i32;
-
-                // Update the position to be sequential within the existing group
-                let group_size = self
-                    .items
-                    .values()
-                    .filter(|s| s.group == settings.group)
-                    .count();
-                settings.position = group_size;
-
-                // Store the weight ID
-                self.weight_ids.insert(key.clone(), weight_id);
-
-                // Add to items
-                self.items.insert(key, settings);
-            }
-        }
-    }
-
-    /// Remove catalogs when addon is uninstalled
-    /// Removes from both items and weight_ids
-    pub fn remove_catalogs_by_transport_url(&mut self, transport_url: &url::Url) {
-        // Collect the keys of the items to be removed
-        let keys_to_remove: Vec<_> = self
-            .items
-            .iter()
-            .filter(|(key, _)| key.transport_url == *transport_url)
-            .map(|(key, _)| key.clone())
-            .collect();
-
-        // Remove the items and their weight IDs
-        for key in &keys_to_remove {
-            self.items.remove(key);
-            self.weight_ids.remove(key);
-        }
-
-        // Reindex the remaining weights for each group
-        for group in &[
-            ContentSettingsGroup::Board,
-            ContentSettingsGroup::Search,
-            ContentSettingsGroup::Streams,
-        ] {
-            let mut items_in_group: Vec<_> = self
-                .items
-                .iter_mut()
-                .filter(|(_, settings)| settings.group == *group)
-                .collect();
-
-            // Sort by current position to maintain order
-            items_in_group.sort_by_key(|(_, settings)| settings.position);
-
-            // Reindex positions and weights sequentially
-            for (new_position, (key, settings)) in items_in_group.iter_mut().enumerate() {
-                settings.position = new_position;
-                // Update the weight ID to match the new position (starting from 1)
-                self.weight_ids
-                    .insert(key.clone(), (new_position + 1) as i32);
             }
         }
     }
