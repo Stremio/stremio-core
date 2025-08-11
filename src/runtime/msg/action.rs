@@ -71,8 +71,6 @@ pub enum ActionCtx {
     ///
     /// [`LibraryItem`]: crate::types::library::LibraryItem
     PullNotifications,
-    /// Pull content settings from API
-    PullContentSettingsFromAPI,
     /// Push content settings to API
     PushContentSettingsToAPI,
     /// Make request to api to get events modal and notification

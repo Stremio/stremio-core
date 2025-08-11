@@ -100,10 +100,6 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
         }
-        Msg::Action(Action::Ctx(ActionCtx::PullContentSettingsFromAPI)) => {
-            // Premium preferences are now pulled via GetUser, so we don't need a separate API call
-            Effects::none().unchanged()
-        }
         Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => match profile.auth_key() {
             Some(auth_key) if profile.has_premium::<E>() => {
                 let catalog_weights = content_settings.to_catalog_weights();
@@ -116,36 +112,33 @@ pub fn update_content_settings<E: Env + 'static>(
             }))
             .unchanged(),
         },
-        Msg::Internal(Internal::UninstallAddon(addon)) => {
-            content_settings.remove_catalogs_by_transport_url(&addon.transport_url);
-
-            let catalog_settings_sync_effects = match profile.auth_key() {
-                Some(auth_key) if profile.has_premium::<E>() => {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
+        Msg::Internal(Internal::ProfileChanged) => {
+            if profile.has_premium::<E>() {
+                if content_settings.uid.is_none() {
+                    if let Some(uid) = profile.uid() {
+                        content_settings.uid = Some(uid);
+                    }
                 }
-                _ => Effects::none().unchanged(),
-            };
 
-            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
-        }
-        Msg::Internal(Internal::ProfileChanged) if profile.has_premium::<E>() => {
-            let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
-            content_settings.add_new_catalogs_with_weights(new_catalogs);
+                remove_catalogs_from_uninstalled_addons(content_settings, profile);
+                
+                let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
+                content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-            let catalog_settings_sync_effects = match profile.auth_key() {
-                Some(auth_key) if profile.has_premium::<E>() => {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
+                if let Some(ref auth) = profile.auth {
+                    if let Some(ref premium_prefs) = auth.user.premium_prefs {
+                        if let Some(ref catalog_weights) = premium_prefs.catalog_weights {
+                            content_settings.update_from_catalog_weights(catalog_weights.clone());
+                        }
+                    }
                 }
-                _ => Effects::none().unchanged(),
-            };
-
-            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+            
+                Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+            } else {
+                let next_content_settings = ContentSettingsBucket::default();
+                *content_settings = next_content_settings;
+                Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+            }
         }
         Msg::Internal(Internal::ContentSettingsChanged) => {
             Effects::one(push_content_settings_to_storage::<E>(content_settings)).unchanged()
@@ -158,17 +151,12 @@ pub fn update_content_settings<E: Env + 'static>(
                     ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
                 *content_settings = next_content_settings;
 
-                // Only process content settings for premium users
-                if auth
-                    .user
-                    .premium_expire
-                    .is_some_and(|expire| expire > E::now())
-                {
-                    // First load the catalogs with defaults
+                if profile.has_premium::<E>() {
+                    // load the catalogs with defaults
                     let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
                     content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                    // Apply catalog weights from user if available
+                    // get catalog_weights from API
                     if let Some(ref premium_prefs) = auth.user.premium_prefs {
                         if let Some(ref catalog_weights) = premium_prefs.catalog_weights {
                             content_settings.update_from_catalog_weights(catalog_weights.clone());
@@ -177,7 +165,6 @@ pub fn update_content_settings<E: Env + 'static>(
 
                     Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 } else {
-                    // For non-premium users, just create empty bucket
                     Effects::none().unchanged()
                 }
             }
@@ -238,7 +225,32 @@ fn push_catalog_weights_to_api<E: Env + 'static>(
     )
     .into()
 }
+/// Removes catalogs from addons that are no longer present in the profile
+fn remove_catalogs_from_uninstalled_addons(
+    content_settings: &mut ContentSettingsBucket,
+    profile: &Profile,
+) {
+    let current_addon_urls: std::collections::HashSet<_> = profile
+        .addons
+        .iter()
+        .map(|addon| &addon.transport_url)
+        .collect();
 
+    let urls_to_remove: Vec<_> = content_settings
+        .items
+        .keys()
+        .map(|key| &key.transport_url)
+        .filter(|url| !current_addon_urls.contains(url))
+        .cloned()
+        .collect();
+
+    for url in urls_to_remove {
+        content_settings.remove_catalogs_by_transport_url(&url);
+    }
+}
+
+/// Collects new catalogs from profile and adds them to content settings bucket
+/// If a catalog already exists, it is not added again
 fn collect_new_catalogs_from_profile(
     content_settings: &ContentSettingsBucket,
     profile: &Profile,
@@ -246,7 +258,6 @@ fn collect_new_catalogs_from_profile(
     let mut new_catalogs = HashMap::new();
     let mut position_counter = 0;
 
-    // Collect Board catalogs - iterate by addon order, then by catalogs
     for descriptor in profile.addons.iter() {
         if descriptor
             .manifest
@@ -282,10 +293,8 @@ fn collect_new_catalogs_from_profile(
         }
     }
 
-    // Reset counter for Search catalogs
     position_counter = 0;
 
-    // Collect Search catalogs - iterate by addon order, then by catalogs
     for descriptor in profile.addons.iter() {
         for manifest_catalog in descriptor.manifest.catalogs.iter() {
             if manifest_catalog.are_extra_names_supported([SEARCH_EXTRA_NAME]) {
@@ -310,10 +319,8 @@ fn collect_new_catalogs_from_profile(
         }
     }
 
-    // Reset counter for Streams catalogs
     position_counter = 0;
 
-    // Collect Streams catalogs - iterate by addon order
     for descriptor in profile.addons.iter() {
         if descriptor
             .manifest

@@ -175,7 +175,7 @@ impl ContentSettingsBucket {
         self.apply_weights_for_group(&ContentSettingsGroup::Streams, &catalog_weights.streams);
     }
 
-    /// Add new catalogs when installing new addons
+    /// Adds new catalogs to content settings bucket
     pub fn add_new_catalogs_with_weights(
         &mut self,
         new_items: HashMap<ContentSettingsKey, ContentSettings>,
@@ -215,6 +215,7 @@ impl ContentSettingsBucket {
         }
     }
 
+    /// Simple weight ID calculation for compatibility with existing weight conversion
     fn calculate_weight_id(position: usize) -> i32 {
         (position + WEIGHT_ID_BASE) as i32
     }
