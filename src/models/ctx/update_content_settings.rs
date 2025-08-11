@@ -121,7 +121,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 }
 
                 remove_catalogs_from_uninstalled_addons(content_settings, profile);
-                
+
                 let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
                 content_settings.add_new_catalogs_with_weights(new_catalogs);
 
@@ -132,7 +132,7 @@ pub fn update_content_settings<E: Env + 'static>(
                         }
                     }
                 }
-            
+
                 Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
             } else {
                 let next_content_settings = ContentSettingsBucket::default();
