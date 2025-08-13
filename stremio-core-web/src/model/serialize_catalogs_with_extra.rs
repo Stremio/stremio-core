@@ -1,7 +1,10 @@
 use itertools::Itertools;
 use serde::Serialize;
 use stremio_core::{
-    constants::{CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME, META_RESOURCE_NAME, SEARCH_EXTRA_NAME },
+    constants::{
+        CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
+        META_RESOURCE_NAME, SEARCH_EXTRA_NAME,
+    },
     types::content_settings::ContentSettingsGroup,
 };
 
