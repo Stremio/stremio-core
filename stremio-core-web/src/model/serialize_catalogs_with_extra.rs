@@ -1,7 +1,7 @@
 use itertools::Itertools;
 use serde::Serialize;
 use stremio_core::{
-    constants::{LAST_VIDEOS_IDS_EXTRA_PROP, META_RESOURCE_NAME},
+    constants::{CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME, META_RESOURCE_NAME, SEARCH_EXTRA_NAME },
     types::content_settings::ContentSettingsGroup,
 };
 
@@ -118,8 +118,8 @@ impl<'a> CatalogsWithExtra<'a> {
 
                             let supports_last_or_calendar =
                                 manifest_catalog.extra.iter().any(|extra_prop| {
-                                    extra_prop.name == LAST_VIDEOS_IDS_EXTRA_PROP
-                                        || extra_prop.name == CALENDAR_VIDEOS_IDS_EXTRA_PROP
+                                    extra_prop.name == LAST_VIDEOS_IDS_EXTRA_NAME
+                                        || extra_prop.name == CALENDAR_VIDEOS_IDS_EXTRA_NAME
                                 });
 
                             let requires_search = manifest_catalog.extra.iter().any(|extra_prop| {
