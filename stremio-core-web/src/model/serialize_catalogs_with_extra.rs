@@ -1,6 +1,6 @@
 use itertools::Itertools;
 use serde::Serialize;
-use stremio_core::types::content_settings::ContentSettingsGroup;
+use stremio_core::{constants::{LAST_VIDEOS_IDS_EXTRA_PROP, META_RESOURCE_NAME}, types::content_settings::ContentSettingsGroup};
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -105,11 +105,39 @@ impl<'a> CatalogsWithExtra<'a> {
                         })
                 })
                 .filter(|(addon, manifest_catalog, ..)| {
-                    !ctx.content_settings.catalog_hidden(
-                        &content_settings_group,
-                        addon.to_owned(),
-                        manifest_catalog.to_owned(),
-                    )
+                    let is_in_group = match content_settings_group {
+                        ContentSettingsGroup::Board => {
+                            let has_catalog_or_meta =
+                                addon.manifest.resources.iter().any(|resource| {
+                                    let name = resource.name();
+                                    name == CATALOG_RESOURCE_NAME || name == META_RESOURCE_NAME
+                                });
+
+                            let supports_last_or_calendar =
+                                manifest_catalog.extra.iter().any(|extra_prop| {
+                                    extra_prop.name == LAST_VIDEOS_IDS_EXTRA_PROP
+                                        || extra_prop.name == CALENDAR_VIDEOS_IDS_EXTRA_PROP
+                                });
+
+                            let requires_search = manifest_catalog.extra.iter().any(|extra_prop| {
+                                extra_prop.name == SEARCH_EXTRA_NAME && extra_prop.is_required
+                            });
+
+                            has_catalog_or_meta && !supports_last_or_calendar && !requires_search
+                        }
+                        ContentSettingsGroup::Search => manifest_catalog
+                            .extra
+                            .iter()
+                            .any(|extra_prop| extra_prop.name == SEARCH_EXTRA_NAME),
+                        _ => true,
+                    };
+
+                    is_in_group
+                        && !ctx.content_settings.catalog_hidden(
+                            &content_settings_group,
+                            addon.to_owned(),
+                            manifest_catalog.to_owned(),
+                        )
                 })
                 .sorted_by(|a, b| {
                     let a_position =
