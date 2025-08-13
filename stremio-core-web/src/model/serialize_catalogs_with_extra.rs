@@ -1,6 +1,9 @@
 use itertools::Itertools;
 use serde::Serialize;
-use stremio_core::{constants::{LAST_VIDEOS_IDS_EXTRA_PROP, META_RESOURCE_NAME}, types::content_settings::ContentSettingsGroup};
+use stremio_core::{
+    constants::{LAST_VIDEOS_IDS_EXTRA_PROP, META_RESOURCE_NAME},
+    types::content_settings::ContentSettingsGroup,
+};
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
