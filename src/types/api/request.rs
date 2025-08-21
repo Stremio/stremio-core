@@ -76,12 +76,7 @@ pub enum APIRequest {
         user: User,
     },
     #[serde(rename_all = "camelCase")]
-    SavePremiumUserPreference {
-        auth_key: AuthKey,
-        /// name of the action (saveCatalogWeights, saveStreamPresets)
-        action: String,
-        catalog_weights: CatalogWeights,
-    },
+    SavePremiumUserPreference(SavePremiumUserPreferenceRequest),
     #[serde(rename_all = "camelCase")]
     DataExport {
         auth_key: AuthKey,
@@ -152,6 +147,15 @@ pub struct SkipGapsRequest {
     /// base64 encoded SHA-256 hash of the Stream file name.
     #[serde(rename = "stHash")]
     pub stream_name_hash: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+pub struct SavePremiumUserPreferenceRequest {
+    pub action: String,
+    #[serde(rename = "authKey")]
+    pub auth_key: AuthKey,
+    #[serde(rename = "catalogWeights")]
+    pub catalog_weights: CatalogWeights,
 }
 
 impl FetchRequestParams<APIRequest> for APIRequest {
