@@ -74,7 +74,8 @@ impl FromStr for ContentSettingsKey {
             return Err("Invalid input string".into());
         }
 
-        let group = ContentSettingsGroup::from_str(parts[0]).unwrap();
+        let group = ContentSettingsGroup::from_str(&format!("\"{}\"", parts[0]))
+            .map_err(|e| format!("Failed to parse group: {:?}", e))?;
         let transport_url = Url::parse(parts[1]).map_err(|e| e.to_string())?;
         let r#type = parts.get(2).cloned().map(String::from);
         let id = parts.get(3).cloned().map(String::from);

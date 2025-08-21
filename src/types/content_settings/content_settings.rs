@@ -27,14 +27,9 @@ impl Display for ContentSettingsGroup {
 }
 
 impl FromStr for ContentSettingsGroup {
-    type Err = ();
+    type Err = serde_json::Error;
 
     fn from_str(input: &str) -> Result<ContentSettingsGroup, Self::Err> {
-        match input {
-            "Board" => Ok(ContentSettingsGroup::Board),
-            "Search" => Ok(ContentSettingsGroup::Search),
-            "Streams" => Ok(ContentSettingsGroup::Streams),
-            _ => Err(()),
-        }
+        serde_json::from_str(input)
     }
 }
