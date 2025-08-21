@@ -54,9 +54,18 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
-    UpdateContentPosition(ContentSettingsKey, usize),
-    UpdateContentVisibility(ContentSettingsKey, bool),
-    UpdateContentTitle(ContentSettingsKey, Option<String>),
+    UpdateContentPosition {
+        key: ContentSettingsKey,
+        position: usize,
+    },
+    UpdateContentVisibility {
+        key: ContentSettingsKey,
+        state: bool,
+    },
+    UpdateContentTitle {
+        key: ContentSettingsKey,
+        name: Option<String>,
+    },
     ClearSearchHistory,
     PushUserToAPI,
     PullUserFromAPI,

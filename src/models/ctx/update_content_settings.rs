@@ -29,7 +29,7 @@ pub fn update_content_settings<E: Env + 'static>(
             *content_settings = next_content_settings;
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition(key, position)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition { key, position }))
             if profile.has_premium::<E>() =>
         {
             if let Some(group) = content_settings.items.get(key).map(|item| &item.group) {
@@ -62,7 +62,7 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility(key, state)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility { key, state }))
             if profile.has_premium::<E>() =>
         {
             content_settings.modify(key, |item| {
@@ -81,7 +81,7 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle(key, name)))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle { key, name }))
             if profile.has_premium::<E>() =>
         {
             content_settings.modify(key, |item| {
