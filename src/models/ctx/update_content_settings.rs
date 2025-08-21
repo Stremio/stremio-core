@@ -124,34 +124,35 @@ pub fn update_content_settings<E: Env + 'static>(
                     .unchanged()
                 }
             }),
-        Msg::Internal(Internal::ProfileChanged) => profile
-            .has_premium::<E>()
-            .then(|| {
-                if content_settings.uid.is_none() {
-                    content_settings.uid = profile.uid();
-                }
+        Msg::Internal(Internal::ProfileChanged) => {
+            profile
+                .has_premium::<E>()
+                .then(|| {
+                    if content_settings.uid.is_none() {
+                        content_settings.uid = profile.uid();
+                    }
 
-                remove_catalogs_from_uninstalled_addons(content_settings, profile);
+                    remove_catalogs_from_uninstalled_addons(content_settings, profile);
 
-                let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
-                content_settings.add_new_catalogs_with_weights(new_catalogs);
+                    let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
+                    content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                if let Some(prefs) = profile
-                    .auth
-                    .as_ref()
-                    .and_then(|auth| auth.user.premium_prefs.as_ref())
-                    .and_then(|prefs| prefs.catalog_weights.as_ref())
-                {
-                    content_settings.update_from_catalog_weights(prefs.clone());
-                }
+                    if let Some(prefs) = profile
+                        .auth
+                        .as_ref()
+                        .and_then(|auth| auth.user.premium_prefs.as_ref())
+                        .and_then(|prefs| prefs.catalog_weights.as_ref())
+                    {
+                        content_settings.update_from_catalog_weights(prefs.clone());
+                    }
+                })
+                .unwrap_or_else(|| {
+                    let next_content_settings = ContentSettingsBucket::default();
+                    *content_settings = next_content_settings;
+                });
 
-                Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-            })
-            .unwrap_or_else(|| {
-                let next_content_settings = ContentSettingsBucket::default();
-                *content_settings = next_content_settings;
-                Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-            }),
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+        }
         Msg::Internal(Internal::ContentSettingsChanged) => {
             Effects::one(push_content_settings_to_storage::<E>(content_settings)).unchanged()
         }
