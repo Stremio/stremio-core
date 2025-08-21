@@ -7,7 +7,6 @@ use crate::types::addon::{Descriptor, ManifestCatalog};
 use crate::types::content_settings::{ContentSettings, ContentSettingsGroup, ContentSettingsKey};
 use crate::types::profile::UID;
 
-const HIDDEN_WEIGHT_THRESHOLD: i32 = 0;
 const WEIGHT_ID_BASE: usize = 1;
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -43,7 +42,7 @@ impl CatalogWeight {
     }
 
     pub fn is_hidden(&self) -> bool {
-        self.id() < HIDDEN_WEIGHT_THRESHOLD
+        self.id().is_negative()
     }
 }
 
