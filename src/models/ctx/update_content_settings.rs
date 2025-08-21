@@ -271,92 +271,114 @@ fn collect_new_catalogs_from_profile(
     profile: &Profile,
 ) -> HashMap<ContentSettingsKey, ContentSettings> {
     let mut new_catalogs = HashMap::new();
-    let mut position_counter = 0;
 
-    for descriptor in profile.addons.iter() {
-        if descriptor
-            .manifest
-            .resources
-            .iter()
-            .any(|resource| [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&resource.name()))
-        {
-            for manifest_catalog in descriptor.manifest.catalogs.iter() {
-                if !manifest_catalog.any_extra_names_supported([
-                    LAST_VIDEOS_IDS_EXTRA_NAME,
-                    CALENDAR_VIDEOS_IDS_EXTRA_NAME,
-                ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
-                {
-                    let key = ContentSettingsKey::from((
-                        &ContentSettingsGroup::Board,
-                        descriptor,
-                        manifest_catalog,
-                    ));
-                    if !content_settings.items.contains_key(&key) {
-                        new_catalogs.insert(
-                            key,
-                            ContentSettings {
-                                group: ContentSettingsGroup::Board,
-                                position: position_counter,
-                                hidden: false,
-                                title: None,
-                            },
-                        );
-                        position_counter += 1;
-                    }
-                }
-            }
-        }
+    // Board group catalogs
+    let board_catalogs = profile
+        .addons
+        .iter()
+        .filter(|descriptor| {
+            descriptor.manifest.resources.iter().any(|resource| {
+                [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&resource.name())
+            })
+        })
+        .flat_map(|descriptor| {
+            descriptor
+                .manifest
+                .catalogs
+                .iter()
+                .map(move |manifest_catalog| (descriptor, manifest_catalog))
+        })
+        .filter(|(_, manifest_catalog)| {
+            !manifest_catalog.any_extra_names_supported([
+                LAST_VIDEOS_IDS_EXTRA_NAME,
+                CALENDAR_VIDEOS_IDS_EXTRA_NAME,
+            ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+        })
+        .filter_map(|(descriptor, manifest_catalog)| {
+            let key = ContentSettingsKey::from((
+                &ContentSettingsGroup::Board,
+                descriptor,
+                manifest_catalog,
+            ));
+            (!content_settings.items.contains_key(&key)).then_some(key)
+        })
+        .enumerate();
+
+    for (position, key) in board_catalogs {
+        new_catalogs.insert(
+            key,
+            ContentSettings {
+                group: ContentSettingsGroup::Board,
+                position,
+                hidden: false,
+                title: None,
+            },
+        );
     }
 
-    position_counter = 0;
+    // Search group catalogs
+    let search_catalogs = profile
+        .addons
+        .iter()
+        .flat_map(|descriptor| {
+            descriptor
+                .manifest
+                .catalogs
+                .iter()
+                .map(move |manifest_catalog| (descriptor, manifest_catalog))
+        })
+        .filter(|(_, manifest_catalog)| {
+            manifest_catalog.are_extra_names_supported([SEARCH_EXTRA_NAME])
+        })
+        .filter_map(|(descriptor, manifest_catalog)| {
+            let key = ContentSettingsKey::from((
+                &ContentSettingsGroup::Search,
+                descriptor,
+                manifest_catalog,
+            ));
+            (!content_settings.items.contains_key(&key)).then_some(key)
+        })
+        .enumerate();
 
-    for descriptor in profile.addons.iter() {
-        for manifest_catalog in descriptor.manifest.catalogs.iter() {
-            if manifest_catalog.are_extra_names_supported([SEARCH_EXTRA_NAME]) {
-                let key = ContentSettingsKey::from((
-                    &ContentSettingsGroup::Search,
-                    descriptor,
-                    manifest_catalog,
-                ));
-                if !content_settings.items.contains_key(&key) {
-                    new_catalogs.insert(
-                        key,
-                        ContentSettings {
-                            group: ContentSettingsGroup::Search,
-                            position: position_counter,
-                            hidden: false,
-                            title: None,
-                        },
-                    );
-                    position_counter += 1;
-                }
-            }
-        }
+    for (position, key) in search_catalogs {
+        new_catalogs.insert(
+            key,
+            ContentSettings {
+                group: ContentSettingsGroup::Search,
+                position,
+                hidden: false,
+                title: None,
+            },
+        );
     }
 
-    position_counter = 0;
-
-    for descriptor in profile.addons.iter() {
-        if descriptor
-            .manifest
-            .resources
-            .iter()
-            .any(|resource| resource.name() == STREAM_RESOURCE_NAME)
-        {
+    // Streams group catalogs
+    let stream_catalogs = profile
+        .addons
+        .iter()
+        .filter(|descriptor| {
+            descriptor
+                .manifest
+                .resources
+                .iter()
+                .any(|resource| resource.name() == STREAM_RESOURCE_NAME)
+        })
+        .filter_map(|descriptor| {
             let key = ContentSettingsKey::from((&ContentSettingsGroup::Streams, descriptor));
-            if !content_settings.items.contains_key(&key) {
-                new_catalogs.insert(
-                    key,
-                    ContentSettings {
-                        group: ContentSettingsGroup::Streams,
-                        position: position_counter,
-                        hidden: false,
-                        title: None,
-                    },
-                );
-                position_counter += 1;
-            }
-        }
+            (!content_settings.items.contains_key(&key)).then_some(key)
+        })
+        .enumerate();
+
+    for (position, key) in stream_catalogs {
+        new_catalogs.insert(
+            key,
+            ContentSettings {
+                group: ContentSettingsGroup::Streams,
+                position,
+                hidden: false,
+                title: None,
+            },
+        );
     }
 
     new_catalogs
