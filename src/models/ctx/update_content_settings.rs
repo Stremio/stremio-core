@@ -106,7 +106,12 @@ pub fn update_content_settings<E: Env + 'static>(
                 Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                     .unchanged()
             }
-            _ => Effects::msg(Msg::Event(Event::Error {
+            Some(_) => Effects::msg(Msg::Event(Event::Error {
+                error: CtxError::from(OtherError::PremiumAccessRequired),
+                source: Box::new(Event::ContentSettingsPushedToAPI),
+            }))
+            .unchanged(),
+            None => Effects::msg(Msg::Event(Event::Error {
                 error: CtxError::from(OtherError::UserNotLoggedIn),
                 source: Box::new(Event::ContentSettingsPushedToAPI),
             }))
