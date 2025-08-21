@@ -55,6 +55,7 @@ pub struct ResourceLoadable<'a> {
     pub id: String,
     pub name: String,
     pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub addon: DescriptorPreview<'a>,
     pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
