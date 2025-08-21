@@ -13,7 +13,7 @@ pub struct ContentSettings {
     pub title: Option<String>,
 }
 
-#[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
+#[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize, Ord, PartialOrd)]
 pub enum ContentSettingsGroup {
     Board,
     Search,

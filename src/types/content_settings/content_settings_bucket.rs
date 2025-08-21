@@ -181,14 +181,8 @@ impl ContentSettingsBucket {
     ) {
         let mut sorted_items: Vec<_> = new_items.into_iter().collect();
         sorted_items.sort_by(|a, b| {
-            let group_order = |group: &ContentSettingsGroup| match group {
-                ContentSettingsGroup::Board => 0,
-                ContentSettingsGroup::Search => 1,
-                ContentSettingsGroup::Streams => 2,
-            };
-
-            group_order(&a.1.group)
-                .cmp(&group_order(&b.1.group))
+            a.1.group
+                .cmp(&b.1.group)
                 .then(a.1.position.cmp(&b.1.position))
         });
 
