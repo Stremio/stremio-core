@@ -50,14 +50,14 @@ pub fn update_content_settings<E: Env + 'static>(
                 }
             }
 
-            let catalog_settings_sync_effects = match profile.auth_key() {
-                Some(auth_key) => {
+            let catalog_settings_sync_effects = profile
+                .auth_key()
+                .map(|auth_key| {
                     let catalog_weights = content_settings.to_catalog_weights();
                     Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
-                }
-                _ => Effects::none().unchanged(),
-            };
+                })
+                .unwrap_or_else(|| Effects::none().unchanged());
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
@@ -69,14 +69,14 @@ pub fn update_content_settings<E: Env + 'static>(
                 item.hidden = !state;
             });
 
-            let catalog_settings_sync_effects = match profile.auth_key() {
-                Some(auth_key) => {
+            let catalog_settings_sync_effects = profile
+                .auth_key()
+                .map(|auth_key| {
                     let catalog_weights = content_settings.to_catalog_weights();
                     Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
-                }
-                _ => Effects::none().unchanged(),
-            };
+                })
+                .unwrap_or_else(|| Effects::none().unchanged());
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
@@ -88,41 +88,47 @@ pub fn update_content_settings<E: Env + 'static>(
                 item.title = name.to_owned();
             });
 
-            let catalog_settings_sync_effects = match profile.auth_key() {
-                Some(auth_key) => {
+            let catalog_settings_sync_effects = profile
+                .auth_key()
+                .map(|auth_key| {
                     let catalog_weights = content_settings.to_catalog_weights();
                     Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
                         .unchanged()
-                }
-                _ => Effects::none().unchanged(),
-            };
+                })
+                .unwrap_or_else(|| Effects::none().unchanged());
 
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
         }
-        Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => match profile.auth_key() {
-            Some(auth_key) if profile.has_premium::<E>() => {
-                let catalog_weights = content_settings.to_catalog_weights();
-                Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
+        Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => profile
+            .auth_key()
+            .and_then(|auth_key| {
+                profile.has_premium::<E>().then(|| {
+                    let catalog_weights = content_settings.to_catalog_weights();
+                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
+                        .unchanged()
+                })
+            })
+            .unwrap_or_else(|| {
+                if profile.auth_key().is_some() {
+                    Effects::msg(Msg::Event(Event::Error {
+                        error: CtxError::from(OtherError::PremiumAccessRequired),
+                        source: Box::new(Event::ContentSettingsPushedToAPI),
+                    }))
                     .unchanged()
-            }
-            Some(_) => Effects::msg(Msg::Event(Event::Error {
-                error: CtxError::from(OtherError::PremiumAccessRequired),
-                source: Box::new(Event::ContentSettingsPushedToAPI),
-            }))
-            .unchanged(),
-            None => Effects::msg(Msg::Event(Event::Error {
-                error: CtxError::from(OtherError::UserNotLoggedIn),
-                source: Box::new(Event::ContentSettingsPushedToAPI),
-            }))
-            .unchanged(),
-        },
-        Msg::Internal(Internal::ProfileChanged) => {
-            if profile.has_premium::<E>() {
+                } else {
+                    Effects::msg(Msg::Event(Event::Error {
+                        error: CtxError::from(OtherError::UserNotLoggedIn),
+                        source: Box::new(Event::ContentSettingsPushedToAPI),
+                    }))
+                    .unchanged()
+                }
+            }),
+        Msg::Internal(Internal::ProfileChanged) => profile
+            .has_premium::<E>()
+            .then(|| {
                 if content_settings.uid.is_none() {
-                    if let Some(uid) = profile.uid() {
-                        content_settings.uid = Some(uid);
-                    }
+                    content_settings.uid = profile.uid();
                 }
 
                 remove_catalogs_from_uninstalled_addons(content_settings, profile);
@@ -130,21 +136,22 @@ pub fn update_content_settings<E: Env + 'static>(
                 let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
                 content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                if let Some(ref auth) = profile.auth {
-                    if let Some(ref premium_prefs) = auth.user.premium_prefs {
-                        if let Some(ref catalog_weights) = premium_prefs.catalog_weights {
-                            content_settings.update_from_catalog_weights(catalog_weights.clone());
-                        }
-                    }
+                if let Some(prefs) = profile
+                    .auth
+                    .as_ref()
+                    .and_then(|auth| auth.user.premium_prefs.as_ref())
+                    .and_then(|prefs| prefs.catalog_weights.as_ref())
+                {
+                    content_settings.update_from_catalog_weights(prefs.clone());
                 }
 
                 Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-            } else {
+            })
+            .unwrap_or_else(|| {
                 let next_content_settings = ContentSettingsBucket::default();
                 *content_settings = next_content_settings;
                 Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-            }
-        }
+            }),
         Msg::Internal(Internal::ContentSettingsChanged) => {
             Effects::one(push_content_settings_to_storage::<E>(content_settings)).unchanged()
         }
@@ -156,22 +163,27 @@ pub fn update_content_settings<E: Env + 'static>(
                     ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
                 *content_settings = next_content_settings;
 
-                if profile.has_premium::<E>() {
-                    // load the catalogs with defaults
-                    let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
-                    content_settings.add_new_catalogs_with_weights(new_catalogs);
+                profile
+                    .has_premium::<E>()
+                    .then(|| {
+                        // load the catalogs with defaults
+                        let new_catalogs =
+                            collect_new_catalogs_from_profile(content_settings, profile);
+                        content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                    // get catalog_weights from API
-                    if let Some(ref premium_prefs) = auth.user.premium_prefs {
-                        if let Some(ref catalog_weights) = premium_prefs.catalog_weights {
-                            content_settings.update_from_catalog_weights(catalog_weights.clone());
+                        // get catalog_weights from API
+                        if let Some(prefs) = auth
+                            .user
+                            .premium_prefs
+                            .as_ref()
+                            .and_then(|prefs| prefs.catalog_weights.as_ref())
+                        {
+                            content_settings.update_from_catalog_weights(prefs.clone());
                         }
-                    }
 
-                    Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                } else {
-                    Effects::none().unchanged()
-                }
+                        Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+                    })
+                    .unwrap_or_else(|| Effects::none().unchanged())
             }
             _ => Effects::none().unchanged(),
         },
