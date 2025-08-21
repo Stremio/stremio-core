@@ -81,7 +81,7 @@ impl<'a> CatalogsWithExtra<'a> {
                 selected
                     .extra
                     .iter()
-                    .find(|extra_value| extra_value.name == "search")
+                    .find(|extra_value| extra_value.name == SEARCH_EXTRA_NAME)
             })
             .map_or(ContentSettingsGroup::Board, |_| {
                 ContentSettingsGroup::Search
