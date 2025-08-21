@@ -216,13 +216,10 @@ fn push_catalog_weights_to_api<E: Env + 'static>(
     catalog_weights: CatalogWeights,
     auth_key: &AuthKey,
 ) -> Effect {
-    let catalog_weights_json =
-        serde_json::to_value(&catalog_weights).expect("Failed to serialize catalog weights");
-
     let request = APIRequest::SavePremiumUserPreference {
         auth_key: auth_key.to_owned(),
         action: "saveCatalogWeights".to_string(),
-        catalog_weights: catalog_weights_json,
+        catalog_weights,
     };
 
     EffectFuture::Concurrent(

@@ -2,6 +2,7 @@ use core::fmt;
 
 use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
+use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
 use crate::types::profile::{AuthKey, GDPRConsent, Password, User};
 use crate::types::resource::SeriesInfo;
@@ -79,7 +80,7 @@ pub enum APIRequest {
         auth_key: AuthKey,
         /// name of the action (saveCatalogWeights, saveStreamPresets)
         action: String,
-        catalog_weights: serde_json::Value,
+        catalog_weights: CatalogWeights,
     },
     #[serde(rename_all = "camelCase")]
     DataExport {
