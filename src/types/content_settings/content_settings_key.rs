@@ -4,15 +4,16 @@ use std::{
 };
 
 use itertools::Itertools;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 use url::Url;
 
 use crate::types::addon::{Descriptor, ManifestCatalog};
 use crate::types::content_settings::ContentSettingsGroup;
 
-#[derive(Hash, Eq, PartialEq, Debug, Clone)]
+#[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
 #[serde_as]
+#[serde(try_from = "String", into = "String")]
 pub struct ContentSettingsKey {
     pub group: ContentSettingsGroup,
     pub transport_url: Url,
@@ -92,21 +93,16 @@ impl FromStr for ContentSettingsKey {
     }
 }
 
-impl<'de> Deserialize<'de> for ContentSettingsKey {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let s = String::deserialize(deserializer)?;
-        ContentSettingsKey::from_str(&s).map_err(serde::de::Error::custom)
+impl From<ContentSettingsKey> for String {
+    fn from(val: ContentSettingsKey) -> Self {
+        val.to_string()
     }
 }
 
-impl Serialize for ContentSettingsKey {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&self.to_string())
+impl TryFrom<String> for ContentSettingsKey {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::from_str(&value)
     }
 }
