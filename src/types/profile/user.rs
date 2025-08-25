@@ -113,7 +113,6 @@ pub struct User {
     pub trakt: Option<TraktInfo>,
     #[serde(rename = "premium_expire")]
     pub premium_expire: Option<DateTime<Utc>>,
-    #[serde(rename = "premiumPrefs")]
     #[serde(default)]
     pub premium_prefs: Option<PremiumPrefs>,
     #[serde(rename = "gdpr_consent")]
