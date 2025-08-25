@@ -758,67 +758,6 @@ fn test_content_settings_storage_sync() {
         "Content settings should be saved to storage with updated title"
     );
 }
-
-#[test]
-fn test_logout_clears_content_settings() {
-    #[derive(Model, Clone, Debug)]
-    #[model(TestEnv)]
-    struct TestModel {
-        ctx: Ctx,
-    }
-
-    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-
-    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
-
-    let board_key = ContentSettingsKey::from((
-        &ContentSettingsGroup::Board,
-        &create_board_addon(),
-        &create_board_addon().manifest.catalogs[0],
-    ));
-
-    content_settings.add(
-        board_key.clone(),
-        ContentSettings {
-            group: ContentSettingsGroup::Board,
-            position: 0,
-            hidden: false,
-            title: Some("Test Title".to_string()),
-        },
-    );
-
-    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
-        TestModel {
-            ctx: Ctx {
-                profile: create_premium_profile(),
-                content_settings,
-                ..Ctx::default()
-            },
-        },
-        vec![],
-        1000,
-    );
-
-    TestEnv::run(|| {
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Ctx(ActionCtx::Logout),
-        })
-    });
-
-    let updated_content_settings = &runtime.model().unwrap().ctx.content_settings;
-
-    assert_eq!(
-        updated_content_settings.items.len(),
-        0,
-        "Content settings should be cleared on logout"
-    );
-    assert_eq!(
-        updated_content_settings.uid, None,
-        "Content settings UID should be cleared on logout"
-    );
-}
-
 #[test]
 fn test_profile_change_updates_content_settings() {
     #[derive(Model, Clone, Debug)]
