@@ -768,7 +768,57 @@ fn test_profile_change_updates_content_settings() {
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 
-    let content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+
+    // Manually populate content settings from profile addons
+    let profile = create_premium_profile();
+
+    // Add Board group content settings
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &profile.addons[0], // board addon
+        &profile.addons[0].manifest.catalogs[0],
+    ));
+    content_settings.add(
+        board_key,
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    // Add Search group content settings
+    let search_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Search,
+        &profile.addons[1], // search addon
+        &profile.addons[1].manifest.catalogs[0],
+    ));
+    content_settings.add(
+        search_key,
+        ContentSettings {
+            group: ContentSettingsGroup::Search,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    // Add Streams group content settings
+    let streams_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Streams,
+        &profile.addons[2], // streams addon
+    ));
+    content_settings.add(
+        streams_key,
+        ContentSettings {
+            group: ContentSettingsGroup::Streams,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
 
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
