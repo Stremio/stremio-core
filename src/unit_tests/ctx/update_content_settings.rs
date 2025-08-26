@@ -465,7 +465,6 @@ fn test_update_content_title_premium_user() {
         Some(new_title.to_string()),
         "Board catalog title should be updated"
     );
-
 }
 
 #[test]
