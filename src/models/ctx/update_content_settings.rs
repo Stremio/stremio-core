@@ -11,7 +11,7 @@ use crate::models::ctx::{CtxError, CtxStatus, OtherError};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::api::{
-    fetch_api, APIRequest, APIResult, SavePremiumUserPreferenceRequest, SuccessResponse,
+    fetch_api, APIRequest, APIResult, SaveCatalogWeightsRequest, SuccessResponse,
 };
 use crate::types::content_settings::{
     CatalogWeights, ContentSettings, ContentSettingsBucket, ContentSettingsGroup,
@@ -218,8 +218,7 @@ fn push_catalog_weights_to_api<E: Env + 'static>(
     catalog_weights: CatalogWeights,
     auth_key: &AuthKey,
 ) -> Effect {
-    let request = APIRequest::SavePremiumUserPreference(SavePremiumUserPreferenceRequest {
-        action: "saveCatalogWeights".to_string(),
+    let request = APIRequest::SaveCatalogWeights(SaveCatalogWeightsRequest {
         auth_key: auth_key.to_owned(),
         catalog_weights,
     });
