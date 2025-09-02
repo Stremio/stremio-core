@@ -158,11 +158,9 @@ fn test_update_content_position_premium_user() {
 
     fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request {
-            crate::unit_tests::Request {
-                url, method, body, ..
-            } if url == "https://api.strem.io/api/premiumPrefs"
-                && method == "POST"
-                && body.contains("saveCatalogWeights") =>
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
             {
                 future::ok(
                     Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
@@ -283,11 +281,9 @@ fn test_update_content_visibility_premium_user() {
 
     fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request {
-            crate::unit_tests::Request {
-                url, method, body, ..
-            } if url == "https://api.strem.io/api/premiumPrefs"
-                && method == "POST"
-                && body.contains("saveCatalogWeights") =>
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
             {
                 future::ok(
                     Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
@@ -380,11 +376,9 @@ fn test_update_content_title_premium_user() {
 
     fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request {
-            crate::unit_tests::Request {
-                url, method, body, ..
-            } if url == "https://api.strem.io/api/premiumPrefs"
-                && method == "POST"
-                && body.contains("saveCatalogWeights") =>
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
             {
                 future::ok(
                     Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
@@ -479,11 +473,9 @@ fn test_content_settings_storage_sync() {
 
     fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request {
-            crate::unit_tests::Request {
-                url, method, body, ..
-            } if url == "https://api.strem.io/api/premiumPrefs"
-                && method == "POST"
-                && body.contains("saveCatalogWeights") =>
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
             {
                 future::ok(
                     Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
