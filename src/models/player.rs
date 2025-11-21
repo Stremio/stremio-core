@@ -184,7 +184,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &self.next_stream,
                     &self.selected,
                     &self.meta_item,
-                    &ctx.profile.settings,
                 );
                 let next_streams_effects = next_streams_update::<E>(
                     &mut self.next_streams,
@@ -219,8 +218,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.library,
                 );
 
-                let library_item_state_effects =
-                    library_item_state_update(&mut self.library_item, &self.selected);
+                let library_item_state_effects = library_item_state_update(
+                    &mut self.library_item,
+                    self.next_video.as_ref(),
+                    &self.selected,
+                );
 
                 let watched_effects =
                     watched_update(&mut self.watched, &self.meta_item, &self.library_item);
@@ -631,13 +633,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.profile,
                 );
 
-                // Set time_offset to 0 as we switch to next video
+                // Set time_offset to 0 or 1 as we switch to next video
                 let library_item_effects = self
                     .library_item
                     .as_mut()
                     .map(|library_item| {
                         // instantly update the library item's time_offset.
-                        library_item.state.time_offset = 0;
+                        library_item.state.time_offset =
+                            if self.next_video.is_some() { 1 } else { 0 };
 
                         Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
                             library_item.to_owned(),
@@ -718,8 +721,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.library,
                 );
 
-                let library_item_state_effects =
-                    library_item_state_update(&mut self.library_item, &self.selected);
+                let library_item_state_effects = library_item_state_update(
+                    &mut self.library_item,
+                    self.next_video.as_ref(),
+                    &self.selected,
+                );
 
                 let watched_effects =
                     watched_update(&mut self.watched, &self.meta_item, &self.library_item);
@@ -782,7 +788,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &self.next_stream,
                     &self.selected,
                     &self.meta_item,
-                    &ctx.profile.settings,
                 );
 
                 let next_streams_effects = next_streams_effects.join(next_streams_update::<E>(
@@ -807,8 +812,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.library,
                 );
 
-                let library_item_state_effects =
-                    library_item_state_update(&mut self.library_item, &self.selected);
+                let library_item_state_effects = library_item_state_update(
+                    &mut self.library_item,
+                    self.next_video.as_ref(),
+                    &self.selected,
+                );
 
                 let watched_effects =
                     watched_update(&mut self.watched, &self.meta_item, &self.library_item);
@@ -964,7 +972,6 @@ fn next_video_update(
     stream: &Option<Stream>,
     selected: &Option<Selected>,
     meta_item: &Option<ResourceLoadable<MetaItem>>,
-    settings: &ProfileSettings,
 ) -> Effects {
     let next_video = match (selected, meta_item) {
         (
@@ -980,7 +987,7 @@ fn next_video_update(
                 content: Some(Loadable::Ready(meta_item)),
                 ..
             }),
-        ) if settings.binge_watching => meta_item
+        ) => meta_item
             .videos
             .iter()
             .find_position(|video| video.id == *video_id)
@@ -1174,6 +1181,7 @@ fn watched_update(
 
 fn library_item_state_update(
     library_item: &mut Option<LibraryItem>,
+    next_video: Option<&Video>,
     selected: &Option<Selected>,
 ) -> Effects {
     match (library_item, selected) {
@@ -1182,7 +1190,7 @@ fn library_item_state_update(
                 (Some(stream_request), Some(state_video_id))
                     if stream_request.path.id != *state_video_id =>
                 {
-                    library_item.state.time_offset = 0;
+                    library_item.state.time_offset = if next_video.is_some() { 1 } else { 0 };
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
                         library_item.to_owned(),
                     )))
@@ -1274,7 +1282,7 @@ fn seek_update<E: Env + 'static>(
                 selected.stream.name.as_ref(),
                 video_params.hash.clone(),
             ) {
-                (true, Some(stream_name), Some(opensubtitles_hash)) => {
+                (true, Some(stream_name), Some(os_hash)) => {
                     let stream_name_hash = {
                         use sha2::Digest;
                         let mut sha256 = sha2::Sha256::new();
@@ -1285,7 +1293,7 @@ fn seek_update<E: Env + 'static>(
                     };
 
                     let seek_log_req = SeekLogRequest {
-                        opensubtitles_hash,
+                        os_hash,
                         item_id: library_item.id.to_owned(),
                         series_info: series_info.to_owned(),
                         stream_name_hash,
@@ -1418,7 +1426,7 @@ fn intro_outro_update<E: Env + 'static>(
                 }),
             )
         }
-        _ => Effects::none().unchanged(),
+        _ => eq_update(intro_outro, None),
     };
 
     skip_gaps_effects.join(intro_outro_effects)
@@ -1463,7 +1471,7 @@ fn skip_gaps_update<E: Env + 'static>(
                 selected.stream.name.as_ref(),
                 video_params.hash.clone(),
             ) {
-                (true, Some(stream_name), Some(opensubtitles_hash)) => {
+                (true, Some(stream_name), Some(os_hash)) => {
                     let stream_name_hash = {
                         use sha2::Digest;
                         let mut sha256 = sha2::Sha256::new();
@@ -1475,7 +1483,7 @@ fn skip_gaps_update<E: Env + 'static>(
 
                     let skip_gaps_request = SkipGapsRequest {
                         auth_key,
-                        opensubtitles_hash,
+                        os_hash,
                         item_id: library_item.id.to_owned(),
                         series_info: series_info.to_owned(),
                         stream_name_hash,
