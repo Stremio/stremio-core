@@ -376,11 +376,13 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 31,
+                len: 33,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
             Token::Str("hideSpoilers"),
+            Token::Bool(false),
+            Token::Str("gamepadSupport"),
             Token::Bool(false),
             Token::Str("streamingServerUrl"),
             Token::Str("http://127.0.0.1:11470/"),
@@ -392,6 +394,8 @@ impl DefaultTokens for Settings {
             Token::Bool(true),
             Token::Str("hardwareDecoding"),
             Token::Bool(true),
+            Token::Str("videoMode"),
+            Token::None,
             Token::Str("frameRateMatchingStrategy"),
             Token::UnitVariant {
                 name: "FrameRateMatchingStrategy",

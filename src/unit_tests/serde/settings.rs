@@ -9,11 +9,13 @@ fn settings() {
         &Settings {
             interface_language: "interface_language".to_owned(),
             hide_spoilers: false,
+            gamepad_support: false,
             streaming_server_url: Url::parse("https://streaming_server_url").unwrap(),
             player_type: Some("player".to_owned()),
             binge_watching: true,
             play_in_background: true,
             hardware_decoding: true,
+            video_mode: Some("video_mode".to_owned()),
             frame_rate_matching_strategy: FrameRateMatchingStrategy::FrameRateAndResolution,
             next_video_notification_duration: 30,
             audio_passthrough: true,
@@ -44,11 +46,13 @@ fn settings() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 31,
+                len: 33,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
             Token::Str("hideSpoilers"),
+            Token::Bool(false),
+            Token::Str("gamepadSupport"),
             Token::Bool(false),
             Token::Str("streamingServerUrl"),
             Token::Str("https://streaming_server_url/"),
@@ -61,6 +65,9 @@ fn settings() {
             Token::Bool(true),
             Token::Str("hardwareDecoding"),
             Token::Bool(true),
+            Token::Str("videoMode"),
+            Token::Some,
+            Token::Str("video_mode"),
             Token::Str("frameRateMatchingStrategy"),
             Token::UnitVariant {
                 name: "FrameRateMatchingStrategy",
@@ -129,11 +136,13 @@ fn settings_de() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 25,
+                len: 33,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
             Token::Str("hideSpoilers"),
+            Token::Bool(false),
+            Token::Str("gamepadSupport"),
             Token::Bool(false),
             Token::Str("streamingServerUrl"),
             Token::Str("http://127.0.0.1:11470/"),
@@ -145,6 +154,8 @@ fn settings_de() {
             Token::Bool(true),
             Token::Str("hardwareDecoding"),
             Token::Bool(true),
+            Token::Str("videoMode"),
+            Token::None,
             Token::Str("frameRateMatchingStrategy"),
             Token::UnitVariant {
                 name: "FrameRateMatchingStrategy",
