@@ -17,6 +17,7 @@ use stremio_core::{
     models::common::Loadable,
     runtime::{msg::Action, Env, EnvError, Runtime, RuntimeAction, RuntimeEvent},
     types::{
+        content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket,
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -25,7 +26,6 @@ use stremio_core::{
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
         streams::StreamsBucket,
-        content_settings::ContentSettingsBucket
     },
 };
 
