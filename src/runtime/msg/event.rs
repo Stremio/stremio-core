@@ -52,6 +52,9 @@ pub enum Event {
     NotificationsPushedToStorage {
         ids: Vec<String>,
     },
+    CatalogsPushedToStorage {
+        uid: UID,
+    },
     DismissedEventsPushedToStorage {
         uid: UID,
     },
@@ -116,6 +119,7 @@ pub enum Event {
     SettingsUpdated {
         settings: Settings,
     },
+    ContentSettingsPushedToAPI,
     LibraryItemAdded {
         id: LibraryItemId,
     },

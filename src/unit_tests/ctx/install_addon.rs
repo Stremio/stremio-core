@@ -4,6 +4,7 @@ use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
 use crate::types::addon::{Descriptor, Manifest};
 use crate::types::api::{APIResult, SuccessResponse};
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -57,6 +58,7 @@ fn actionctx_installaddon_install() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -165,6 +167,7 @@ fn actionctx_installaddon_install_with_user() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -289,6 +292,7 @@ fn actionctx_installaddon_update() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -367,6 +371,7 @@ fn actionctx_installaddon_already_installed() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

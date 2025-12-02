@@ -9,24 +9,26 @@ pub fn serialize_ctx(ctx: &stremio_core::models::ctx::Ctx) -> JsValue {
 }
 
 mod model {
-    use std::collections::HashMap;
-
+    use crate::model::deep_links_ext::DeepLinksExt;
     use chrono::{DateTime, Utc};
     use itertools::Itertools;
     use serde::Serialize;
-
+    use std::collections::HashMap;
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
+    use stremio_core::types::addon::{Descriptor, ManifestCatalog};
+    use stremio_core::types::content_settings::{ContentSettings, ContentSettingsKey};
     use stremio_core::types::{
         events::Events, notifications::NotificationItem, resource::MetaItemId,
     };
-    use url::Url;
 
-    use crate::{env::WebEnv, model::deep_links_ext::DeepLinksExt};
+    use crate::env::WebEnv;
+    use url::Url;
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct Ctx<'a> {
         pub profile: Profile<'a>,
+        pub content_settings: Vec<CtxContentSettings<'a>>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
@@ -38,6 +40,16 @@ mod model {
     pub struct StreamingServerUrlItem {
         pub url: Url,
         pub mtime: DateTime<Utc>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct CtxContentSettings<'a> {
+        pub key: &'a ContentSettingsKey,
+        pub addon: &'a Descriptor,
+        pub catalog: Option<&'a ManifestCatalog>,
+        #[serde(flatten)]
+        pub settings: &'a ContentSettings,
     }
 
     #[derive(Serialize)]
@@ -61,6 +73,7 @@ mod model {
     pub struct Profile<'a> {
         #[serde(flatten)]
         profile: &'a stremio_core::types::profile::Profile,
+        has_premium: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         auth: Option<Auth<'a>>,
     }
@@ -84,6 +97,7 @@ mod model {
             Self {
                 profile: Profile {
                     profile: &ctx.profile,
+                    has_premium: ctx.profile.has_premium::<WebEnv>(),
                     auth: ctx.profile.auth.as_ref().map(|auth| Auth {
                         key: auth.key.clone(),
                         user: User {
@@ -92,6 +106,30 @@ mod model {
                         },
                     }),
                 },
+                content_settings: ctx
+                    .content_settings
+                    .items
+                    .iter()
+                    .sorted_by(|a, b| Ord::cmp(&a.1.position, &b.1.position))
+                    .filter_map(|(key, value)| {
+                        ctx.profile
+                            .find_addon(&key.transport_url)
+                            .map(|addon| (key, value, addon))
+                    })
+                    .filter_map(|(key, settings, addon)| match (&key.id, &key.r#type) {
+                        (Some(id), Some(r#type)) => addon
+                            .manifest
+                            .find_catalog(id, r#type)
+                            .map(|catalog| (key, settings, addon, Some(catalog))),
+                        _ => Some((key, settings, addon, None)),
+                    })
+                    .map(|(key, settings, addon, catalog)| CtxContentSettings {
+                        key,
+                        addon,
+                        catalog,
+                        settings,
+                    })
+                    .collect_vec(),
                 notifications: Notifications {
                     items: ctx
                         .notifications

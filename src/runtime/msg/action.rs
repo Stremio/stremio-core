@@ -18,6 +18,7 @@ use crate::{
     types::{
         addon::Descriptor,
         api::AuthRequest,
+        content_settings::ContentSettingsKey,
         library::LibraryItemId,
         profile::{AuthKey, Password, Settings as ProfileSettings},
         rating::Rating,
@@ -53,6 +54,18 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
+    UpdateContentPosition {
+        key: ContentSettingsKey,
+        position: usize,
+    },
+    UpdateContentVisibility {
+        key: ContentSettingsKey,
+        state: bool,
+    },
+    UpdateContentTitle {
+        key: ContentSettingsKey,
+        name: Option<String>,
+    },
     ClearSearchHistory,
     PushUserToAPI,
     /// # Examples
@@ -91,6 +104,8 @@ pub enum ActionCtx {
     ///
     /// [`LibraryItem`]: crate::types::library::LibraryItem
     PullNotifications,
+    /// Push content settings to API
+    PushContentSettingsToAPI,
     /// Make request to api to get events modal and notification
     GetEvents,
     /// Dismiss an event by id, either a Modal or Notification

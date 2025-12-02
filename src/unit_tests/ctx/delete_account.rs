@@ -7,6 +7,7 @@ use crate::{
     },
     types::{
         api::{APIResult, SuccessResponse},
+        content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket,
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -87,6 +88,7 @@ fn actionctx_delete_account() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

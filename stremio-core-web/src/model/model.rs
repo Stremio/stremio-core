@@ -25,9 +25,10 @@ use stremio_core::{
     },
     runtime::Effects,
     types::{
-        addon::Descriptor, api::LinkAuthKey, events::DismissedEventsBucket, library::LibraryBucket,
-        notifications::NotificationsBucket, profile::Profile, resource::MetaItemPreview,
-        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, streams::StreamsBucket,
+        addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
+        events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
+        profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket,
+        server_urls::ServerUrlsBucket, streams::StreamsBucket,
     },
     Model,
 };
@@ -60,10 +61,12 @@ pub struct WebModel {
 }
 
 impl WebModel {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         profile: Profile,
         library: LibraryBucket,
         streams: StreamsBucket,
+        content_settings: ContentSettingsBucket,
         server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -82,11 +85,13 @@ impl WebModel {
             InstalledAddonsWithFilters::new(&profile);
         let (streaming_server, streaming_server_effects) = StreamingServer::new::<WebEnv>(&profile);
         let (local_search, local_search_effects) = LocalSearch::new::<WebEnv>();
+
         let model = WebModel {
             ctx: Ctx::new(
                 profile,
                 library,
                 streams,
+                content_settings,
                 server_urls,
                 notifications,
                 search_history,

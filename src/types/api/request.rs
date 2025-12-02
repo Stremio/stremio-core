@@ -2,6 +2,7 @@ use core::fmt;
 
 use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
+use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
 use crate::types::profile::{AuthKey, GDPRConsent, Password, User};
 use crate::types::resource::SeriesInfo;
@@ -75,6 +76,8 @@ pub enum APIRequest {
         user: User,
     },
     #[serde(rename_all = "camelCase")]
+    SaveCatalogWeights(SaveCatalogWeightsRequest),
+    #[serde(rename_all = "camelCase")]
     DataExport {
         auth_key: AuthKey,
     },
@@ -146,6 +149,13 @@ pub struct SkipGapsRequest {
     pub stream_name_hash: String,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveCatalogWeightsRequest {
+    pub auth_key: AuthKey,
+    pub catalog_weights: CatalogWeights,
+}
+
 impl FetchRequestParams<APIRequest> for APIRequest {
     fn endpoint(&self) -> Url {
         API_URL.to_owned()
@@ -166,6 +176,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::AddonCollectionSet { .. } => "addonCollectionSet".to_owned(),
             APIRequest::GetUser { .. } => "getUser".to_owned(),
             APIRequest::SaveUser { .. } => "saveUser".to_owned(),
+            APIRequest::SaveCatalogWeights { .. } => "premiumPrefs/saveCatalogWeights".to_owned(),
             APIRequest::DataExport { .. } => "dataExport".to_owned(),
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),

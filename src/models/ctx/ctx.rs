@@ -3,8 +3,8 @@ use crate::{
     models::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
         ctx::{
-            update_events, update_library, update_notifications, update_profile,
-            update_search_history, update_streaming_server_urls, update_streams,
+            update_content_settings, update_events, update_library, update_notifications,
+            update_profile, update_search_history, update_streaming_server_urls, update_streams,
             update_trakt_addon, CtxError, OtherError,
         },
     },
@@ -17,6 +17,7 @@ use crate::{
             fetch_api, APIRequest, APIResult, AuthRequest, AuthResponse, CollectionResponse,
             DatastoreCommand, DatastoreRequest, LibraryItemsResponse, SuccessResponse,
         },
+        content_settings::ContentSettingsBucket,
         events::{DismissedEventsBucket, Events},
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -55,6 +56,7 @@ pub struct Ctx {
     pub notifications: NotificationsBucket,
     #[serde(skip)]
     pub streams: StreamsBucket,
+    pub content_settings: ContentSettingsBucket,
     #[serde(skip)]
     pub streaming_server_urls: ServerUrlsBucket,
     #[serde(skip)]
@@ -78,13 +80,14 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         profile: Profile,
         library: LibraryBucket,
         streams: StreamsBucket,
+        content_settings: ContentSettingsBucket,
         streaming_server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
-
         search_history: SearchHistoryBucket,
         dismissed_events: DismissedEventsBucket,
     ) -> Self {
@@ -92,6 +95,7 @@ impl Ctx {
             profile,
             library,
             streams,
+            content_settings,
             streaming_server_urls,
             search_history,
             dismissed_events,
@@ -130,6 +134,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 let library_effects =
                     update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
                 let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
+                let content_settings_effects = update_content_settings::<E>(
+                    &mut self.content_settings,
+                    &mut self.profile,
+                    &self.status,
+                    msg,
+                );
                 let server_urls_effects = update_streaming_server_urls::<E>(
                     &mut self.streaming_server_urls,
                     &self.status,
@@ -160,6 +170,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(profile_effects)
                     .join(library_effects)
                     .join(streams_effects)
+                    .join(content_settings_effects)
                     .join(server_urls_effects)
                     .join(search_history_effects)
                     .join(events_effects)
@@ -186,6 +197,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     msg,
                 );
                 let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
+                let content_settings_effects = update_content_settings::<E>(
+                    &mut self.content_settings,
+                    &mut self.profile,
+                    &self.status,
+                    msg,
+                );
                 let server_urls_effects = update_streaming_server_urls::<E>(
                     &mut self.streaming_server_urls,
                     &self.status,
@@ -259,6 +276,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
+                    .join(content_settings_effects)
                     .join(server_urls_effects)
                     .join(trakt_addon_effects)
                     .join(notifications_effects)
@@ -272,6 +290,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 let library_effects =
                     update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
                 let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
+                let content_settings_effects = update_content_settings::<E>(
+                    &mut self.content_settings,
+                    &mut self.profile,
+                    &self.status,
+                    msg,
+                );
                 let server_urls_effects = update_streaming_server_urls::<E>(
                     &mut self.streaming_server_urls,
                     &self.status,
@@ -298,6 +322,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
+                    .join(content_settings_effects)
                     .join(server_urls_effects)
                     .join(trakt_addon_effects)
                     .join(notifications_effects)

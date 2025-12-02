@@ -2,6 +2,7 @@ use crate::constants::PROFILE_STORAGE_KEY;
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Runtime, RuntimeAction};
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -29,6 +30,7 @@ fn actionctx_updatesettings() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -89,6 +91,7 @@ fn actionctx_updatesettings_not_changed() {
                 profile,
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

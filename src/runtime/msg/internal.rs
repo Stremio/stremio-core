@@ -60,6 +60,7 @@ pub enum Internal {
     },
     /// Result for deleting account from API.
     DeleteAccountAPIResult(APIRequest, Result<SuccessResponse, CtxError>),
+
     /// Result for library sync plan with API.
     LibrarySyncPlanResult(DatastoreRequest, Result<LibraryPlanResponse, CtxError>),
     /// Result for pull library items from API.
@@ -104,6 +105,8 @@ pub enum Internal {
     StreamingServerUrlsBucketChanged,
     /// User notifications have changed
     NotificationsChanged,
+    /// Content settings have changed
+    ContentSettingsChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,

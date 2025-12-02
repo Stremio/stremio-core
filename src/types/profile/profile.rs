@@ -58,6 +58,23 @@ impl Profile {
             .map(|trakt| E::now() < trakt.created_at + trakt.expires_in)
             .unwrap_or_default()
     }
+
+    pub fn has_premium<E: Env>(&self) -> bool {
+        self.auth
+            .as_ref()
+            .and_then(|auth| {
+                auth.user
+                    .premium_expire
+                    .map(|premium_expire| premium_expire > E::now())
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn find_addon(&self, transport_url: &Url) -> Option<&Descriptor> {
+        self.addons
+            .iter()
+            .find(|addon| addon.transport_url == *transport_url)
+    }
 }
 
 struct DescriptorUniqueVecAdapter;
