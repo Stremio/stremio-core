@@ -13,6 +13,7 @@ use crate::types::resource::{Stream, StreamBehaviorHints, StreamSource};
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::{StreamsBucket, StreamsItem, StreamsItemKey};
+use crate::types::user_profiles::UserProfilesBucket;
 use crate::types::True;
 use crate::unit_tests::{
     default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE,
@@ -115,6 +116,7 @@ fn actionctx_uninstalladdon() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -232,6 +234,7 @@ fn actionctx_uninstalladdon_with_user() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -327,6 +330,7 @@ fn actionctx_uninstalladdon_protected() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -405,6 +409,7 @@ fn actionctx_uninstalladdon_not_installed() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -491,6 +496,7 @@ fn actionctx_uninstalladdon_streams_bucket() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],

@@ -20,6 +20,9 @@ pub type UID = Option<UserId>;
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
     pub auth: Option<Auth>,
+    /// Master account auth key, stored when using a profile user
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_key: Option<AuthKey>,
     #[serde_as(deserialize_as = "UniqueVec<Vec<_>, DescriptorUniqueVecAdapter>")]
     pub addons: Vec<Descriptor>,
     /// This locking flag is raised when the API addon fetch request has failed
@@ -34,6 +37,7 @@ impl Default for Profile {
     fn default() -> Self {
         Profile {
             auth: None,
+            master_key: None,
             addons: OFFICIAL_ADDONS.to_owned(),
             addons_locked: false,
             settings: Settings::default(),

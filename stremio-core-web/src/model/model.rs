@@ -28,7 +28,7 @@ use stremio_core::{
         addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
         profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket,
-        server_urls::ServerUrlsBucket, streams::StreamsBucket,
+        server_urls::ServerUrlsBucket, streams::StreamsBucket, user_profiles::UserProfilesBucket,
     },
     Model,
 };
@@ -71,6 +71,7 @@ impl WebModel {
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
         dismissed_events: DismissedEventsBucket,
+        user_profiles: UserProfilesBucket,
     ) -> (WebModel, Effects) {
         let (continue_watching_preview, continue_watching_preview_effects) =
             ContinueWatchingPreview::new(&library, &notifications);
@@ -96,6 +97,7 @@ impl WebModel {
                 notifications,
                 search_history,
                 dismissed_events,
+                user_profiles,
             ),
             auth_link: Default::default(),
             data_export: Default::default(),

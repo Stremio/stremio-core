@@ -25,6 +25,9 @@ use update_trakt_addon::*;
 mod update_streaming_server_urls;
 use update_streaming_server_urls::*;
 
+mod update_user_profiles;
+use update_user_profiles::*;
+
 mod error;
 pub use error::*;
 

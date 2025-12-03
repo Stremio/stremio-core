@@ -5,7 +5,7 @@ use crate::{
         ctx::{
             update_content_settings, update_events, update_library, update_notifications,
             update_profile, update_search_history, update_streaming_server_urls, update_streams,
-            update_trakt_addon, CtxError, OtherError,
+            update_trakt_addon, update_user_profiles, CtxError, OtherError,
         },
     },
     runtime::{
@@ -26,6 +26,7 @@ use crate::{
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
         streams::StreamsBucket,
+        user_profiles::UserProfilesBucket,
     },
 };
 
@@ -64,6 +65,8 @@ pub struct Ctx {
     #[serde(skip)]
     pub dismissed_events: DismissedEventsBucket,
     #[serde(skip)]
+    pub user_profiles: UserProfilesBucket,
+    #[serde(skip)]
     #[cfg_attr(test, derivative(Default(value = "CtxStatus::Ready")))]
     pub status: CtxStatus,
     #[serde(skip)]
@@ -90,6 +93,7 @@ impl Ctx {
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
         dismissed_events: DismissedEventsBucket,
+        user_profiles: UserProfilesBucket,
     ) -> Self {
         Self {
             profile,
@@ -100,6 +104,7 @@ impl Ctx {
             search_history,
             dismissed_events,
             notifications,
+            user_profiles,
             trakt_addon: None,
             notification_catalogs: vec![],
             status: CtxStatus::Ready,
@@ -147,8 +152,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let search_history_effects =
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let events_effects = update_events::<E>(
+                    &mut self.events,
+                    &mut self.dismissed_events,
+                    &self.status,
+                    msg,
+                );
                 let trakt_addon_effects = update_trakt_addon::<E>(
                     &mut self.trakt_addon,
                     &self.profile,
@@ -160,6 +169,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &mut self.notification_catalogs,
                     &self.profile,
                     &self.library,
+                    &self.status,
+                    msg,
+                );
+                let user_profiles_effects = update_user_profiles::<E>(
+                    &mut self.user_profiles,
+                    &self.profile,
                     &self.status,
                     msg,
                 );
@@ -176,6 +191,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(trakt_addon_effects)
                     .join(notifications_effects)
+                    .join(user_profiles_effects)
             }
             Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => {
                 let profile_effects =
@@ -210,8 +226,18 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let search_history_effects =
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let events_effects = update_events::<E>(
+                    &mut self.events,
+                    &mut self.dismissed_events,
+                    &self.status,
+                    msg,
+                );
+                let user_profiles_effects = update_user_profiles::<E>(
+                    &mut self.user_profiles,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 let ctx_effects = match &self.status {
                     CtxStatus::Loading(loading_auth_request)
                         if loading_auth_request == auth_request =>
@@ -282,6 +308,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(notifications_effects)
                     .join(search_history_effects)
                     .join(events_effects)
+                    .join(user_profiles_effects)
                     .join(ctx_effects)
             }
             _ => {
@@ -317,8 +344,18 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let search_history_effects =
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let events_effects = update_events::<E>(
+                    &mut self.events,
+                    &mut self.dismissed_events,
+                    &self.status,
+                    msg,
+                );
+                let user_profiles_effects = update_user_profiles::<E>(
+                    &mut self.user_profiles,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
@@ -328,6 +365,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(notifications_effects)
                     .join(search_history_effects)
                     .join(events_effects)
+                    .join(user_profiles_effects)
             }
         }
     }

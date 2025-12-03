@@ -4,7 +4,7 @@ use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
 use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
-use crate::types::profile::{AuthKey, GDPRConsent, Password, User};
+use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
 use crate::types::resource::SeriesInfo;
 use chrono::{DateTime, Local};
 #[cfg(test)]
@@ -100,6 +100,37 @@ pub enum APIRequest {
     GetNotification {
         date: DateTime<Local>,
     },
+    /// Create a new profile user
+    #[serde(rename_all = "camelCase")]
+    CreateProfile {
+        auth_key: AuthKey,
+        name: Option<String>,
+        clone_addons: bool,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+    /// Update an existing profile
+    #[serde(rename_all = "camelCase")]
+    UpdateProfile {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        name: Option<String>,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+    /// Delete a profile (soft delete)
+    #[serde(rename_all = "camelCase")]
+    DeleteProfile {
+        auth_key: AuthKey,
+        profile_id: UserId,
+    },
+    /// Authenticate a profile with PIN and get profile auth key
+    #[serde(rename_all = "camelCase")]
+    AuthenticateProfile {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        pin: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -183,6 +214,10 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::SkipGaps { .. } => "getSkipGaps".to_owned(),
             APIRequest::GetModal { .. } => "getModal".to_owned(),
             APIRequest::GetNotification { .. } => "getNotification".to_owned(),
+            APIRequest::CreateProfile { .. } => "premiumPrefs/createProfile".to_owned(),
+            APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
+            APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),
+            APIRequest::AuthenticateProfile { .. } => "premiumPrefs/authenticateProfile".to_owned(),
         }
     }
     fn query(&self) -> Option<String> {

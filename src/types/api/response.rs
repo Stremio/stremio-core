@@ -187,6 +187,14 @@ pub struct SeekEvent {
     pub to: u64,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthenticateProfileResponse {
+    #[serde(rename = "authKey")]
+    pub auth_key: AuthKey,
+    pub user: User,
+}
+
 #[cfg(test)]
 mod test {
     use serde_json::json;

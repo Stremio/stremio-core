@@ -17,6 +17,7 @@ mod model {
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
     use stremio_core::types::addon::{Descriptor, ManifestCatalog};
     use stremio_core::types::content_settings::{ContentSettings, ContentSettingsKey};
+    use stremio_core::types::profile::UserProfile;
     use stremio_core::types::{
         events::Events, notifications::NotificationItem, resource::MetaItemId,
     };
@@ -33,6 +34,7 @@ mod model {
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
         pub streaming_server_urls: Vec<StreamingServerUrlItem>,
+        pub user_profiles: Vec<UserProfile>,
     }
 
     #[derive(Serialize)]
@@ -163,6 +165,7 @@ mod model {
                     })
                     .sorted_by(|a, b| Ord::cmp(&a.mtime, &b.mtime))
                     .collect(),
+                user_profiles: ctx.user_profiles.items.to_vec(),
             }
         }
     }

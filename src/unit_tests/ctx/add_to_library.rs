@@ -12,6 +12,7 @@ use crate::types::resource::{MetaItemBehaviorHints, MetaItemPreview, PosterShape
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::StreamsBucket;
+use crate::types::user_profiles::UserProfilesBucket;
 use crate::types::True;
 use crate::unit_tests::{
     default_fetch_handler, Request, TestEnv, FETCH_HANDLER, NOW, REQUESTS, STORAGE,
@@ -115,6 +116,7 @@ fn actionctx_addtolibrary() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -254,6 +256,7 @@ fn actionctx_addtolibrary_already_added() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],

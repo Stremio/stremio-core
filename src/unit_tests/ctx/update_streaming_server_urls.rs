@@ -10,6 +10,7 @@ use crate::types::profile::Profile;
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::StreamsBucket;
+use crate::types::user_profiles::UserProfilesBucket;
 use crate::unit_tests::{TestEnv, STORAGE};
 use stremio_derive::Model;
 use url::Url;
@@ -31,6 +32,7 @@ fn test_add_server_url() {
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
+        UserProfilesBucket::default(),
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     let new_url = Url::parse("http://localhost:11470").unwrap();
@@ -88,6 +90,7 @@ fn test_delete_server_url() {
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
+        UserProfilesBucket::default(),
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {

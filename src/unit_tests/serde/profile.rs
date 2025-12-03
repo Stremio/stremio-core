@@ -8,12 +8,14 @@ fn profile() {
         &vec![
             Profile {
                 auth: Some(Auth::default()),
+                master_key: None,
                 addons: vec![],
                 addons_locked: false,
                 settings: Settings::default(),
             },
             Profile {
                 auth: None,
+                master_key: None,
                 addons: vec![],
                 addons_locked: false,
                 settings: Settings::default(),
@@ -63,6 +65,7 @@ fn profile() {
     assert_de_tokens(
         &Profile {
             auth: None,
+            master_key: None,
             addons: vec![],
             addons_locked: false,
             settings: Settings::default(),

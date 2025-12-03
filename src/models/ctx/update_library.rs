@@ -21,7 +21,7 @@ use crate::{
             LibraryItemsResponse, SuccessResponse,
         },
         library::{LibraryBucket, LibraryBucketRef, LibraryItem},
-        profile::{AuthKey, Profile},
+        profile::{AuthKey, Profile, UserId},
     },
 };
 
@@ -33,14 +33,9 @@ pub fn update_library<E: Env + 'static>(
 ) -> Effects {
     let auth_key = profile.auth_key();
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_library = LibraryBucket::default();
-            if *library != next_library {
-                *library = next_library;
-                Effects::msg(Msg::Internal(Internal::LibraryChanged(false)))
-            } else {
-                Effects::none().unchanged()
-            }
+        Msg::Internal(Internal::Logout(_)) => reset_library(library, None, vec![]),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            reset_library(library, Some(auth.user.id.to_owned()), vec![])
         }
         Msg::Action(Action::Ctx(ActionCtx::AddToLibrary(meta_preview))) => {
             let mut library_item = match library.items.get(&meta_preview.id) {
@@ -192,16 +187,8 @@ pub fn update_library<E: Env + 'static>(
                     ..
                 }),
             ) if loading_auth_request == auth_request => {
-                let next_library = LibraryBucket::new(
-                    Some(auth.user.id.to_owned()),
-                    library_items_result.to_owned().unwrap_or_default(),
-                );
-                if *library != next_library {
-                    *library = next_library;
-                    Effects::msg(Msg::Internal(Internal::LibraryChanged(false)))
-                } else {
-                    Effects::none().unchanged()
-                }
+                let items = library_items_result.to_owned().unwrap_or_default();
+                reset_library(library, Some(auth.user.id.to_owned()), items)
             }
             _ => Effects::none().unchanged(),
         },
@@ -285,6 +272,20 @@ pub fn update_library<E: Env + 'static>(
             .unchanged(),
         },
         _ => Effects::none().unchanged(),
+    }
+}
+
+fn reset_library(
+    library: &mut LibraryBucket,
+    uid: Option<UserId>,
+    items: Vec<LibraryItem>,
+) -> Effects {
+    let next_library = LibraryBucket::new(uid, items);
+    if *library != next_library {
+        *library = next_library;
+        Effects::msg(Msg::Internal(Internal::LibraryChanged(false)))
+    } else {
+        Effects::none().unchanged()
     }
 }
 

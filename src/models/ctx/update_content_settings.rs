@@ -31,6 +31,11 @@ pub fn update_content_settings<E: Env + 'static>(
             *content_settings = next_content_settings;
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            let next_content_settings = ContentSettingsBucket::new(Some(auth.user.id.to_owned()));
+            *content_settings = next_content_settings;
+            Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
+        }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition { key, position }))
             if profile.has_premium::<E>() =>
         {

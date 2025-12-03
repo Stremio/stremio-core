@@ -11,6 +11,7 @@ use crate::types::profile::Profile;
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::StreamsBucket;
+use crate::types::user_profiles::UserProfilesBucket;
 use crate::unit_tests::{TestEnv, REQUESTS, STORAGE};
 use semver::Version;
 use stremio_derive::Model;
@@ -95,6 +96,7 @@ fn actionctx_addon_upgrade() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -189,6 +191,7 @@ fn actionctx_addon_upgrade_fail_due_to_different_url() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
+                UserProfilesBucket::default(),
             ),
         },
         vec![],

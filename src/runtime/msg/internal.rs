@@ -107,6 +107,8 @@ pub enum Internal {
     NotificationsChanged,
     /// Content settings have changed
     ContentSettingsChanged,
+    /// User profiles bucket has changed
+    UserProfilesChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,
@@ -171,4 +173,10 @@ pub enum Internal {
     DismissedEventsChanged,
     RatingGetStatusResult(MetaItemId, Result<RatingGetStatusResponse, EnvError>),
     RatingSendResult(MetaItemId, Result<RatingSendResponse, EnvError>),
+
+    /// Dispatched when switching between profiles
+    ProfileSwitched {
+        auth: Auth,
+        master_key: Option<AuthKey>,
+    },
 }

@@ -20,7 +20,7 @@ use crate::{
         api::AuthRequest,
         content_settings::ContentSettingsKey,
         library::LibraryItemId,
-        profile::{AuthKey, Password, Settings as ProfileSettings},
+        profile::{AuthKey, Password, Settings as ProfileSettings, UserId},
         rating::Rating,
         resource::{MetaItemId, MetaItemPreview, Video},
         streaming_server::{
@@ -114,6 +114,31 @@ pub enum ActionCtx {
     AddServerUrl(Url),
     /// Delete a server URL from the list of available streaming servers
     DeleteServerUrl(Url),
+    /// Create a new profile
+    CreateProfile {
+        name: Option<String>,
+        clone_addons: bool,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+    /// Update an existing profile
+    UpdateProfile {
+        profile_id: UserId,
+        name: Option<String>,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+    /// Delete a profile
+    DeleteProfile {
+        profile_id: UserId,
+    },
+    /// Switch to a profile or master account
+    /// If profile_id is provided, authenticate and switch to that profile
+    /// If profile_id is None, switch back to master account
+    SwitchProfile {
+        profile_id: Option<UserId>,
+        pin: Option<String>,
+    },
 }
 
 #[derive(Clone, Deserialize, Debug)]
