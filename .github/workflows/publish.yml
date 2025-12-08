@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
-          registry-url: https://registry.npmjs.org/
+          registry-url: 'https://npm.pkg.github.com'
           scope: '@stremio'
           cache-dependency-path: stremio-core-web/package-lock.json
 
