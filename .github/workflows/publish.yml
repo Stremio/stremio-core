@@ -43,8 +43,8 @@ jobs:
         working-directory: stremio-core-web
         run: npm run build
 
-      - name: Publish to NPM
+      - name: Publish to GitHub Package Registry
         working-directory: stremio-core-web
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
-        run: npm publish --access public
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm publish
