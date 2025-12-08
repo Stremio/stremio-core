@@ -10,8 +10,8 @@ env:
   RUST_VERSION: '1.77'
 
 jobs:
-  publish-stremio-core-web:
-    if: ${{ startsWith(github.ref, 'refs/tags/stremio-core-web') }}
+  publish-stremio-core-web-premium:
+    if: ${{ startsWith(github.ref, 'refs/tags/premium-v') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
