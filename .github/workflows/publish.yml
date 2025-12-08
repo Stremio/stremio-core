@@ -23,6 +23,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
           registry-url: https://registry.npmjs.org/
+          scope: '@stremio'
           cache-dependency-path: stremio-core-web/package-lock.json
 
       # For releasing we always use stable
