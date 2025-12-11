@@ -500,17 +500,15 @@ pub fn update_profile<E: Env + 'static>(
 }
 
 fn can_manage_addons(profile: &Profile) -> bool {
-    if let Some(Auth { user, .. }) = &profile.auth {
-        let current_id = &user.id.0;
-        return user
-            .premium_prefs
-            .as_ref()
-            .and_then(|prefs| prefs.user_profiles.as_ref())
-            .and_then(|map| map.get(current_id))
-            .and_then(|pd| pd.can_manage_addons)
-            .unwrap_or(true);
-    }
-    false
+    let Some(Auth { user, .. }) = &profile.auth else {
+        return true;
+    };
+    user.premium_prefs
+        .as_ref()
+        .and_then(|prefs| prefs.user_profiles.as_ref())
+        .and_then(|map| map.get(current_id))
+        .and_then(|pd| pd.can_manage_addons)
+        .unwrap_or(true)
 }
 
 fn push_addons_to_api<E: Env + 'static>(addons: Vec<Descriptor>, auth_key: &AuthKey) -> Effect {
