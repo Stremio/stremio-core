@@ -131,6 +131,18 @@ pub enum APIRequest {
         profile_id: UserId,
         pin: String,
     },
+    /// Install an addon for all profiles on the account
+    #[serde(rename_all = "camelCase")]
+    InstallAddonAllProfiles {
+        auth_key: AuthKey,
+        addon: Descriptor,
+    },
+    /// Uninstall an addon from all profiles on the account
+    #[serde(rename_all = "camelCase")]
+    UninstallAddonAllProfiles {
+        auth_key: AuthKey,
+        addon: Descriptor,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -218,6 +230,12 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
             APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),
             APIRequest::AuthenticateProfile { .. } => "premiumPrefs/authenticateProfile".to_owned(),
+            APIRequest::InstallAddonAllProfiles { .. } => {
+                "premiumPrefs/installAddonAllProfiles".to_owned()
+            }
+            APIRequest::UninstallAddonAllProfiles { .. } => {
+                "premiumPrefs/uninstallAddonAllProfiles".to_owned()
+            }
         }
     }
     fn query(&self) -> Option<String> {
