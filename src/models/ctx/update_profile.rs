@@ -503,6 +503,7 @@ fn can_manage_addons(profile: &Profile) -> bool {
     let Some(Auth { user, .. }) = &profile.auth else {
         return true;
     };
+    let current_id = &user.id.0;
     user.premium_prefs
         .as_ref()
         .and_then(|prefs| prefs.user_profiles.as_ref())
