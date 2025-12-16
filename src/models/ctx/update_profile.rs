@@ -139,7 +139,7 @@ pub fn update_profile<E: Env + 'static>(
             // Check if user has premium
             if !profile.has_premium::<E>() {
                 return Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::UserNotLoggedIn),
+                    error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonInstalled {
                         transport_url: addon.transport_url.to_owned(),
                         id: addon.manifest.id.to_owned(),
@@ -148,25 +148,19 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged();
             }
 
-            // Check if profile can manage addons
-            if !can_manage_addons(profile) {
-                return addon_install_error_effects(addon, OtherError::UserAddonsAreLocked);
-            }
+            // Trigger normal install (handles local profile update + API push for current profile)
+            let install_effects =
+                Effects::msg(Msg::Internal(Internal::InstallAddon(addon.to_owned())));
 
-            match profile.auth_key() {
+            // Also install on all other profiles via API (API auto-skips if already installed)
+            let all_profiles_effects = match profile.auth_key() {
                 Some(auth_key) => {
                     Effects::one(install_addon_all_profiles::<E>(addon.to_owned(), auth_key))
-                        .unchanged()
                 }
-                _ => Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::UserNotLoggedIn),
-                    source: Box::new(Event::AddonInstalled {
-                        transport_url: addon.transport_url.to_owned(),
-                        id: addon.manifest.id.to_owned(),
-                    }),
-                }))
-                .unchanged(),
-            }
+                _ => Effects::none(),
+            };
+
+            install_effects.join(all_profiles_effects).unchanged()
         }
         Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => {
             Effects::msg(Msg::Internal(Internal::UninstallAddon(addon.to_owned()))).unchanged()
@@ -175,7 +169,7 @@ pub fn update_profile<E: Env + 'static>(
             // Check if user has premium
             if !profile.has_premium::<E>() {
                 return Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::UserNotLoggedIn),
+                    error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonUninstalled {
                         transport_url: addon.transport_url.to_owned(),
                         id: addon.manifest.id.to_owned(),
@@ -184,26 +178,20 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged();
             }
 
-            // Check if profile can manage addons
-            if !can_manage_addons(profile) {
-                return addon_uninstall_error_effects(addon, OtherError::UserAddonsAreLocked);
-            }
+            // Trigger normal uninstall (handles local profile update + API push for current profile)
+            let uninstall_effects =
+                Effects::msg(Msg::Internal(Internal::UninstallAddon(addon.to_owned())));
 
-            match profile.auth_key() {
+            // Also uninstall from all other profiles via API (API auto-skips if not installed)
+            let all_profiles_effects = match profile.auth_key() {
                 Some(auth_key) => Effects::one(uninstall_addon_all_profiles::<E>(
                     addon.to_owned(),
                     auth_key,
-                ))
-                .unchanged(),
-                _ => Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::UserNotLoggedIn),
-                    source: Box::new(Event::AddonUninstalled {
-                        transport_url: addon.transport_url.to_owned(),
-                        id: addon.manifest.id.to_owned(),
-                    }),
-                }))
-                .unchanged(),
-            }
+                )),
+                _ => Effects::none(),
+            };
+
+            uninstall_effects.join(all_profiles_effects).unchanged()
         }
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
             if profile.addons_locked || !can_manage_addons(profile) {
@@ -588,6 +576,9 @@ fn push_addons_to_api<E: Env + 'static>(addons: Vec<Descriptor>, auth_key: &Auth
     let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
         addons,
+        all_profiles: None,
+        add_addon: None,
+        remove_addon: None,
     };
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, SuccessResponse>(&request)
@@ -840,10 +831,14 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
 }
 
 fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
-    let request = APIRequest::InstallAddonAllProfiles {
+    let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
-        addon: addon.clone(),
+        addons: vec![], // Not used when add_addon is set
+        all_profiles: Some(true),
+        add_addon: Some(Box::new(addon.clone())),
+        remove_addon: None,
     };
+
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, SuccessResponse>(&request)
             .map_err(CtxError::from)
@@ -852,15 +847,13 @@ fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &Au
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
             .map(move |result| match result {
-                Ok(_) => Msg::Event(Event::AddonInstalled {
-                    transport_url: addon.transport_url.to_owned(),
-                    id: addon.manifest.id.to_owned(),
+                Ok(_) => Msg::Event(Event::AddonsPushedToAPI {
+                    transport_urls: vec![addon.transport_url.to_owned()],
                 }),
                 Err(error) => Msg::Event(Event::Error {
                     error,
-                    source: Box::new(Event::AddonInstalled {
-                        transport_url: addon.transport_url.to_owned(),
-                        id: addon.manifest.id.to_owned(),
+                    source: Box::new(Event::AddonsPushedToAPI {
+                        transport_urls: vec![addon.transport_url.to_owned()],
                     }),
                 }),
             })
@@ -870,10 +863,14 @@ fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &Au
 }
 
 fn uninstall_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
-    let request = APIRequest::UninstallAddonAllProfiles {
+    let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
-        addon: addon.clone(),
+        addons: vec![], // Not used when remove_addon is set
+        all_profiles: Some(true),
+        add_addon: None,
+        remove_addon: Some(addon.transport_url.to_string()),
     };
+
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, SuccessResponse>(&request)
             .map_err(CtxError::from)
@@ -882,15 +879,13 @@ fn uninstall_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
             .map(move |result| match result {
-                Ok(_) => Msg::Event(Event::AddonUninstalled {
-                    transport_url: addon.transport_url.to_owned(),
-                    id: addon.manifest.id.to_owned(),
+                Ok(_) => Msg::Event(Event::AddonsPushedToAPI {
+                    transport_urls: vec![addon.transport_url.to_owned()],
                 }),
                 Err(error) => Msg::Event(Event::Error {
                     error,
-                    source: Box::new(Event::AddonUninstalled {
-                        transport_url: addon.transport_url.to_owned(),
-                        id: addon.manifest.id.to_owned(),
+                    source: Box::new(Event::AddonsPushedToAPI {
+                        transport_urls: vec![addon.transport_url.to_owned()],
                     }),
                 }),
             })

@@ -64,6 +64,12 @@ pub enum APIRequest {
     AddonCollectionSet {
         auth_key: AuthKey,
         addons: Vec<Descriptor>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        all_profiles: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        add_addon: Option<Box<Descriptor>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remove_addon: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     GetUser {
@@ -130,18 +136,6 @@ pub enum APIRequest {
         auth_key: AuthKey,
         profile_id: UserId,
         pin: String,
-    },
-    /// Install an addon for all profiles on the account
-    #[serde(rename_all = "camelCase")]
-    InstallAddonAllProfiles {
-        auth_key: AuthKey,
-        addon: Descriptor,
-    },
-    /// Uninstall an addon from all profiles on the account
-    #[serde(rename_all = "camelCase")]
-    UninstallAddonAllProfiles {
-        auth_key: AuthKey,
-        addon: Descriptor,
     },
 }
 
@@ -230,12 +224,6 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
             APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),
             APIRequest::AuthenticateProfile { .. } => "premiumPrefs/authenticateProfile".to_owned(),
-            APIRequest::InstallAddonAllProfiles { .. } => {
-                "premiumPrefs/installAddonAllProfiles".to_owned()
-            }
-            APIRequest::UninstallAddonAllProfiles { .. } => {
-                "premiumPrefs/uninstallAddonAllProfiles".to_owned()
-            }
         }
     }
     fn query(&self) -> Option<String> {

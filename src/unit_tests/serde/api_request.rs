@@ -18,6 +18,9 @@ fn api_request() {
             APIRequest::AddonCollectionSet {
                 auth_key: AuthKey::default(),
                 addons: vec![],
+                all_profiles: None,
+                add_addon: None,
+                remove_addon: None,
             },
         ],
         &[
