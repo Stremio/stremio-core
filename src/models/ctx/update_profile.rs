@@ -132,67 +132,22 @@ pub fn update_profile<E: Env + 'static>(
                 }
             }
         },
-        Msg::Action(Action::Ctx(ActionCtx::InstallAddon(addon))) => {
-            Effects::msg(Msg::Internal(Internal::InstallAddon(addon.to_owned()))).unchanged()
-        }
-        Msg::Action(Action::Ctx(ActionCtx::InstallAddonAllProfiles(addon))) => {
-            // Check if user has premium
-            if !profile.has_premium::<E>() {
-                return Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::PremiumAccessRequired),
-                    source: Box::new(Event::AddonInstalled {
-                        transport_url: addon.transport_url.to_owned(),
-                        id: addon.manifest.id.to_owned(),
-                    }),
-                }))
-                .unchanged();
-            }
-
-            // Trigger normal install (handles local profile update + API push for current profile)
-            let install_effects =
-                Effects::msg(Msg::Internal(Internal::InstallAddon(addon.to_owned())));
-
-            // Also install on all other profiles via API (API auto-skips if already installed)
-            let all_profiles_effects = match profile.auth_key() {
-                Some(auth_key) => {
-                    Effects::one(install_addon_all_profiles::<E>(addon.to_owned(), auth_key))
-                }
-                _ => Effects::none(),
-            };
-
-            install_effects.join(all_profiles_effects).unchanged()
-        }
-        Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => {
-            Effects::msg(Msg::Internal(Internal::UninstallAddon(addon.to_owned()))).unchanged()
-        }
-        Msg::Action(Action::Ctx(ActionCtx::UninstallAddonAllProfiles(addon))) => {
-            // Check if user has premium
-            if !profile.has_premium::<E>() {
-                return Effects::msg(Msg::Event(Event::Error {
-                    error: CtxError::from(OtherError::PremiumAccessRequired),
-                    source: Box::new(Event::AddonUninstalled {
-                        transport_url: addon.transport_url.to_owned(),
-                        id: addon.manifest.id.to_owned(),
-                    }),
-                }))
-                .unchanged();
-            }
-
-            // Trigger normal uninstall (handles local profile update + API push for current profile)
-            let uninstall_effects =
-                Effects::msg(Msg::Internal(Internal::UninstallAddon(addon.to_owned())));
-
-            // Also uninstall from all other profiles via API (API auto-skips if not installed)
-            let all_profiles_effects = match profile.auth_key() {
-                Some(auth_key) => Effects::one(uninstall_addon_all_profiles::<E>(
-                    addon.to_owned(),
-                    auth_key,
-                )),
-                _ => Effects::none(),
-            };
-
-            uninstall_effects.join(all_profiles_effects).unchanged()
-        }
+        Msg::Action(Action::Ctx(ActionCtx::InstallAddon(addon))) => Effects::msg(Msg::Internal(
+            Internal::InstallAddon(addon.to_owned(), false),
+        ))
+        .unchanged(),
+        Msg::Action(Action::Ctx(ActionCtx::InstallAddonAllProfiles(addon))) => Effects::msg(
+            Msg::Internal(Internal::InstallAddon(addon.to_owned(), true)),
+        )
+        .unchanged(),
+        Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => Effects::msg(Msg::Internal(
+            Internal::UninstallAddon(addon.to_owned(), false),
+        ))
+        .unchanged(),
+        Msg::Action(Action::Ctx(ActionCtx::UninstallAddonAllProfiles(addon))) => Effects::msg(
+            Msg::Internal(Internal::UninstallAddon(addon.to_owned(), true)),
+        )
+        .unchanged(),
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_upgrade_error_effects(addon, OtherError::UserAddonsAreLocked);
@@ -231,9 +186,20 @@ pub fn update_profile<E: Env + 'static>(
             .join(push_to_api_effects)
             .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
         }
-        Msg::Internal(Internal::UninstallAddon(addon)) => {
+        Msg::Internal(Internal::UninstallAddon(addon, update_all)) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_uninstall_error_effects(addon, OtherError::UserAddonsAreLocked);
+            }
+
+            if *update_all && !profile.has_premium::<E>() {
+                return Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::PremiumAccessRequired),
+                    source: Box::new(Event::AddonUninstalled {
+                        transport_url: addon.transport_url.to_owned(),
+                        id: addon.manifest.id.to_owned(),
+                    }),
+                }))
+                .unchanged();
             }
 
             let addon_position = profile
@@ -251,11 +217,20 @@ pub fn update_profile<E: Env + 'static>(
                         .retain(|_key, item| item.stream_transport_url != addon.transport_url);
 
                     let push_to_api_effects = match profile.auth_key() {
-                        Some(auth_key) => Effects::one(push_addons_to_api::<E>(
-                            profile.addons.to_owned(),
-                            auth_key,
-                        ))
-                        .unchanged(),
+                        Some(auth_key) => {
+                            if *update_all {
+                                Effects::one(uninstall_addon_all_profiles::<E>(
+                                    addon.clone(),
+                                    auth_key,
+                                ))
+                            } else {
+                                Effects::one(push_addons_to_api::<E>(
+                                    profile.addons.to_owned(),
+                                    auth_key,
+                                ))
+                                .unchanged()
+                            }
+                        }
                         _ => Effects::none().unchanged(),
                     };
                     Effects::msg(Msg::Event(Event::AddonUninstalled {
@@ -267,6 +242,19 @@ pub fn update_profile<E: Env + 'static>(
                 } else {
                     addon_uninstall_error_effects(addon, OtherError::AddonIsProtected)
                 }
+            } else if *update_all {
+                let push_to_api_effects = match profile.auth_key() {
+                    Some(auth_key) => {
+                        Effects::one(uninstall_addon_all_profiles::<E>(addon.clone(), auth_key))
+                    }
+                    _ => Effects::none(),
+                };
+                Effects::msg(Msg::Event(Event::AddonUninstalled {
+                    transport_url: addon.transport_url.to_owned(),
+                    id: addon.manifest.id.to_owned(),
+                }))
+                .join(push_to_api_effects)
+                .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
             } else {
                 addon_uninstall_error_effects(addon, OtherError::AddonNotInstalled)
             }
@@ -382,9 +370,20 @@ pub fn update_profile<E: Env + 'static>(
                 Effects::none().unchanged()
             }
         }
-        Msg::Internal(Internal::InstallAddon(addon)) => {
+        Msg::Internal(Internal::InstallAddon(addon, update_all)) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_install_error_effects(addon, OtherError::UserAddonsAreLocked);
+            }
+
+            if *update_all && !profile.has_premium::<E>() {
+                return Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::PremiumAccessRequired),
+                    source: Box::new(Event::AddonInstalled {
+                        transport_url: addon.transport_url.to_owned(),
+                        id: addon.manifest.id.to_owned(),
+                    }),
+                }))
+                .unchanged();
             }
 
             if !profile.addons.contains(addon) {
@@ -400,11 +399,20 @@ pub fn update_profile<E: Env + 'static>(
                         profile.addons.push(addon.to_owned());
                     };
                     let push_to_api_effects = match profile.auth_key() {
-                        Some(auth_key) => Effects::one(push_addons_to_api::<E>(
-                            profile.addons.to_owned(),
-                            auth_key,
-                        ))
-                        .unchanged(),
+                        Some(auth_key) => {
+                            if *update_all {
+                                Effects::one(install_addon_all_profiles::<E>(
+                                    addon.clone(),
+                                    auth_key,
+                                ))
+                            } else {
+                                Effects::one(push_addons_to_api::<E>(
+                                    profile.addons.to_owned(),
+                                    auth_key,
+                                ))
+                                .unchanged()
+                            }
+                        }
                         _ => Effects::none().unchanged(),
                     };
                     Effects::msg(Msg::Event(Event::AddonInstalled {
@@ -416,6 +424,19 @@ pub fn update_profile<E: Env + 'static>(
                 } else {
                     addon_install_error_effects(addon, OtherError::AddonConfigurationRequired)
                 }
+            } else if *update_all {
+                let push_to_api_effects = match profile.auth_key() {
+                    Some(auth_key) => {
+                        Effects::one(install_addon_all_profiles::<E>(addon.clone(), auth_key))
+                    }
+                    _ => Effects::none(),
+                };
+                Effects::msg(Msg::Event(Event::AddonInstalled {
+                    transport_url: addon.transport_url.to_owned(),
+                    id: addon.manifest.id.to_owned(),
+                }))
+                .join(push_to_api_effects)
+                .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
             } else {
                 addon_install_error_effects(addon, OtherError::AddonAlreadyInstalled)
             }

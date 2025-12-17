@@ -56,6 +56,7 @@ pub fn update_trakt_addon<E: Env + 'static>(
                     }) {
                         Some(trakt_addon) => Effects::msg(Msg::Internal(Internal::UninstallAddon(
                             trakt_addon.clone(),
+                            false,
                         ))),
                         None => Effects::none().unchanged(),
                     }
@@ -80,7 +81,7 @@ pub fn update_trakt_addon<E: Env + 'static>(
                     ..
                 }) if trakt_addon_effects.has_changed => Effects::msgs(vec![
                     Msg::Event(Event::TraktAddonFetched { uid: profile.uid() }),
-                    Msg::Internal(Internal::InstallAddon(addon.to_owned())),
+                    Msg::Internal(Internal::InstallAddon(addon.to_owned(), false)),
                 ])
                 .unchanged(),
                 Some(DescriptorLoadable {

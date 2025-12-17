@@ -71,9 +71,9 @@ pub enum Internal {
     /// to install the addon if it's not present
     InstallTraktAddon,
     /// Dispatched when addons needs to be installed.
-    InstallAddon(Descriptor),
+    InstallAddon(Descriptor, bool),
     /// Dispatched when addons needs to be uninstalled.
-    UninstallAddon(Descriptor),
+    UninstallAddon(Descriptor, bool),
     UninstallTraktAddon,
     /// Dispatched when a new stream is loaded into the Player.
     StreamLoaded {
