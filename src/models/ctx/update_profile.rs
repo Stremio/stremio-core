@@ -9,8 +9,8 @@ use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, M
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::addon::Descriptor;
 use crate::types::api::{
-    fetch_api, APIError, APIRequest, APIResult, AuthenticateProfileResponse, CollectionResponse,
-    SuccessResponse,
+    fetch_api, AddonAction, APIError, APIRequest, APIResult, AuthenticateProfileResponse,
+    CollectionResponse, SuccessResponse,
 };
 use crate::types::profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId};
 use crate::types::streams::StreamsBucket;
@@ -133,19 +133,31 @@ pub fn update_profile<E: Env + 'static>(
             }
         },
         Msg::Action(Action::Ctx(ActionCtx::InstallAddon(addon))) => Effects::msg(Msg::Internal(
-            Internal::InstallAddon(addon.to_owned(), false),
+            Internal::InstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: false,
+            },
         ))
         .unchanged(),
         Msg::Action(Action::Ctx(ActionCtx::InstallAddonAllProfiles(addon))) => Effects::msg(
-            Msg::Internal(Internal::InstallAddon(addon.to_owned(), true)),
+            Msg::Internal(Internal::InstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: true,
+            }),
         )
         .unchanged(),
         Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => Effects::msg(Msg::Internal(
-            Internal::UninstallAddon(addon.to_owned(), false),
+            Internal::UninstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: false,
+            },
         ))
         .unchanged(),
         Msg::Action(Action::Ctx(ActionCtx::UninstallAddonAllProfiles(addon))) => Effects::msg(
-            Msg::Internal(Internal::UninstallAddon(addon.to_owned(), true)),
+            Msg::Internal(Internal::UninstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: true,
+            }),
         )
         .unchanged(),
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
@@ -186,12 +198,15 @@ pub fn update_profile<E: Env + 'static>(
             .join(push_to_api_effects)
             .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
         }
-        Msg::Internal(Internal::UninstallAddon(addon, update_all)) => {
+        Msg::Internal(Internal::UninstallAddon {
+            addon,
+            update_all_profiles,
+        }) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_uninstall_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
-            if *update_all && !profile.has_premium::<E>() {
+            if *update_all_profiles && !profile.has_premium::<E>() {
                 return Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonUninstalled {
@@ -218,7 +233,7 @@ pub fn update_profile<E: Env + 'static>(
 
                     let push_to_api_effects = match profile.auth_key() {
                         Some(auth_key) => {
-                            if *update_all {
+                            if *update_all_profiles {
                                 Effects::one(uninstall_addon_all_profiles::<E>(
                                     addon.clone(),
                                     auth_key,
@@ -242,7 +257,7 @@ pub fn update_profile<E: Env + 'static>(
                 } else {
                     addon_uninstall_error_effects(addon, OtherError::AddonIsProtected)
                 }
-            } else if *update_all {
+            } else if *update_all_profiles {
                 let push_to_api_effects = match profile.auth_key() {
                     Some(auth_key) => {
                         Effects::one(uninstall_addon_all_profiles::<E>(addon.clone(), auth_key))
@@ -370,12 +385,15 @@ pub fn update_profile<E: Env + 'static>(
                 Effects::none().unchanged()
             }
         }
-        Msg::Internal(Internal::InstallAddon(addon, update_all)) => {
+        Msg::Internal(Internal::InstallAddon {
+            addon,
+            update_all_profiles,
+        }) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_install_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
-            if *update_all && !profile.has_premium::<E>() {
+            if *update_all_profiles && !profile.has_premium::<E>() {
                 return Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonInstalled {
@@ -400,7 +418,7 @@ pub fn update_profile<E: Env + 'static>(
                     };
                     let push_to_api_effects = match profile.auth_key() {
                         Some(auth_key) => {
-                            if *update_all {
+                            if *update_all_profiles {
                                 Effects::one(install_addon_all_profiles::<E>(
                                     addon.clone(),
                                     auth_key,
@@ -424,7 +442,7 @@ pub fn update_profile<E: Env + 'static>(
                 } else {
                     addon_install_error_effects(addon, OtherError::AddonConfigurationRequired)
                 }
-            } else if *update_all {
+            } else if *update_all_profiles {
                 let push_to_api_effects = match profile.auth_key() {
                     Some(auth_key) => {
                         Effects::one(install_addon_all_profiles::<E>(addon.clone(), auth_key))
@@ -596,10 +614,7 @@ fn push_addons_to_api<E: Env + 'static>(addons: Vec<Descriptor>, auth_key: &Auth
         .collect();
     let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
-        addons,
-        all_profiles: None,
-        add_addon: None,
-        remove_addon: None,
+        action: AddonAction::SetAddons { addons },
     };
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, SuccessResponse>(&request)
@@ -854,10 +869,9 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
 fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
     let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
-        addons: vec![], // Not used when add_addon is set
-        all_profiles: Some(true),
-        add_addon: Some(Box::new(addon.clone())),
-        remove_addon: None,
+        action: AddonAction::AddAddon {
+            add_addon: Box::new(addon.clone()),
+        },
     };
 
     EffectFuture::Concurrent(
@@ -886,10 +900,9 @@ fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &Au
 fn uninstall_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
     let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
-        addons: vec![], // Not used when remove_addon is set
-        all_profiles: Some(true),
-        add_addon: None,
-        remove_addon: Some(addon.transport_url.to_string()),
+        action: AddonAction::RemoveAddon {
+            remove_addon: addon.transport_url.clone(),
+        },
     };
 
     EffectFuture::Concurrent(

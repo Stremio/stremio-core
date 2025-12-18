@@ -42,6 +42,26 @@ pub trait FetchRequestParams<T> {
     fn body(self) -> T;
 }
 
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase", untagged)]
+pub enum AddonAction {
+    /// Set the entire addon collection (single)
+    SetAddons {
+        addons: Vec<Descriptor>,
+    },
+    /// Add a single addon to all profiles
+    AddAddon {
+        #[serde(rename = "addAddon")]
+        add_addon: Box<Descriptor>,
+    },
+    /// Remove a single addon from all profiles
+    RemoveAddon {
+        #[serde(rename = "removeAddon")]
+        remove_addon: Url,
+    },
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
 #[serde(tag = "type")]
 pub enum APIRequest {
@@ -63,13 +83,8 @@ pub enum APIRequest {
     #[serde(rename_all = "camelCase")]
     AddonCollectionSet {
         auth_key: AuthKey,
-        addons: Vec<Descriptor>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        all_profiles: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        add_addon: Option<Box<Descriptor>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        remove_addon: Option<String>,
+        #[serde(flatten)]
+        action: AddonAction,
     },
     #[serde(rename_all = "camelCase")]
     GetUser {
