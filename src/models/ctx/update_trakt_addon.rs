@@ -54,10 +54,12 @@ pub fn update_trakt_addon<E: Env + 'static>(
                         addon.transport_url
                             == build_track_addon_url(&uid).expect("Should be valid url")
                     }) {
-                        Some(trakt_addon) => Effects::msg(Msg::Internal(Internal::UninstallAddon {
-                            addon: trakt_addon.clone(),
-                            update_all_profiles: false,
-                        })),
+                        Some(trakt_addon) => {
+                            Effects::msg(Msg::Internal(Internal::UninstallAddon {
+                                addon: trakt_addon.clone(),
+                                update_all_profiles: false,
+                            }))
+                        }
                         None => Effects::none().unchanged(),
                     }
                 }

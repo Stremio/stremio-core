@@ -42,14 +42,11 @@ pub trait FetchRequestParams<T> {
     fn body(self) -> T;
 }
 
-
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
 #[serde(rename_all = "camelCase", untagged)]
 pub enum AddonAction {
     /// Set the entire addon collection (single)
-    SetAddons {
-        addons: Vec<Descriptor>,
-    },
+    SetAddons { addons: Vec<Descriptor> },
     /// Add a single addon to all profiles
     AddAddon {
         #[serde(rename = "addAddon")]

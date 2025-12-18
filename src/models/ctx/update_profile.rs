@@ -9,7 +9,7 @@ use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, M
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::addon::Descriptor;
 use crate::types::api::{
-    fetch_api, AddonAction, APIError, APIRequest, APIResult, AuthenticateProfileResponse,
+    fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
     CollectionResponse, SuccessResponse,
 };
 use crate::types::profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId};
@@ -132,34 +132,34 @@ pub fn update_profile<E: Env + 'static>(
                 }
             }
         },
-        Msg::Action(Action::Ctx(ActionCtx::InstallAddon(addon))) => Effects::msg(Msg::Internal(
-            Internal::InstallAddon {
+        Msg::Action(Action::Ctx(ActionCtx::InstallAddon(addon))) => {
+            Effects::msg(Msg::Internal(Internal::InstallAddon {
                 addon: addon.to_owned(),
                 update_all_profiles: false,
-            },
-        ))
-        .unchanged(),
-        Msg::Action(Action::Ctx(ActionCtx::InstallAddonAllProfiles(addon))) => Effects::msg(
-            Msg::Internal(Internal::InstallAddon {
+            }))
+            .unchanged()
+        }
+        Msg::Action(Action::Ctx(ActionCtx::InstallAddonAllProfiles(addon))) => {
+            Effects::msg(Msg::Internal(Internal::InstallAddon {
                 addon: addon.to_owned(),
                 update_all_profiles: true,
-            }),
-        )
-        .unchanged(),
-        Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => Effects::msg(Msg::Internal(
-            Internal::UninstallAddon {
+            }))
+            .unchanged()
+        }
+        Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => {
+            Effects::msg(Msg::Internal(Internal::UninstallAddon {
                 addon: addon.to_owned(),
                 update_all_profiles: false,
-            },
-        ))
-        .unchanged(),
-        Msg::Action(Action::Ctx(ActionCtx::UninstallAddonAllProfiles(addon))) => Effects::msg(
-            Msg::Internal(Internal::UninstallAddon {
+            }))
+            .unchanged()
+        }
+        Msg::Action(Action::Ctx(ActionCtx::UninstallAddonAllProfiles(addon))) => {
+            Effects::msg(Msg::Internal(Internal::UninstallAddon {
                 addon: addon.to_owned(),
                 update_all_profiles: true,
-            }),
-        )
-        .unchanged(),
+            }))
+            .unchanged()
+        }
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_upgrade_error_effects(addon, OtherError::UserAddonsAreLocked);
