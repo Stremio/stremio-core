@@ -21,8 +21,11 @@ pub fn update_events<E: Env + 'static>(
 ) -> Effects {
     match msg {
         Msg::Internal(Internal::Logout(_)) => reset_events(events, dismissed_events, None),
-        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            reset_events(events, dismissed_events, Some(auth.user.id.to_owned()))
+        Msg::Internal(Internal::ProfileSwitched { .. }) => {
+            // we dont reset the events on profile switch since the notifs will be reapeatedly shown to the user
+            let events_effects = eq_update(&mut events.modal, Loadable::Loading)
+                .join(eq_update(&mut events.notification, Loadable::Loading));
+            events_effects
         }
         Msg::Action(Action::Ctx(ActionCtx::GetEvents)) => {
             let modal_effects = eq_update(&mut events.modal, Loadable::Loading);
