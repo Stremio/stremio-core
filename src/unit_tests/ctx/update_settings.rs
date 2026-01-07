@@ -35,7 +35,6 @@ fn actionctx_updatesettings() {
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
-        UserProfilesBucket::default(),
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
@@ -97,7 +96,6 @@ fn actionctx_updatesettings_not_changed() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],

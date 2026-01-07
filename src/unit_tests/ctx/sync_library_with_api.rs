@@ -42,7 +42,6 @@ fn actionctx_synclibrarywithapi() {
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
-        UserProfilesBucket::default(),
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
@@ -303,7 +302,6 @@ fn actionctx_synclibrarywithapi_with_user() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -445,7 +443,6 @@ fn actionctx_synclibrarywithapi_with_user_empty_library() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],

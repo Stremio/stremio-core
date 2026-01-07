@@ -96,7 +96,6 @@ fn actionctx_logout() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],

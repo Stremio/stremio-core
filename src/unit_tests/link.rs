@@ -68,7 +68,6 @@ fn create_link_code() {
             NotificationsBucket::new::<TestEnv>(None, vec![]),
             SearchHistoryBucket::default(),
             DismissedEventsBucket::default(),
-            UserProfilesBucket::default(),
         ),
         link: Link::default(),
     };
