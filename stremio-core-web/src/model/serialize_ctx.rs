@@ -179,7 +179,7 @@ mod model {
                     })
                     .sorted_by(|a, b| Ord::cmp(&a.mtime, &b.mtime))
                     .collect(),
-                user_profiles: derive_user_profiles_from_ctx(ctx)
+                user_profiles: derive_user_profiles_from_ctx(ctx),
             }
         }
     }

@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::UserId;
-use crate::types::{addon::Descriptor, content_settings::{CatalogWeights, ContentSettingsBucket}};
+use crate::types::{
+    addon::Descriptor,
+    content_settings::{CatalogWeights, ContentSettingsBucket},
+};
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

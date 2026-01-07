@@ -440,41 +440,40 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 }
             }
 
-            Msg::Internal(Internal::ProfilesAddonsResult(_request, result)) => {
-                match result {
-                    Ok(response) => {
-                        for (profile_id_str, profile_data) in &response.profiles {
-                            if let Some(profile) =
-                                self.profiles.iter_mut().find(|p| p.id.0 == *profile_id_str)
-                            {
-                                profile.addons = Some(profile_data.addons.clone());
+            Msg::Internal(Internal::ProfilesAddonsResult(_request, result)) => match result {
+                Ok(response) => {
+                    for (profile_id_str, profile_data) in &response.profiles {
+                        if let Some(profile) =
+                            self.profiles.iter_mut().find(|p| p.id.0 == *profile_id_str)
+                        {
+                            profile.addons = Some(profile_data.addons.clone());
 
-                                let mut content_settings =
-                                    ContentSettingsBucket::new(Some(profile.id.clone()));
-                                let new_catalogs =
-                                    generate_content_settings_for_addons(&profile_data.addons);
-                                content_settings.add_new_catalogs_with_weights(new_catalogs);
+                            let mut content_settings =
+                                ContentSettingsBucket::new(Some(profile.id.clone()));
+                            let new_catalogs =
+                                generate_content_settings_for_addons(&profile_data.addons);
+                            content_settings.add_new_catalogs_with_weights(new_catalogs);
 
-                                if let Some(ref catalog_weights) = profile_data.catalog_weights {
-                                    content_settings
-                                }
-
-                                profile.content_settings = Some(content_settings);
+                            if let Some(ref catalog_weights) = profile_data.catalog_weights {
+                                content_settings
+                                    .update_from_catalog_weights(catalog_weights.clone());
                             }
-                        }
 
-                        self.update_profile_data();
-                        Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
+                            profile.content_settings = Some(content_settings);
+                        }
                     }
-                    Err(error) => Effects::msg(Msg::Event(Event::Error {
-                        error: error.to_owned(),
-                        source: Box::new(Event::UserPushedToAPI {
-                            uid: ctx.profile.uid(),
-                        }),
-                    }))
-                    .unchanged(),
+
+                    self.update_profile_data();
+                    Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
                 }
-            }
+                Err(error) => Effects::msg(Msg::Event(Event::Error {
+                    error: error.to_owned(),
+                    source: Box::new(Event::UserPushedToAPI {
+                        uid: ctx.profile.uid(),
+                    }),
+                }))
+                .unchanged(),
+            },
 
             Msg::Internal(Internal::ProfileModificationResult { request, result }) => {
                 let update_user_msg = Msg::Internal(Internal::UserAPIResult {
