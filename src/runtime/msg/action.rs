@@ -14,11 +14,12 @@ use crate::{
         library_with_filters::Selected as LibraryWithFiltersSelected,
         meta_details::Selected as MetaDetailsSelected,
         player::{Selected as PlayerSelected, VideoParams},
+        profiles_manager::Selected as ProfilesManagerSelected,
     },
     types::{
         addon::Descriptor,
         api::AuthRequest,
-        content_settings::ContentSettingsKey,
+        content_settings::{CatalogWeights, ContentSettingsKey},
         library::LibraryItemId,
         profile::{AuthKey, Password, Settings as ProfileSettings, UserId},
         rating::Rating,
@@ -38,11 +39,13 @@ pub enum ActionCtx {
     Logout,
     DeleteAccount(Password),
     InstallAddon(Descriptor),
+    /// Install addon for all profiles (master profile only)
     InstallAddonAllProfiles(Descriptor),
     InstallTraktAddon,
     LogoutTrakt,
     UpgradeAddon(Descriptor),
     UninstallAddon(Descriptor),
+    /// Uninstall addon for all profiles (master profile only)
     UninstallAddonAllProfiles(Descriptor),
     UpdateSettings(ProfileSettings),
     AddToLibrary(MetaItemPreview),
@@ -56,14 +59,17 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
+    /// Update catalog content position for active account
     UpdateContentPosition {
         key: ContentSettingsKey,
         position: usize,
     },
+    /// Update catalog content visibility for active account
     UpdateContentVisibility {
         key: ContentSettingsKey,
         state: bool,
     },
+    /// Update catalog content title for active account
     UpdateContentTitle {
         key: ContentSettingsKey,
         name: Option<String>,
@@ -116,31 +122,6 @@ pub enum ActionCtx {
     AddServerUrl(Url),
     /// Delete a server URL from the list of available streaming servers
     DeleteServerUrl(Url),
-    /// Create a new profile
-    CreateProfile {
-        name: Option<String>,
-        clone_addons: bool,
-        pin: Option<String>,
-        can_manage_addons: Option<bool>,
-    },
-    /// Update an existing profile
-    UpdateProfile {
-        profile_id: UserId,
-        name: Option<String>,
-        pin: Option<String>,
-        can_manage_addons: Option<bool>,
-    },
-    /// Delete a profile
-    DeleteProfile {
-        profile_id: UserId,
-    },
-    /// Switch to a profile or master account
-    /// If profile_id is provided, authenticate and switch to that profile
-    /// If profile_id is None, switch back to master account
-    SwitchProfile {
-        profile_id: Option<UserId>,
-        pin: Option<String>,
-    },
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -294,6 +275,8 @@ pub enum ActionLoad {
     MetaDetails(MetaDetailsSelected),
     Player(Box<PlayerSelected>),
     Link,
+    /// Loads the ProfilesManager Model for manage profiles page
+    ProfilesManager(Option<ProfilesManagerSelected>),
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -304,6 +287,79 @@ pub enum ActionSearch {
     Search {
         search_query: String,
         max_results: usize,
+    },
+}
+
+#[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "action", content = "args")]
+pub enum ActionProfilesManager {
+    /// Select a profile to view/edit
+    ProfileSelected { profile_id: Option<UserId> },
+
+    /// Create a new profile
+    CreateProfile {
+        name: Option<String>,
+        clone_addons: bool,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+
+    /// Update an existing profile
+    UpdateProfile {
+        profile_id: UserId,
+        name: Option<String>,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+
+    /// Delete a profile
+    DeleteProfile { profile_id: UserId },
+
+    /// Switch to a profile or master account
+    /// If profile_id is provided, authenticate and switch to that profile
+    /// If profile_id is None, switch back to master account
+    SwitchProfile {
+        profile_id: Option<UserId>,
+        pin: Option<String>,
+    },
+
+    /// Install addon for a specific profile (master only)
+    InstallAddonForProfile {
+        profile_id: UserId,
+        addon: Descriptor,
+    },
+
+    /// Uninstall addon from a specific profile (master only)
+    UninstallAddonForProfile {
+        profile_id: UserId,
+        addon: Descriptor,
+    },
+
+    /// Update content settings (catalog weights) for a specific profile (master only)
+    UpdateContentSettingsForProfile {
+        profile_id: UserId,
+        catalog_weights: CatalogWeights,
+    },
+
+    /// Update catalog content position for a specific profile
+    UpdateContentPositionForProfile {
+        profile_id: UserId,
+        key: ContentSettingsKey,
+        position: usize,
+    },
+
+    /// Update catalog content visibility for a specific profile
+    UpdateContentVisibilityForProfile {
+        profile_id: UserId,
+        key: ContentSettingsKey,
+        state: bool,
+    },
+
+    /// Update catalog content title for a specific profile
+    UpdateContentTitleForProfile {
+        profile_id: UserId,
+        key: ContentSettingsKey,
+        title: Option<String>,
     },
 }
 
@@ -325,5 +381,6 @@ pub enum Action {
     Player(ActionPlayer),
     Load(ActionLoad),
     Search(ActionSearch),
+    ProfilesManager(ActionProfilesManager),
     Unload,
 }

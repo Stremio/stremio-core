@@ -17,7 +17,7 @@ mod model {
     use stremio_core::deep_links::SearchHistoryItemDeepLinks;
     use stremio_core::types::addon::{Descriptor, ManifestCatalog};
     use stremio_core::types::content_settings::{ContentSettings, ContentSettingsKey};
-    use stremio_core::types::profile::UserProfile;
+    use stremio_core::types::profile::UserId;
     use stremio_core::types::{
         events::Events, notifications::NotificationItem, resource::MetaItemId,
     };
@@ -34,7 +34,7 @@ mod model {
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
         pub streaming_server_urls: Vec<StreamingServerUrlItem>,
-        pub user_profiles: Vec<UserProfile>,
+        pub user_profiles: Vec<SerializedUserProfile>,
     }
 
     #[derive(Serialize)]
@@ -52,6 +52,20 @@ mod model {
         pub catalog: Option<&'a ManifestCatalog>,
         #[serde(flatten)]
         pub settings: &'a ContentSettings,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SerializedUserProfile {
+        #[serde(rename = "_id")]
+        pub id: UserId,
+        pub name: String,
+        pub has_pin: bool,
+        pub can_manage_addons: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub is_master: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub selected: Option<bool>,
     }
 
     #[derive(Serialize)]
@@ -165,8 +179,63 @@ mod model {
                     })
                     .sorted_by(|a, b| Ord::cmp(&a.mtime, &b.mtime))
                     .collect(),
-                user_profiles: ctx.user_profiles.items.to_vec(),
+                user_profiles: derive_user_profiles_from_ctx(ctx)
             }
         }
+    }
+
+    /// Derive user profiles from ctx.profile.auth.user.premium_prefs
+    fn derive_user_profiles_from_ctx(
+        ctx: &stremio_core::models::ctx::Ctx,
+    ) -> Vec<SerializedUserProfile> {
+        let auth = match &ctx.profile.auth {
+            Some(auth) => auth,
+            None => return vec![],
+        };
+
+        let user = &auth.user;
+        let premium_prefs = match &user.premium_prefs {
+            Some(prefs) => prefs,
+            None => return vec![],
+        };
+
+        let user_profiles_map = match &premium_prefs.user_profiles {
+            Some(profiles) => profiles,
+            None => return vec![],
+        };
+        let master_id = user.parent_id.as_ref().unwrap_or(&user.id);
+        let current_user_id = &user.id;
+
+        let mut profiles: Vec<SerializedUserProfile> = user_profiles_map
+            .iter()
+            .map(|(id_str, profile_data)| {
+                let profile_id = UserId(id_str.clone());
+                let is_selected = profile_id.0 == current_user_id.0;
+                let is_master = profile_id.0 == master_id.0;
+
+                SerializedUserProfile {
+                    id: profile_id,
+                    name: profile_data
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| "Profile".to_string()),
+                    has_pin: profile_data.has_pin.unwrap_or(false),
+                    can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
+                    is_master: Some(is_master),
+                    selected: Some(is_selected),
+                }
+            })
+            .collect();
+        profiles.sort_by(|a, b| {
+            if a.is_master == Some(true) {
+                return std::cmp::Ordering::Less;
+            }
+            if b.is_master == Some(true) {
+                return std::cmp::Ordering::Greater;
+            }
+            a.id.0.cmp(&b.id.0)
+        });
+
+        profiles
     }
 }

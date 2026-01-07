@@ -149,6 +149,26 @@ pub enum APIRequest {
         profile_id: UserId,
         pin: String,
     },
+    /// Set addons for a specific profile (master only)
+    #[serde(rename_all = "camelCase")]
+    SetProfileAddons {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        #[serde(flatten)]
+        action: AddonAction,
+    },
+    /// Save catalog weights for a specific profile (master only)
+    #[serde(rename_all = "camelCase")]
+    SaveProfileCatalogWeights {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        catalog_weights: CatalogWeights,
+    },
+    /// Get addons and catalog weights for all sub-profiles (master only)
+    #[serde(rename_all = "camelCase")]
+    GetProfilesAddons {
+        auth_key: AuthKey,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -236,6 +256,11 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
             APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),
             APIRequest::AuthenticateProfile { .. } => "premiumPrefs/authenticateProfile".to_owned(),
+            APIRequest::SetProfileAddons { .. } => "premiumPrefs/setProfileAddons".to_owned(),
+            APIRequest::SaveProfileCatalogWeights { .. } => {
+                "premiumPrefs/saveProfileCatalogWeights".to_owned()
+            }
+            APIRequest::GetProfilesAddons { .. } => "premiumPrefs/getProfilesAddons".to_owned(),
         }
     }
     fn query(&self) -> Option<String> {

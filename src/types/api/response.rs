@@ -10,6 +10,7 @@ use url::Url;
 
 use crate::types::{
     addon::Descriptor,
+    content_settings::CatalogWeights,
     library::LibraryItem,
     profile::{AuthKey, User},
     True,
@@ -193,6 +194,21 @@ pub struct AuthenticateProfileResponse {
     #[serde(rename = "authKey")]
     pub auth_key: AuthKey,
     pub user: User,
+}
+
+/// Response for batch profile data fetching
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilesAddonsResponse {
+    pub profiles: HashMap<String, ProfileDataEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDataEntry {
+    pub addons: Vec<Descriptor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog_weights: Option<CatalogWeights>,
 }
 
 #[cfg(test)]

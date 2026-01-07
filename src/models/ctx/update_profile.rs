@@ -5,15 +5,20 @@ use futures::{future, FutureExt, TryFutureExt};
 
 use crate::constants::{OFFICIAL_ADDONS, PROFILE_STORAGE_KEY};
 use crate::models::ctx::{CtxError, CtxStatus, OtherError};
-use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::addon::Descriptor;
-use crate::types::api::{
-    fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
-    CollectionResponse, SuccessResponse,
+use crate::runtime::msg::{
+    Action, ActionCtx, ActionProfilesManager, CtxAuthResponse, Event, Internal, Msg,
 };
-use crate::types::profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId};
-use crate::types::streams::StreamsBucket;
+use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
+
+use crate::types::{
+    addon::Descriptor,
+    api::{
+        fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
+        CollectionResponse, SuccessResponse,
+    },
+    profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
+    streams::StreamsBucket,
+};
 
 pub fn update_profile<E: Env + 'static>(
     profile: &mut Profile,
@@ -160,6 +165,7 @@ pub fn update_profile<E: Env + 'static>(
             }))
             .unchanged()
         }
+
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
             if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_upgrade_error_effects(addon, OtherError::UserAddonsAreLocked);
@@ -311,7 +317,11 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged()
             }
         }
-        Msg::Action(Action::Ctx(ActionCtx::SwitchProfile { profile_id, pin })) => {
+
+        Msg::Action(Action::ProfilesManager(ActionProfilesManager::SwitchProfile {
+            profile_id,
+            pin,
+        })) => {
             match (&profile.master_key, profile_id) {
                 // Switch to any profile (from master or from another profile)
                 (master_key_opt, Some(pid)) => {

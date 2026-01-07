@@ -17,5 +17,4 @@ mod update_content_settings;
 mod update_search_history;
 mod update_settings;
 mod update_streaming_server_urls;
-mod update_user_profiles;
 mod upgrade_addon;

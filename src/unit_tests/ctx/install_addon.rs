@@ -12,7 +12,6 @@ use crate::types::profile::{Auth, AuthKey, GDPRConsent, PremiumPrefs, Profile, P
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::StreamsBucket;
-use crate::types::user_profiles::UserProfilesBucket;
 use crate::types::True;
 use crate::unit_tests::{
     default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE,
@@ -64,7 +63,6 @@ fn actionctx_installaddon_install() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -174,7 +172,6 @@ fn actionctx_installaddon_install_with_user() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -300,7 +297,6 @@ fn actionctx_installaddon_update() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -380,7 +376,6 @@ fn actionctx_installaddon_already_installed() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],
@@ -450,7 +445,7 @@ fn actionctx_installaddon_cannot_manage_addons() {
         user_id.to_string(),
         ProfileData {
             name: Some("Test User".to_owned()),
-            pin: None,
+            has_pin: None,
             can_manage_addons: Some(false),
         },
     );
@@ -495,7 +490,6 @@ fn actionctx_installaddon_cannot_manage_addons() {
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
                 DismissedEventsBucket::default(),
-                UserProfilesBucket::default(),
             ),
         },
         vec![],

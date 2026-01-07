@@ -14,7 +14,6 @@ use crate::{
         addon::ExtraValue, content_settings::ContentSettingsBucket, events::DismissedEventsBucket,
         library::LibraryBucket, notifications::NotificationsBucket, profile::Profile,
         search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, streams::StreamsBucket,
-        user_profiles::UserProfilesBucket,
     },
     unit_tests::{TestEnv, STORAGE},
 };
@@ -39,7 +38,6 @@ fn test_search_history_update() {
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
-        UserProfilesBucket::default(),
     );
 
     let catalogs_with_extra = CatalogsWithExtra::default();
@@ -115,7 +113,6 @@ fn test_search_history_clear_items() {
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
-        UserProfilesBucket::default(),
     );
 
     let catalogs_with_extra = CatalogsWithExtra::default();

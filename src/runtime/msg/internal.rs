@@ -9,8 +9,8 @@ use crate::runtime::EnvError;
 use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
 use crate::types::api::{
     APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GetModalResponse,
-    GetNotificationResponse, LinkCodeResponse, LinkDataResponse, SeekLogRequest, SkipGapsRequest,
-    SkipGapsResponse, SuccessResponse,
+    GetNotificationResponse, LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse,
+    SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
 use crate::types::profile::{Auth, AuthKey, Profile, User};
@@ -58,9 +58,13 @@ pub enum Internal {
         /// The field indicates whether or not we have overwritten the token from the profile
         overwritten: bool,
     },
+    /// Dispatched when profile switch completes
+    ProfileSwitched {
+        auth: Auth,
+        master_key: Option<AuthKey>,
+    },
     /// Result for deleting account from API.
     DeleteAccountAPIResult(APIRequest, Result<SuccessResponse, CtxError>),
-
     /// Result for library sync plan with API.
     LibrarySyncPlanResult(DatastoreRequest, Result<LibraryPlanResponse, CtxError>),
     /// Result for pull library items from API.
@@ -101,6 +105,8 @@ pub enum Internal {
     UpdateLibraryItem(LibraryItem),
     /// Dispatched when some of auth, addons or settings changed.
     ProfileChanged,
+    /// ProfilesManager model has changed
+    ProfilesManagerChanged,
     /// Dispatched when library changes with a flag if its already persisted.
     LibraryChanged(bool),
     /// Dispatched when streams bucket changes with a flag if its already persisted.
@@ -113,8 +119,6 @@ pub enum Internal {
     NotificationsChanged,
     /// Content settings have changed
     ContentSettingsChanged,
-    /// User profiles bucket has changed
-    UserProfilesChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,
@@ -179,10 +183,11 @@ pub enum Internal {
     DismissedEventsChanged,
     RatingGetStatusResult(MetaItemId, Result<RatingGetStatusResponse, EnvError>),
     RatingSendResult(MetaItemId, Result<RatingSendResponse, EnvError>),
-
-    /// Dispatched when switching between profiles
-    ProfileSwitched {
-        auth: Auth,
-        master_key: Option<AuthKey>,
+    /// Result for batch profile data fetching (for manage profiles page)
+    ProfilesAddonsResult(APIRequest, Result<ProfilesAddonsResponse, CtxError>),
+    /// Result for profile modification (create, update, delete) from API.
+    ProfileModificationResult {
+        request: APIRequest,
+        result: Result<User, CtxError>,
     },
 }
