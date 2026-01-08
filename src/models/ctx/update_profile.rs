@@ -373,18 +373,16 @@ pub fn update_profile<E: Env + 'static>(
             Effects::one(push_profile_to_storage::<E>(profile)).unchanged()
         }
         Msg::Internal(Internal::ProfileSwitched { auth, master_key }) => {
-            // Update profile with new auth and master_key
             let next_profile = Profile {
                 auth: Some(auth.to_owned()),
                 master_key: master_key.to_owned(),
-                addons: OFFICIAL_ADDONS.to_owned(),
+                addons: vec![],
                 addons_locked: false,
-                settings: Settings::default(),
+                settings: profile.settings.clone(),
             };
 
             if *profile != next_profile {
                 *profile = next_profile;
-                // Trigger profile changed to save to storage and reload addons
                 let save_effect = Effects::msg(Msg::Internal(Internal::ProfileChanged));
                 let addons_effect = Effects::one(pull_addons_from_api::<E>(&auth.key));
                 let profile_switched_event = Effects::msg(Msg::Event(Event::ProfileSwitched {
