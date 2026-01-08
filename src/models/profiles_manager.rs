@@ -503,7 +503,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     .unwrap_or_else(|| Effects::none().unchanged());
 
                 Effects::msg(update_user_msg)
-                    .join(Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged)))
+                    .join(Effects::msg(Msg::Internal(
+                        Internal::ProfilesManagerChanged,
+                    )))
                     .join(fetch_effect)
             }
             Msg::Action(Action::Load(ActionLoad::ProfilesManager(selected))) => {
