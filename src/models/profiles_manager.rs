@@ -188,7 +188,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 }))
                 .unchanged(),
             },
-
             Msg::Action(Action::ProfilesManager(ActionProfilesManager::UpdateProfile {
                 profile_id,
                 name,
@@ -476,16 +475,36 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
             },
 
             Msg::Internal(Internal::ProfileModificationResult { request, result }) => {
+                // first update before ctx update
+                if let Ok(user) = result {
+                    let current_user_id = ctx.profile.uid().unwrap_or_else(|| user.id.clone());
+                    let new_profiles = build_profiles_from_user(user, &current_user_id);
+                    for new_profile in &new_profiles {
+                        if !self.profiles.iter().any(|p| p.id == new_profile.id) {
+                            self.profiles.push(new_profile.clone());
+                        }
+                    }
+                    self.profiles
+                        .retain(|p| new_profiles.iter().any(|np| np.id == p.id));
+                    self.update_profile_data();
+                }
+
                 let update_user_msg = Msg::Internal(Internal::UserAPIResult {
                     request: request.clone(),
                     result: result.clone(),
                     overwritten: false,
                 });
-                let fetch_effect = match ctx.profile.auth_key() {
-                    Some(auth_key) => Effects::one(fetch_all_profiles_data::<E>(auth_key)),
-                    _ => Effects::none().unchanged(),
-                };
-                Effects::msg(update_user_msg).join(fetch_effect)
+
+                // always fetch after profile modification
+                let fetch_effect = ctx
+                    .profile
+                    .auth_key()
+                    .map(|auth_key| Effects::one(fetch_all_profiles_data::<E>(auth_key)))
+                    .unwrap_or_else(|| Effects::none().unchanged());
+
+                Effects::msg(update_user_msg)
+                    .join(Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged)))
+                    .join(fetch_effect)
             }
             Msg::Action(Action::Load(ActionLoad::ProfilesManager(selected))) => {
                 if self.profiles.is_empty() {

@@ -88,11 +88,11 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
                 .join(catalog_settings_sync_effects)
         }
-        Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle { key, name }))
+        Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle { key, title }))
             if profile.has_premium::<E>() =>
         {
             content_settings.modify(key, |item| {
-                item.title = name.to_owned();
+                item.title = title.to_owned();
             });
 
             let catalog_settings_sync_effects = profile

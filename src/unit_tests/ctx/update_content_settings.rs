@@ -434,7 +434,7 @@ fn test_update_content_title_premium_user() {
                 field: None,
                 action: Action::Ctx(ActionCtx::UpdateContentTitle {
                     key: board_key.clone(),
-                    name: Some(new_title.to_string()),
+                    title: Some(new_title.to_string()),
                 }),
             })
         }),
@@ -531,7 +531,7 @@ fn test_content_settings_storage_sync() {
                 field: None,
                 action: Action::Ctx(ActionCtx::UpdateContentTitle {
                     key: board_key.clone(),
-                    name: Some(new_title.to_string()),
+                    title: Some(new_title.to_string()),
                 }),
             })
         }),

@@ -72,7 +72,7 @@ pub enum ActionCtx {
     /// Update catalog content title for active account
     UpdateContentTitle {
         key: ContentSettingsKey,
-        name: Option<String>,
+        title: Option<String>,
     },
     ClearSearchHistory,
     PushUserToAPI,
