@@ -126,6 +126,7 @@ pub enum APIRequest {
         clone_addons: bool,
         pin: Option<String>,
         can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
     },
     /// Update an existing profile
     #[serde(rename_all = "camelCase")]
@@ -135,6 +136,7 @@ pub enum APIRequest {
         name: Option<String>,
         pin: Option<String>,
         can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
     },
     /// Delete a profile (soft delete)
     #[serde(rename_all = "camelCase")]

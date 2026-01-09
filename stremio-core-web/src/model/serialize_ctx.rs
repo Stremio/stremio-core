@@ -66,6 +66,8 @@ mod model {
         pub is_master: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub selected: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub avatar: Option<i32>,
     }
 
     #[derive(Serialize)]
@@ -223,6 +225,7 @@ mod model {
                     can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                     is_master: Some(is_master),
                     selected: Some(is_selected),
+                    avatar: profile_data.avatar,
                 }
             })
             .collect();

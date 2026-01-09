@@ -172,6 +172,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 clone_addons,
                 pin,
                 can_manage_addons,
+                avatar,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(create_profile_api::<E>(
                     auth_key,
@@ -179,6 +180,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     *clone_addons,
                     pin.to_owned(),
                     *can_manage_addons,
+                    *avatar,
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -193,6 +195,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 name,
                 pin,
                 can_manage_addons,
+                avatar,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(update_profile_api::<E>(
                     auth_key,
@@ -200,6 +203,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     name.to_owned(),
                     pin.to_owned(),
                     *can_manage_addons,
+                    *avatar,
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -579,9 +583,10 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                     .clone()
                     .unwrap_or_else(|| "Profile".to_string()),
                 has_pin: profile_data.has_pin.unwrap_or(false),
+                can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
+                avatar: profile_data.avatar.clone(),
                 is_master: Some(is_master),
                 selected: Some(is_selected),
-                can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                 addons: None,
                 content_settings: None,
             }
@@ -648,6 +653,7 @@ fn create_profile_api<E: Env + 'static>(
     clone_addons: bool,
     pin: Option<String>,
     can_manage_addons: Option<bool>,
+    avatar: Option<i32>,
 ) -> Effect {
     let create_request = APIRequest::CreateProfile {
         auth_key: auth_key.to_owned(),
@@ -655,6 +661,7 @@ fn create_profile_api<E: Env + 'static>(
         clone_addons,
         pin,
         can_manage_addons,
+        avatar,
     };
     let get_user_request = APIRequest::GetUser {
         auth_key: auth_key.to_owned(),
@@ -692,6 +699,7 @@ fn update_profile_api<E: Env + 'static>(
     name: Option<String>,
     pin: Option<String>,
     can_manage_addons: Option<bool>,
+    avatar: Option<i32>,
 ) -> Effect {
     let update_request = APIRequest::UpdateProfile {
         auth_key: auth_key.to_owned(),
@@ -699,6 +707,7 @@ fn update_profile_api<E: Env + 'static>(
         name,
         pin,
         can_manage_addons,
+        avatar,
     };
     let get_user_request = APIRequest::GetUser {
         auth_key: auth_key.to_owned(),

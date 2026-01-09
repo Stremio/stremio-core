@@ -7,7 +7,7 @@ use crate::types::{
     content_settings::{CatalogWeights, ContentSettingsBucket},
 };
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileData {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -16,6 +16,8 @@ pub struct ProfileData {
     pub has_pin: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_manage_addons: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -26,6 +28,8 @@ pub struct UserProfile {
     pub name: String,
     pub has_pin: bool,
     pub can_manage_addons: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_master: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

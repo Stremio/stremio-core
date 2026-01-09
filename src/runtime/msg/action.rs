@@ -302,6 +302,7 @@ pub enum ActionProfilesManager {
         clone_addons: bool,
         pin: Option<String>,
         can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
     },
 
     /// Update an existing profile
@@ -310,6 +311,7 @@ pub enum ActionProfilesManager {
         name: Option<String>,
         pin: Option<String>,
         can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
     },
 
     /// Delete a profile
