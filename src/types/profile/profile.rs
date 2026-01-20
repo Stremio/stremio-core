@@ -67,7 +67,7 @@ impl Profile {
                     .premium_expire
                     .map(|premium_expire| premium_expire > E::now())
             })
-            .is_some_and(|has_premium| has_premium)
+            .unwrap_or_default()
     }
 
     pub fn find_addon(&self, transport_url: &Url) -> Option<&Descriptor> {

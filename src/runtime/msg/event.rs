@@ -3,6 +3,7 @@ use crate::models::player::AnalyticsContext as PlayerAnalyticsContext;
 use crate::types::api::AuthRequest;
 use crate::types::library::LibraryItemId;
 use crate::types::profile::{AuthKey, Settings, UID};
+use crate::types::resource::MetaItemId;
 use serde::Serialize;
 use url::Url;
 
@@ -121,6 +122,7 @@ pub enum Event {
     SettingsUpdated {
         settings: Settings,
     },
+    ContentSettingsPushedToAPI,
     LibraryItemAdded {
         id: LibraryItemId,
     },
@@ -137,6 +139,9 @@ pub enum Event {
     LibraryItemMarkedAsWatched {
         id: LibraryItemId,
         is_watched: bool,
+    },
+    MetaItemRated {
+        id: MetaItemId,
     },
     /// The notifications for the given LibraryItemId have been dismissed
     NotificationsDismissed {

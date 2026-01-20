@@ -133,9 +133,9 @@ checksum = "fd6c0e7b807d60291f42f33f58480c0bfafe28ed08286446f45e463728cf9c1c"
 
 [[package]]
 name = "cc"
-version = "1.1.23"
+version = "1.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bbb537bb4a30b90362caddba8f360c0a56bc13d3a5570028e7197204cb54a17"
+checksum = "8e3a13707ac958681c13b39b458c073d0d9bc8a22cb1b2f4c8e55eb72c13f362"
 dependencies = [
  "shlex",
 ]
@@ -261,6 +261,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d336a2a514f6ccccaa3e09b02d41d35330c07ddf03a62165fcec10bb561c7806"
 dependencies = [
  "darling_core",
+ "quote",
+ "syn 2.0.98",
+]
+
+[[package]]
+name = "deflate-macro"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "057d929c155c091c283fd0d2ebddbb325d2a645a8210dc2efe6185f353f526da"
+dependencies = [
+ "flate2",
+ "proc-macro2",
  "quote",
  "syn 2.0.98",
 ]
@@ -645,9 +657,9 @@ checksum = "d0e22ff43b231e0e2f87d74984e53ebc73b90ae13397e041214fb07efc64168f"
 
 [[package]]
 name = "libc"
-version = "0.2.159"
+version = "0.2.172"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "561d97a539a36e26a9a5fad1ea11a3039a67714694aaa379433e580854bc3dc5"
+checksum = "d750af042f7ef4f724306de029d18836c26c1765a54a6a3f094cbd23a7267ffa"
 
 [[package]]
 name = "localsearch"
@@ -665,6 +677,12 @@ name = "log"
 version = "0.4.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7a70ba024b9dc04c27ea2f0c0548feb474ec5c54bba33a7f72f873a39d07b24"
+
+[[package]]
+name = "lz-str"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39f3d72d77227090eed75ea331285a53726e78374a1f357ff5757702c23c70cc"
 
 [[package]]
 name = "magnet-url"
@@ -1100,6 +1118,7 @@ dependencies = [
  "itertools",
  "lazysort",
  "localsearch",
+ "lz-str",
  "magnet-url",
  "num",
  "once_cell",
@@ -1130,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-core-web"
-version = "0.49.3"
+version = "0.51.1"
 dependencies = [
  "boolinator",
  "chrono",
@@ -1174,12 +1193,12 @@ dependencies = [
 
 [[package]]
 name = "stremio-official-addons"
-version = "2.0.13"
+version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3e82d97b318000ca095daa19f479fcf4569ecd0ba8e3d10e04bd1a56f768947"
+checksum = "4bb5e344bd639722596917f372885c62b489b8442bca7f75b08f4af19e2230af"
 dependencies = [
- "once_cell",
- "serde_json",
+ "deflate-macro",
+ "flate2",
 ]
 
 [[package]]

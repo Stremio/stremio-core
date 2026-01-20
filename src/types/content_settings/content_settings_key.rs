@@ -4,15 +4,16 @@ use std::{
 };
 
 use itertools::Itertools;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 use url::Url;
 
 use crate::types::addon::{Descriptor, ManifestCatalog};
 use crate::types::content_settings::ContentSettingsGroup;
 
-#[derive(Hash, Eq, PartialEq, Debug, Clone)]
+#[derive(Hash, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
 #[serde_as]
+#[serde(try_from = "String", into = "String")]
 pub struct ContentSettingsKey {
     pub group: ContentSettingsGroup,
     pub transport_url: Url,
@@ -74,8 +75,12 @@ impl FromStr for ContentSettingsKey {
             return Err("Invalid input string".into());
         }
 
-        let group = ContentSettingsGroup::from_str(parts[0]).unwrap();
-        let transport_url = Url::parse(parts[1]).map_err(|e| e.to_string())?;
+        let group = ContentSettingsGroup::from_str(&format!("\"{}\"", parts[0]))
+            .map_err(|e| format!("Failed to parse group: {:?}", e))?;
+        let transport_url = parts
+            .get(1)
+            .ok_or("Missing transport URL".to_string())
+            .and_then(|url| Url::parse(url).map_err(|e| e.to_string()))?;
         let r#type = parts.get(2).cloned().map(String::from);
         let id = parts.get(3).cloned().map(String::from);
 
@@ -88,21 +93,16 @@ impl FromStr for ContentSettingsKey {
     }
 }
 
-impl<'de> Deserialize<'de> for ContentSettingsKey {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let s = String::deserialize(deserializer)?;
-        ContentSettingsKey::from_str(&s).map_err(serde::de::Error::custom)
+impl From<ContentSettingsKey> for String {
+    fn from(val: ContentSettingsKey) -> Self {
+        val.to_string()
     }
 }
 
-impl Serialize for ContentSettingsKey {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&self.to_string())
+impl TryFrom<String> for ContentSettingsKey {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::from_str(&value)
     }
 }

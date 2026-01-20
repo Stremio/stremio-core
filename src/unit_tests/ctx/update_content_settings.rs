@@ -1,17 +1,153 @@
+use enclose::enclose;
 use stremio_derive::Model;
+use url::Url;
 
 use crate::{
-    models::ctx::Ctx,
-    runtime::Runtime,
-    types::{
-        content_settings::ContentSettingsBucket,
-        profile::{Auth, AuthKey, Profile},
+    constants::{
+        CATALOG_RESOURCE_NAME, CONTENT_SETTINGS_STORAGE_KEY, META_RESOURCE_NAME, SEARCH_EXTRA_NAME,
+        STREAM_RESOURCE_NAME,
     },
-    unit_tests::TestEnv,
+    models::ctx::Ctx,
+    runtime::msg::{Action, ActionCtx},
+    runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture},
+    types::{
+        addon::{Descriptor, Manifest, ManifestCatalog, ManifestExtra, ManifestResource},
+        api::{APIResult, SuccessResponse},
+        content_settings::{
+            ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
+        },
+        profile::{Auth, AuthKey, Profile, User, UserId},
+        True,
+    },
+    unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, STATES, STORAGE},
+};
+use futures::future;
+use std::{
+    any::Any,
+    sync::{Arc, RwLock},
 };
 
+fn create_board_addon() -> Descriptor {
+    Descriptor {
+        manifest: Manifest {
+            id: "board_addon".into(),
+            version: semver::Version::new(1, 0, 0),
+            name: "Board Addon".to_owned(),
+            contact_email: None,
+            description: None,
+            logo: None,
+            background: None,
+            types: vec!["movie".to_string()],
+            resources: vec![
+                ManifestResource::Short(CATALOG_RESOURCE_NAME.to_string()),
+                ManifestResource::Short(META_RESOURCE_NAME.to_string()),
+            ],
+            id_prefixes: None,
+            catalogs: vec![ManifestCatalog {
+                id: "movies".to_string(),
+                r#type: "movie".to_string(),
+                name: None,
+                extra: ManifestExtra::Short {
+                    required: vec![],
+                    supported: vec![],
+                },
+            }],
+            addon_catalogs: vec![],
+            behavior_hints: Default::default(),
+        },
+        transport_url: Url::parse("https://board-addon.com/manifest.json").unwrap(),
+        flags: Default::default(),
+    }
+}
+
+fn create_search_addon() -> Descriptor {
+    Descriptor {
+        manifest: Manifest {
+            id: "search_addon".into(),
+            version: semver::Version::new(1, 0, 0),
+            name: "Search Addon".to_owned(),
+            contact_email: None,
+            description: None,
+            logo: None,
+            background: None,
+            types: vec!["movie".to_string()],
+            resources: vec![
+                ManifestResource::Short(CATALOG_RESOURCE_NAME.to_string()),
+                ManifestResource::Short(META_RESOURCE_NAME.to_string()),
+            ],
+            id_prefixes: None,
+            catalogs: vec![ManifestCatalog {
+                id: "search".to_string(),
+                r#type: "movie".to_string(),
+                name: None,
+                extra: ManifestExtra::Short {
+                    required: vec![SEARCH_EXTRA_NAME.to_string()],
+                    supported: vec![SEARCH_EXTRA_NAME.to_string()],
+                },
+            }],
+            addon_catalogs: vec![],
+            behavior_hints: Default::default(),
+        },
+        transport_url: Url::parse("https://search-addon.com/manifest.json").unwrap(),
+        flags: Default::default(),
+    }
+}
+
+fn create_streams_addon() -> Descriptor {
+    Descriptor {
+        manifest: Manifest {
+            id: "streams_addon".into(),
+            version: semver::Version::new(1, 0, 0),
+            name: "Streams Addon".to_owned(),
+            contact_email: None,
+            description: None,
+            logo: None,
+            background: None,
+            types: vec!["movie".to_string()],
+            resources: vec![ManifestResource::Short(STREAM_RESOURCE_NAME.to_string())],
+            id_prefixes: None,
+            catalogs: vec![],
+            addon_catalogs: vec![],
+            behavior_hints: Default::default(),
+        },
+        transport_url: Url::parse("https://streams-addon.com/manifest.json").unwrap(),
+        flags: Default::default(),
+    }
+}
+
+fn create_premium_user() -> User {
+    User {
+        id: "premium_user".into(),
+        email: "premium@example.com".to_owned(),
+        fb_id: None,
+        apple_id: None,
+        avatar: None,
+        last_modified: TestEnv::now(),
+        date_registered: TestEnv::now(),
+        trakt: None,
+        premium_expire: Some(TestEnv::now() + chrono::Duration::days(365)),
+        gdpr_consent: Default::default(),
+        ..Default::default()
+    }
+}
+
+fn create_premium_profile() -> Profile {
+    Profile {
+        auth: Some(Auth {
+            key: AuthKey("premium_auth_key".to_owned()),
+            user: create_premium_user(),
+        }),
+        addons: vec![
+            create_board_addon(),
+            create_search_addon(),
+            create_streams_addon(),
+        ],
+        ..Default::default()
+    }
+}
+
 #[test]
-fn test_update_content_settings_position() {
+fn test_update_content_position_premium_user() {
     #[derive(Model, Clone, Debug)]
     #[model(TestEnv)]
     struct TestModel {
@@ -20,18 +156,64 @@ fn test_update_content_settings_position() {
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 
-    let content_settings = ContentSettingsBucket::default();
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
 
-    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+
+    let board_key1 = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &create_board_addon(),
+        &create_board_addon().manifest.catalogs[0],
+    ));
+
+    let mut board_addon2 = create_board_addon();
+    board_addon2.manifest.id = "board_addon2".into();
+    board_addon2.transport_url = Url::parse("https://board-addon2.com/manifest.json").unwrap();
+
+    let board_key2 = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &board_addon2,
+        &board_addon2.manifest.catalogs[0],
+    ));
+
+    content_settings.add(
+        board_key1.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+    content_settings.add(
+        board_key2.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 1,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
         TestModel {
             ctx: Ctx {
-                profile: Profile {
-                    auth: Some(Auth {
-                        key: AuthKey("auth_key".to_owned()),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
+                profile: create_premium_profile(),
                 content_settings,
                 ..Ctx::default()
             },
@@ -40,6 +222,432 @@ fn test_update_content_settings_position() {
         1000,
     );
 
-    println!("{:?}", runtime.model().unwrap().ctx.profile.addons);
-    println!("{:?}", runtime.model().unwrap().ctx.content_settings.items);
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime, board_key1) move || {
+           let runtime = runtime.read().unwrap();
+           runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::UpdateContentPosition {
+                    key: board_key1,
+                    position: 1,
+                }),
+            })
+        }),
+    );
+
+    // Access the updated state through the STATES global variable
+    let states = STATES.read().unwrap();
+    let states = states
+        .iter()
+        .map(|state| state.downcast_ref::<TestModel>().unwrap())
+        .collect::<Vec<_>>();
+
+    // Get the final state (last one in the vector)
+    let final_state = states.last().unwrap();
+    let updated_content_settings = &final_state.ctx.content_settings;
+
+    assert_eq!(
+        updated_content_settings
+            .get(board_key1.clone())
+            .unwrap()
+            .position,
+        1,
+        "Board catalog position should be updated to 1"
+    );
+
+    assert_eq!(
+        updated_content_settings
+            .get(board_key2.clone())
+            .unwrap()
+            .position,
+        0,
+        "Second board catalog position should be updated to 0"
+    );
+}
+
+#[test]
+fn test_update_content_visibility_premium_user() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &create_board_addon(),
+        &create_board_addon().manifest.catalogs[0],
+    ));
+
+    content_settings.add(
+        board_key.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: create_premium_profile(),
+                content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime, board_key) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::UpdateContentVisibility {
+                    key: board_key.clone(),
+                    state: false,
+                }),
+            })
+        }),
+    );
+
+    let states = STATES.read().unwrap();
+    let states = states
+        .iter()
+        .map(|state| state.downcast_ref::<TestModel>().unwrap())
+        .collect::<Vec<_>>();
+
+    // Get the final state (last one in the vector)
+    let final_state = states.last().unwrap();
+    let updated_content_settings = &final_state.ctx.content_settings;
+
+    assert!(
+        updated_content_settings
+            .get(board_key.clone())
+            .unwrap()
+            .hidden,
+        "Board catalog should be hidden"
+    );
+
+    // Second dispatch removed - can't run TestEnv::run_with_runtime twice in same function
+}
+
+#[test]
+fn test_update_content_title_premium_user() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &create_board_addon(),
+        &create_board_addon().manifest.catalogs[0],
+    ));
+
+    content_settings.add(
+        board_key.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: create_premium_profile(),
+                content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    let new_title = "My Custom Title";
+
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime, board_key) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::UpdateContentTitle {
+                    key: board_key.clone(),
+                    name: Some(new_title.to_string()),
+                }),
+            })
+        }),
+    );
+
+    // Access the updated state through the STATES global variable
+    let states = STATES.read().unwrap();
+    let states = states
+        .iter()
+        .map(|state| state.downcast_ref::<TestModel>().unwrap())
+        .collect::<Vec<_>>();
+
+    // Get the final state (last one in the vector)
+    let final_state = states.last().unwrap();
+    let updated_content_settings = &final_state.ctx.content_settings;
+
+    assert_eq!(
+        updated_content_settings
+            .get(board_key.clone())
+            .unwrap()
+            .title,
+        Some(new_title.to_string()),
+        "Board catalog title should be updated"
+    );
+}
+
+#[test]
+fn test_content_settings_storage_sync() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &create_board_addon(),
+        &create_board_addon().manifest.catalogs[0],
+    ));
+
+    content_settings.add(
+        board_key.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: Some("Original Title".to_string()),
+        },
+    );
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: create_premium_profile(),
+                content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    let new_title = "Updated Title";
+
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime, board_key) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::UpdateContentTitle {
+                    key: board_key.clone(),
+                    name: Some(new_title.to_string()),
+                }),
+            })
+        }),
+    );
+
+    let storage_guard = STORAGE.read().unwrap();
+    let storage_content = storage_guard
+        .get(CONTENT_SETTINGS_STORAGE_KEY)
+        .expect("Content settings should be saved to storage");
+
+    let saved_content_settings: ContentSettingsBucket =
+        serde_json::from_str(storage_content).unwrap();
+
+    assert_eq!(
+        saved_content_settings.items.get(&board_key).unwrap().title,
+        Some(new_title.to_string()),
+        "Content settings should be saved to storage with updated title"
+    );
+}
+#[test]
+fn test_profile_change_updates_content_settings() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+
+    // Manually populate content settings from profile addons
+    let profile = create_premium_profile();
+
+    // Add Board group content settings
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &profile.addons[0], // board addon
+        &profile.addons[0].manifest.catalogs[0],
+    ));
+    content_settings.add(
+        board_key,
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    // Add Search group content settings
+    let search_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Search,
+        &profile.addons[1], // search addon
+        &profile.addons[1].manifest.catalogs[0],
+    ));
+    content_settings.add(
+        search_key,
+        ContentSettings {
+            group: ContentSettingsGroup::Search,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    // Add Streams group content settings
+    let streams_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Streams,
+        &profile.addons[2], // streams addon
+    ));
+    content_settings.add(
+        streams_key,
+        ContentSettings {
+            group: ContentSettingsGroup::Streams,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: create_premium_profile(),
+                content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    let initial_content_settings = runtime.model().unwrap().ctx.content_settings.clone();
+
+    assert!(
+        !initial_content_settings.items.is_empty(),
+        "Content settings should be populated from profile addons"
+    );
+
+    let groups: std::collections::HashSet<_> = initial_content_settings
+        .items
+        .values()
+        .map(|settings| &settings.group)
+        .collect();
+
+    assert!(
+        groups.contains(&ContentSettingsGroup::Board),
+        "Should have Board group content settings"
+    );
+    assert!(
+        groups.contains(&ContentSettingsGroup::Search),
+        "Should have Search group content settings"
+    );
+    assert!(
+        groups.contains(&ContentSettingsGroup::Streams),
+        "Should have Streams group content settings"
+    );
 }

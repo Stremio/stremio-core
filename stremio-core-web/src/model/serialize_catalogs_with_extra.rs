@@ -1,6 +1,12 @@
 use itertools::Itertools;
 use serde::Serialize;
-use stremio_core::types::content_settings::ContentSettingsGroup;
+use stremio_core::{
+    constants::{
+        CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
+        META_RESOURCE_NAME, SEARCH_EXTRA_NAME,
+    },
+    types::content_settings::ContentSettingsGroup,
+};
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -49,6 +55,7 @@ pub struct ResourceLoadable<'a> {
     pub id: String,
     pub name: String,
     pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub addon: DescriptorPreview<'a>,
     pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
@@ -75,7 +82,7 @@ impl<'a> CatalogsWithExtra<'a> {
                 selected
                     .extra
                     .iter()
-                    .find(|extra_value| extra_value.name == "search")
+                    .find(|extra_value| extra_value.name == SEARCH_EXTRA_NAME)
             })
             .map_or(ContentSettingsGroup::Board, |_| {
                 ContentSettingsGroup::Search
@@ -105,11 +112,39 @@ impl<'a> CatalogsWithExtra<'a> {
                         })
                 })
                 .filter(|(addon, manifest_catalog, ..)| {
-                    !ctx.content_settings.catalog_hidden(
-                        &content_settings_group,
-                        addon.to_owned(),
-                        manifest_catalog.to_owned(),
-                    )
+                    let is_in_group = match content_settings_group {
+                        ContentSettingsGroup::Board => {
+                            let has_catalog_or_meta =
+                                addon.manifest.resources.iter().any(|resource| {
+                                    let name = resource.name();
+                                    name == CATALOG_RESOURCE_NAME || name == META_RESOURCE_NAME
+                                });
+
+                            let supports_last_or_calendar =
+                                manifest_catalog.extra.iter().any(|extra_prop| {
+                                    extra_prop.name == LAST_VIDEOS_IDS_EXTRA_NAME
+                                        || extra_prop.name == CALENDAR_VIDEOS_IDS_EXTRA_NAME
+                                });
+
+                            let requires_search = manifest_catalog.extra.iter().any(|extra_prop| {
+                                extra_prop.name == SEARCH_EXTRA_NAME && extra_prop.is_required
+                            });
+
+                            has_catalog_or_meta && !supports_last_or_calendar && !requires_search
+                        }
+                        ContentSettingsGroup::Search => manifest_catalog
+                            .extra
+                            .iter()
+                            .any(|extra_prop| extra_prop.name == SEARCH_EXTRA_NAME),
+                        _ => true,
+                    };
+
+                    is_in_group
+                        && !ctx.content_settings.catalog_hidden(
+                            &content_settings_group,
+                            addon.to_owned(),
+                            manifest_catalog.to_owned(),
+                        )
                 })
                 .sorted_by(|a, b| {
                     let a_position =
@@ -162,7 +197,7 @@ impl<'a> CatalogsWithExtra<'a> {
                                                 stream,
                                                 deep_links: StreamDeepLinks::from((
                                                     stream,
-                                                    &streaming_server.base_url,
+                                                    streaming_server.base_url.as_ref(),
                                                     &ctx.profile.settings,
                                                 ))
                                                 .into_web_deep_links(),
