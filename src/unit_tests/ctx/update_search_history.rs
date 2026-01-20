@@ -11,9 +11,9 @@ use crate::{
         Env, Runtime, RuntimeAction,
     },
     types::{
-        addon::ExtraValue, events::DismissedEventsBucket, library::LibraryBucket,
-        notifications::NotificationsBucket, profile::Profile, search_history::SearchHistoryBucket,
-        streams::StreamsBucket,
+        addon::ExtraValue, content_settings::ContentSettingsBucket, events::DismissedEventsBucket,
+        library::LibraryBucket, notifications::NotificationsBucket, profile::Profile,
+        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, streams::StreamsBucket,
     },
     unit_tests::{TestEnv, STORAGE},
 };
@@ -33,6 +33,8 @@ fn test_search_history_update() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -81,7 +83,7 @@ fn test_search_history_update() {
             .read()
             .unwrap()
             .get(SEARCH_HISTORY_STORAGE_KEY)
-            .map_or(false, |data| {
+            .is_some_and(|data| {
                 serde_json::from_str::<SearchHistoryBucket>(data)
                     .unwrap()
                     .items
@@ -106,6 +108,8 @@ fn test_search_history_clear_items() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),

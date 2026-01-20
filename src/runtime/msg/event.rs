@@ -3,6 +3,7 @@ use crate::models::player::AnalyticsContext as PlayerAnalyticsContext;
 use crate::types::api::AuthRequest;
 use crate::types::library::LibraryItemId;
 use crate::types::profile::{AuthKey, Settings, UID};
+use crate::types::resource::MetaItemId;
 use serde::Serialize;
 use url::Url;
 
@@ -51,6 +52,9 @@ pub enum Event {
     NotificationsPushedToStorage {
         ids: Vec<String>,
     },
+    CatalogsPushedToStorage {
+        uid: UID,
+    },
     DismissedEventsPushedToStorage {
         uid: UID,
     },
@@ -88,6 +92,9 @@ pub enum Event {
     UserLoggedOut {
         uid: UID,
     },
+    UserAccountDeleted {
+        uid: UID,
+    },
     SessionDeleted {
         auth_key: AuthKey,
     },
@@ -112,6 +119,7 @@ pub enum Event {
     SettingsUpdated {
         settings: Settings,
     },
+    ContentSettingsPushedToAPI,
     LibraryItemAdded {
         id: LibraryItemId,
     },
@@ -129,6 +137,9 @@ pub enum Event {
         id: LibraryItemId,
         is_watched: bool,
     },
+    MetaItemRated {
+        id: MetaItemId,
+    },
     /// The notifications for the given LibraryItemId have been dismissed
     NotificationsDismissed {
         id: LibraryItemId,
@@ -144,6 +155,12 @@ pub enum Event {
     },
     DownloadAdded {
         download_url: String,
+    },
+    StreamingServerUrlsBucketChanged {
+        uid: UID,
+    },
+    StreamingServerUrlsPushedToStorage {
+        uid: UID,
     },
     Error {
         error: CtxError,

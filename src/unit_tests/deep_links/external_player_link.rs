@@ -7,6 +7,8 @@ use percent_encoding::utf8_percent_encode;
 use std::str::FromStr;
 use url::Url;
 
+const DOWNLOAD_TORRENT_STR_URL: &str =
+    "http://127.0.0.1:11470/dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c/0?external=1&download=1";
 const MAGNET_STR_URL: &str = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&tr=http%3A%2F%2Fbt1.archive.org%3A6969%2Fannounce";
 const HTTP_STR_URL: &str = "http://domain.root/path";
 const BASE64_HTTP_URL: &str = "data:application/octet-stream;charset=utf-8;base64,I0VYVE0zVQojRVhUSU5GOjAKaHR0cDovL2RvbWFpbi5yb290L3BhdGg=";
@@ -26,7 +28,7 @@ fn external_player_link_magnet() {
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings::default();
-    let epl = ExternalPlayerLink::from((&stream, &streaming_server_url, &settings));
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
     assert_eq!(epl.download, Some(MAGNET_STR_URL.to_owned()));
     assert_eq!(epl.file_name, None);
 }
@@ -45,7 +47,7 @@ fn external_player_link_http() {
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings::default();
-    let epl = ExternalPlayerLink::from((&stream, &streaming_server_url, &settings));
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
     assert_eq!(epl.playlist, Some(BASE64_HTTP_URL.to_owned()));
     assert_eq!(epl.file_name, Some("playlist.m3u".to_string()));
 }
@@ -73,7 +75,7 @@ fn external_player_link_torrent() {
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings::default();
-    let epl = ExternalPlayerLink::from((&stream, &streaming_server_url, &settings));
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
     assert_eq!(
         epl.playlist,
         Some(format!(
@@ -93,7 +95,7 @@ fn external_player_link_torrent() {
             ))
         ))
     );
-    assert_eq!(epl.download, Some(MAGNET_STR_URL.to_owned()));
+    assert_eq!(epl.download, Some(DOWNLOAD_TORRENT_STR_URL.to_owned()));
     assert_eq!(epl.file_name, Some("playlist.m3u".to_string()));
 }
 
@@ -114,7 +116,7 @@ fn external_player_link_external() {
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings::default();
-    let epl = ExternalPlayerLink::from((&stream, &streaming_server_url, &settings));
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
     assert_eq!(epl.web, Some(Url::from_str(HTTP_STR_URL).unwrap()));
     assert_eq!(epl.file_name, None);
 }
@@ -134,7 +136,7 @@ fn external_player_link_youtube() {
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings::default();
-    let epl = ExternalPlayerLink::from((&stream, &streaming_server_url, &settings));
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
     assert_eq!(
         epl.playlist,
         Some(format!(
@@ -162,7 +164,163 @@ fn external_player_link_player_frame() {
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings::default();
-    let epl = ExternalPlayerLink::from((&stream, &streaming_server_url, &settings));
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
     assert_eq!(epl.playlist, None);
     assert_eq!(epl.file_name, None);
+}
+
+#[test]
+fn external_player_link_with_vlc_player() {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: Url::from_str("http://example.com/stream").unwrap(),
+        },
+        name: None,
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: Default::default(),
+    };
+
+    let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
+
+    let settings = Settings {
+        player_type: Some("vlc".to_string()),
+        streaming_server_url: Url::parse(STREAMING_SERVER_URL).unwrap(),
+        ..Default::default()
+    };
+
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
+
+    let open_player = epl.open_player.as_ref().unwrap();
+
+    assert_eq!(
+        open_player.android,
+        Some("intent://example.com/stream#Intent;package=org.videolan.vlc;type=video;scheme=https;end".to_string())
+    );
+    assert_eq!(
+        open_player.ios,
+        Some(
+            "vlc-x-callback://x-callback-url/stream?url=http%3A%2F%2Fexample.com%2Fstream"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn external_player_link_with_mxplayer() {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: Url::from_str("http://example.com/stream").unwrap(),
+        },
+        name: None,
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: Default::default(),
+    };
+
+    let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
+
+    let settings = Settings {
+        player_type: Some("mxplayer".to_string()),
+        streaming_server_url: Url::parse(STREAMING_SERVER_URL).unwrap(),
+        ..Default::default()
+    };
+
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
+
+    assert_eq!(
+        epl.open_player.unwrap().android,
+        Some("intent://example.com/stream#Intent;package=com.mxtech.videoplayer.ad;type=video;scheme=https;end".to_string())
+    );
+}
+
+#[test]
+fn external_player_link_with_justplayer() {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: Url::from_str("http://example.com/stream").unwrap(),
+        },
+        name: None,
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: Default::default(),
+    };
+
+    let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
+
+    let settings = Settings {
+        player_type: Some("justplayer".to_string()),
+        streaming_server_url: Url::parse(STREAMING_SERVER_URL).unwrap(),
+        ..Default::default()
+    };
+
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
+
+    assert_eq!(
+        epl.open_player.unwrap().android,
+        Some("intent://example.com/stream#Intent;package=com.brouken.player;type=video;scheme=https;end".to_string())
+    );
+}
+
+#[test]
+fn external_player_link_with_outplayer() {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: Url::from_str("http://example.com/stream").unwrap(),
+        },
+        name: None,
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: Default::default(),
+    };
+
+    let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
+
+    let settings = Settings {
+        player_type: Some("outplayer".to_string()),
+        streaming_server_url: Url::parse(STREAMING_SERVER_URL).unwrap(),
+        ..Default::default()
+    };
+
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
+
+    assert_eq!(
+        epl.open_player.unwrap().ios,
+        Some("outplayer://example.com/stream".to_string())
+    );
+}
+
+#[test]
+fn external_player_link_with_infuse() {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: Url::from_str("http://example.com/stream").unwrap(),
+        },
+        name: None,
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: Default::default(),
+    };
+
+    let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
+
+    let settings = Settings {
+        player_type: Some("infuse".to_string()),
+        streaming_server_url: Url::parse(STREAMING_SERVER_URL).unwrap(),
+        ..Default::default()
+    };
+
+    let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
+
+    let open_player = epl.open_player.as_ref().unwrap();
+
+    assert_eq!(
+        open_player.ios,
+        Some("infuse://x-callback-url/play?url=http%3A%2F%2Fexample.com%2Fstream".to_string())
+    );
 }

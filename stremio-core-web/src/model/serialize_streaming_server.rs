@@ -1,15 +1,16 @@
-use crate::model::deep_links_ext::DeepLinksExt;
+#[cfg(feature = "wasm")]
 use gloo_utils::format::JsValueSerdeExt;
 use model::DownloadInfoWithDeepLinks;
 use serde::Serialize;
 use stremio_core::deep_links::{DownloadDeepLinks, MetaItemDeepLinks};
 use stremio_core::models::common::Loadable;
-use stremio_core::models::streaming_server::{PlaybackDevice, Selected, StreamingServer};
+use stremio_core::models::streaming_server::{PlaybackDevice, Selected};
 use stremio_core::runtime::EnvError;
 use stremio_core::types::addon::ResourcePath;
 use stremio_core::types::resource::Stream;
 use stremio_core::types::streaming_server::{DeviceInfo, NetworkInfo, Settings, Statistics};
 use url::Url;
+#[cfg(feature = "wasm")]
 use wasm_bindgen::JsValue;
 
 mod model {
@@ -44,6 +45,11 @@ mod model {
         pub downloads: Option<&'a Loadable<Vec<DownloadInfoWithDeepLinks<'a>>, EnvError>>,
     }
 }
+#[cfg(feature = "wasm")]
+pub fn serialize_streaming_server(
+    streaming_server: &stremio_core::models::streaming_server::StreamingServer,
+) -> JsValue {
+    use crate::model::deep_links_ext::DeepLinksExt;
 
 pub fn serialize_streaming_server(streaming_server: &StreamingServer) -> JsValue {
     let downloads_loadable_with_deep_links =
@@ -74,6 +80,7 @@ pub fn serialize_streaming_server(streaming_server: &StreamingServer) -> JsValue
                 Loadable::Loading => Loadable::Loading,
                 Loadable::Err(err) => Loadable::Err(err.clone()),
             });
+};
 
     <JsValue as JsValueSerdeExt>::from_serde(&model::StreamingServer {
         selected: &streaming_server.selected,

@@ -1,6 +1,8 @@
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::search_history::SearchHistoryBucket;
+use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::{
     constants::{LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY},
@@ -23,9 +25,10 @@ use stremio_derive::Model;
 
 fn user_fixture() -> User {
     User {
-        id: "user_id".to_owned(),
+        id: "user_id".into(),
         email: "user_email".to_owned(),
         fb_id: None,
+        apple_id: None,
         avatar: None,
         last_modified: TestEnv::now(),
         date_registered: TestEnv::now(),
@@ -37,6 +40,7 @@ fn user_fixture() -> User {
             marketing: true,
             from: Some("tests".to_owned()),
         },
+        ..Default::default()
     }
 }
 
@@ -107,6 +111,8 @@ fn actionctx_authenticate_login() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -130,7 +136,7 @@ fn actionctx_authenticate_login() {
     assert_eq!(
         runtime.model().unwrap().ctx.library,
         LibraryBucket {
-            uid: Some("user_id".to_string()),
+            uid: Some("user_id".into()),
             ..Default::default()
         },
         "library updated successfully in memory"
@@ -150,7 +156,7 @@ fn actionctx_authenticate_login() {
                 .unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "recent library updated successfully in storage"
     );
     assert_eq!(
@@ -158,7 +164,7 @@ fn actionctx_authenticate_login() {
             STORAGE.read().unwrap().get(LIBRARY_STORAGE_KEY).unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "library updated successfully in storage"
     );
     assert_eq!(
@@ -248,6 +254,8 @@ fn actionctx_authenticate_login_with_token() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -269,7 +277,7 @@ fn actionctx_authenticate_login_with_token() {
     assert_eq!(
         runtime.model().unwrap().ctx.library,
         LibraryBucket {
-            uid: Some("user_id".to_string()),
+            uid: Some("user_id".into()),
             ..Default::default()
         },
         "library updated successfully in memory"
@@ -289,7 +297,7 @@ fn actionctx_authenticate_login_with_token() {
                 .unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "recent library updated successfully in storage"
     );
     assert_eq!(
@@ -297,7 +305,7 @@ fn actionctx_authenticate_login_with_token() {
             STORAGE.read().unwrap().get(LIBRARY_STORAGE_KEY).unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "library updated successfully in storage"
     );
     assert_eq!(
@@ -388,6 +396,8 @@ fn actionctx_authenticate_facebook() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -409,7 +419,7 @@ fn actionctx_authenticate_facebook() {
     assert_eq!(
         runtime.model().unwrap().ctx.library,
         LibraryBucket {
-            uid: Some("user_id".to_string()),
+            uid: Some("user_id".into()),
             ..Default::default()
         },
         "library updated successfully in memory"
@@ -429,7 +439,7 @@ fn actionctx_authenticate_facebook() {
                 .unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "recent library updated successfully in storage"
     );
     assert_eq!(
@@ -437,7 +447,7 @@ fn actionctx_authenticate_facebook() {
             STORAGE.read().unwrap().get(LIBRARY_STORAGE_KEY).unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "library updated successfully in storage"
     );
     assert_eq!(
@@ -451,6 +461,150 @@ fn actionctx_authenticate_facebook() {
             url: "https://api.strem.io/api/authWithFacebook".to_owned(),
             method: "POST".to_owned(),
             body: "{\"type\":\"Auth\",\"type\":\"Facebook\",\"token\":\"access_token\"}".to_owned(),
+            ..Default::default()
+        },
+        "Login request has been sent"
+    );
+    assert_eq!(
+        REQUESTS.read().unwrap().get(1).unwrap().to_owned(),
+        Request {
+            url: "https://api.strem.io/api/addonCollectionGet".to_owned(),
+            method: "POST".to_owned(),
+            body: "{\"type\":\"AddonCollectionGet\",\"authKey\":\"auth_key\",\"update\":true}"
+                .to_owned(),
+            ..Default::default()
+        },
+        "AddonCollectionGet request has been sent"
+    );
+    assert_eq!(
+        REQUESTS.read().unwrap().get(2).unwrap().to_owned(),
+        Request {
+            url: "https://api.strem.io/api/datastoreGet".to_owned(),
+            method: "POST".to_owned(),
+            body:
+                "{\"authKey\":\"auth_key\",\"collection\":\"libraryItem\",\"ids\":[],\"all\":true}"
+                    .to_owned(),
+            ..Default::default()
+        },
+        "DatastoreGet request has been sent"
+    );
+}
+
+#[test]
+fn actionctx_authenticate_apple() {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            Request {
+                url, method, body, ..
+            } if url == "https://api.strem.io/api/authWithApple"
+                && method == "POST"
+                && body == "{\"type\":\"Auth\",\"type\":\"Apple\",\"token\":\"access_token\",\"sub\":\"sub_id\",\"email\":\"user_email\",\"name\":\"user_name\"}" =>
+            {
+                future::ok(Box::new(APIResult::Ok(auth_response_fixture())) as Box<dyn Any + Send>).boxed_env()
+            }
+            Request {
+                url, method, body, ..
+            } if url == "https://api.strem.io/api/addonCollectionGet"
+                && method == "POST"
+                && body == "{\"type\":\"AddonCollectionGet\",\"authKey\":\"auth_key\",\"update\":true}" =>
+            {
+                future::ok(Box::new(APIResult::Ok(
+                    CollectionResponse {
+                        addons: vec![],
+                        last_modified: TestEnv::now(),
+                    },)
+                ) as Box<dyn Any + Send>).boxed_env()
+            }
+            Request {
+                url, method, body, ..
+            } if url == "https://api.strem.io/api/datastoreGet"
+                && method == "POST"
+                && body == "{\"authKey\":\"auth_key\",\"collection\":\"libraryItem\",\"ids\":[],\"all\":true}" =>
+            {
+                future::ok(Box::new(APIResult::Ok(LibraryItemsResponse::new(),)) as Box<dyn Any + Send>).boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    let ctx = Ctx::new(
+        Profile::default(),
+        LibraryBucket::default(),
+        StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
+        NotificationsBucket::new::<TestEnv>(None, vec![]),
+        SearchHistoryBucket::default(),
+        DismissedEventsBucket::default(),
+    );
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::Authenticate(AuthRequest::Apple {
+                token: "access_token".into(),
+                sub: "sub_id".into(),
+                email: "user_email".into(),
+                name: "user_name".into(),
+            })),
+        })
+    });
+    assert_eq!(
+        runtime.model().unwrap().ctx.profile,
+        profile_fixture(),
+        "profile updated successfully in memory"
+    );
+    assert_eq!(
+        runtime.model().unwrap().ctx.library,
+        LibraryBucket {
+            uid: Some("user_id".into()),
+            ..Default::default()
+        },
+        "library updated successfully in memory"
+    );
+    assert_eq!(
+        serde_json::from_str::<Profile>(STORAGE.read().unwrap().get(PROFILE_STORAGE_KEY).unwrap())
+            .unwrap(),
+        profile_fixture(),
+        "profile updated successfully in storage"
+    );
+    assert_eq!(
+        serde_json::from_str::<LibraryBucket>(
+            STORAGE
+                .read()
+                .unwrap()
+                .get(LIBRARY_RECENT_STORAGE_KEY)
+                .unwrap()
+        )
+        .unwrap(),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
+        "recent library updated successfully in storage"
+    );
+    assert_eq!(
+        serde_json::from_str::<LibraryBucket>(
+            STORAGE.read().unwrap().get(LIBRARY_STORAGE_KEY).unwrap()
+        )
+        .unwrap(),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
+        "library updated successfully in storage"
+    );
+    assert_eq!(
+        REQUESTS.read().unwrap().len(),
+        3,
+        "Three requests have been sent"
+    );
+    assert_eq!(
+        REQUESTS.read().unwrap().first().unwrap().to_owned(),
+        Request {
+            url: "https://api.strem.io/api/authWithApple".to_owned(),
+            method: "POST".to_owned(),
+            body: "{\"type\":\"Auth\",\"type\":\"Apple\",\"token\":\"access_token\",\"sub\":\"sub_id\",\"email\":\"user_email\",\"name\":\"user_name\"}".to_owned(),
             ..Default::default()
         },
         "Login request has been sent"
@@ -528,6 +682,8 @@ fn actionctx_authenticate_register() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
         DismissedEventsBucket::default(),
@@ -556,7 +712,7 @@ fn actionctx_authenticate_register() {
     assert_eq!(
         runtime.model().unwrap().ctx.library,
         LibraryBucket {
-            uid: Some("user_id".to_string()),
+            uid: Some("user_id".into()),
             ..Default::default()
         },
         "library updated successfully in memory"
@@ -576,7 +732,7 @@ fn actionctx_authenticate_register() {
                 .unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "recent library updated successfully in storage"
     );
     assert_eq!(
@@ -584,7 +740,7 @@ fn actionctx_authenticate_register() {
             STORAGE.read().unwrap().get(LIBRARY_STORAGE_KEY).unwrap()
         )
         .unwrap(),
-        LibraryBucket::new(Some("user_id".to_owned()), vec![]),
+        LibraryBucket::new(Some("user_id".into()), vec![]),
         "library updated successfully in storage"
     );
     assert_eq!(

@@ -16,6 +16,17 @@ impl<R, E> Default for Loadable<R, E> {
 
 impl<R, E> Loadable<R, E> {
     #[inline]
+    pub fn map<U, F>(self, f: F) -> Loadable<U, E>
+    where
+        F: FnOnce(R) -> U,
+    {
+        match self {
+            Loadable::Loading => Loadable::Loading,
+            Loadable::Ready(ready) => Loadable::Ready(f(ready)),
+            Loadable::Err(err) => Loadable::Err(err),
+        }
+    }
+    #[inline]
     pub fn is_ready(&self) -> bool {
         matches!(self, Loadable::Ready(_))
     }
@@ -68,6 +79,27 @@ impl<R, E> Loadable<R, E> {
         match self {
             Self::Loading => {}
             _ => panic!("{}", msg),
+        }
+    }
+
+    #[inline]
+    pub fn map_ready<F, U>(self, f: F) -> Loadable<U, E>
+    where
+        F: FnOnce(R) -> U,
+    {
+        match self {
+            Loadable::Err(e) => Loadable::Err(e),
+            Loadable::Ready(r) => Loadable::Ready(f(r)),
+            Loadable::Loading => Loadable::Loading,
+        }
+    }
+}
+
+impl<R, E> From<Result<R, E>> for Loadable<R, E> {
+    fn from(result: Result<R, E>) -> Self {
+        match result {
+            Ok(x) => Loadable::Ready(x),
+            Err(err) => Loadable::Err(err),
         }
     }
 }
