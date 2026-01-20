@@ -727,9 +727,20 @@ impl From<(&DownloadInfo, &Url)> for Stream {
 
         let source = StreamSource::Url { url };
 
+        let subtitles: Vec<Subtitles> = download_info
+            .subtitles
+            .iter()
+            .map(|external_sub| Subtitles {
+                id: external_sub.id.clone(),
+                lang: external_sub.lang.clone(),
+                url: external_sub.url.clone(),
+            })
+            .collect();
+
         Stream {
             source,
             name: download_info.file_name.clone(),
+            subtitles,
             ..Default::default()
         }
     }
