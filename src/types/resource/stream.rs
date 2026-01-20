@@ -21,7 +21,7 @@ use crate::{
     constants::{BASE64, URI_COMPONENT_ENCODE_SET, YOUTUBE_ADDON_ID_PREFIX},
     types::{
         resource::Subtitles,
-        streaming_server::{ArchiveStreamBody, ArchiveStreamOptions, FtpStreamBody, DownloadInfo},
+        streaming_server::{ArchiveStreamBody, ArchiveStreamOptions, DownloadInfo, FtpStreamBody},
         streams::StreamSourceTrait,
         torrent::InfoHash,
     },
@@ -134,16 +134,58 @@ impl Stream {
 
     pub fn download_url(&self) -> Option<String> {
         match &self.source {
-            StreamSource::Url { url } if url.scheme() == "magnet" => {
-                self.magnet_url().map(|magnet_url| magnet_url.to_string())
-            }
+            StreamSource::Url { url } if url.scheme() == "magnet" => Magnet::new(url.as_str())
+                .ok()
+                .map(|magnet| magnet.to_string()),
             StreamSource::Url { url } => Some(url.to_string()),
-            // we do not support RAR & Zip at this point!
-            StreamSource::Rar { .. } | StreamSource::Zip { .. } => None,
-            StreamSource::Torrent { .. } => {
-                self.magnet_url().map(|magnet_url| magnet_url.to_string())
+            StreamSource::Rar { urls, .. }
+            | StreamSource::Zip { urls, .. }
+            | StreamSource::Zip7 { urls, .. }
+            | StreamSource::Tgz { urls, .. }
+            | StreamSource::Tar { urls, .. } => {
+                urls.first().map(|archive_url| archive_url.url.to_string())
             }
-            StreamSource::YouTube { .. } => self.youtube_url(),
+            StreamSource::Nzb { nzb_url, .. } => Some(nzb_url.to_string()),
+            StreamSource::Torrent {
+                info_hash,
+                announce,
+                ..
+            } => {
+                let torrent_magnet = Magnet {
+                    dn: self.name.clone(),
+                    hash_type: Some("btih".to_string()),
+                    xt: Some(hex::encode(info_hash)),
+                    xl: None,
+                    tr: announce
+                        .iter()
+                        .map(|tracker| {
+                            tracker
+                                .strip_prefix("tracker:")
+                                .map(ToString::to_string)
+                                .unwrap_or_else(|| tracker.to_owned())
+                        })
+                        .map(|tracker| {
+                            tracker
+                                .strip_prefix("dht:")
+                                .map(ToString::to_string)
+                                .unwrap_or_else(|| tracker.to_owned())
+                        })
+                        .map(|tracker| {
+                            utf8_percent_encode(&tracker, URI_COMPONENT_ENCODE_SET).to_string()
+                        })
+                        .collect::<Vec<String>>(),
+                    kt: None,
+                    ws: None,
+                    acceptable_source: None,
+                    mt: None,
+                    xs: None,
+                };
+                Some(torrent_magnet.to_string())
+            }
+            StreamSource::YouTube { yt_id } => Some(format!(
+                "https://youtube.com/watch?v={}",
+                utf8_percent_encode(yt_id.as_str(), URI_COMPONENT_ENCODE_SET)
+            )),
             StreamSource::External { external_url, .. } => {
                 external_url.as_ref().map(|url| url.to_string())
             }
@@ -650,6 +692,9 @@ impl Stream {
                 tizen_url,
                 webos_url,
             })),
+            (_, StreamSource::None) => {
+                Err(EnvError::Other("Cannot convert StreamSource::None".into()))
+            }
         }
     }
 

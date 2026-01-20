@@ -22,14 +22,13 @@ mod model {
     };
 
     use crate::env::WebEnv;
-    use crate::model::deep_links_ext::DeepLinksExt;
     use url::Url;
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct SerializedProfile<'a> {
         #[serde(flatten)]
-        pub profile: &'a Profile,
+        pub profile: &'a Profile<'a>,
         pub has_premium: bool,
     }
 
