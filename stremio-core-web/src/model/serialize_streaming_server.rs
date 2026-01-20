@@ -51,33 +51,34 @@ pub fn serialize_streaming_server(
 ) -> JsValue {
     use crate::model::deep_links_ext::DeepLinksExt;
 
-    let downloads_loadable_with_deep_links = streaming_server.downloads.as_ref().map(
-        |downloads_loadable| match downloads_loadable {
-            Loadable::Ready(downloads) => {
-                let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> =
-                    downloads
-                        .iter()
-                        .map(|download_info| {
-                            let stream = streaming_server.base_url.as_ref().map(
-                                |streaming_server_url| {
-                                    Stream::from((download_info, streaming_server_url))
-                                },
-                            );
-                            let deep_links =
-                                DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
-                            DownloadInfoWithDeepLinks {
-                                download_info,
-                                deep_links,
-                            }
-                        })
-                        .collect();
-                Loadable::Ready(downloads_with_deep_links)
-            }
-            Loadable::Loading => Loadable::Loading,
-            Loadable::Err(err) => Loadable::Err(err.clone()),
-        },
-    );
-
+    let downloads_loadable_with_deep_links =
+        streaming_server
+            .downloads
+            .as_ref()
+            .map(|downloads_loadable| match downloads_loadable {
+                Loadable::Ready(downloads) => {
+                    let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> =
+                        downloads
+                            .iter()
+                            .map(|download_info| {
+                                let stream = streaming_server.base_url.as_ref().map(
+                                    |streaming_server_url| {
+                                        Stream::from((download_info, streaming_server_url))
+                                    },
+                                );
+                                let deep_links =
+                                    DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
+                                DownloadInfoWithDeepLinks {
+                                    download_info,
+                                    deep_links,
+                                }
+                            })
+                            .collect();
+                    Loadable::Ready(downloads_with_deep_links)
+                }
+                Loadable::Loading => Loadable::Loading,
+                Loadable::Err(err) => Loadable::Err(err.clone()),
+            });
 
     <JsValue as JsValueSerdeExt>::from_serde(&model::StreamingServer {
         selected: &streaming_server.selected,
