@@ -1408,7 +1408,7 @@ mod test {
             });
 
             // setup storage for migration
-            set_profile_and_schema_version(&profile_before, 18);
+            set_profile_and_schema_version(&profile_before, 17);
 
             // migrate storage
             migrate_storage_schema_to_v18::<TestEnv>()
