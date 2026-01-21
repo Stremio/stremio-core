@@ -165,6 +165,7 @@ pub enum Event {
     StreamPresetsPushedToStorage {
         uid: UID,
     },
+    StreamPresetsPushedToAPI,
     Error {
         error: CtxError,
         source: Box<Event>,

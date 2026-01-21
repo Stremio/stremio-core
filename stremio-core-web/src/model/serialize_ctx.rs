@@ -41,7 +41,8 @@ mod model {
     pub struct CtxStreamPreset<'a> {
         pub id: &'a String,
         pub name: &'a String,
-        pub keywords: &'a Vec<String>,
+        pub include: &'a Vec<String>,
+        pub exclude: &'a Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub selected: Option<bool>,
     }
@@ -145,17 +146,13 @@ mod model {
                     .stream_presets
                     .presets
                     .iter()
-                    .map(|preset| CtxStreamPreset {
-                        id: &preset.id,
+                    .sorted_by(|(_, a), (_, b)| Ord::cmp(&a.name, &b.name))
+                    .map(|(id, preset)| CtxStreamPreset {
+                        id,
                         name: &preset.name,
-                        keywords: &preset.keywords,
-                        selected: Some(
-                            ctx.stream_presets
-                                .active_preset_id
-                                .as_ref()
-                                .map(|id| id == &preset.id)
-                                .unwrap_or(false),
-                        ),
+                        include: &preset.include,
+                        exclude: &preset.exclude,
+                        selected: Some(preset.selected),
                     })
                     .collect(),
                 notifications: Notifications {

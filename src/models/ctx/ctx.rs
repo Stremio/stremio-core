@@ -168,8 +168,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.status,
                     msg,
                 );
-                let stream_presets_effects =
-                    update_stream_presets::<E>(&mut self.stream_presets, &self.status, msg);
+                let stream_presets_effects = update_stream_presets::<E>(
+                    &mut self.stream_presets,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 self.status = CtxStatus::Ready;
                 Effects::msg(Msg::Event(Event::UserLoggedOut { uid }))
                     .unchanged()
@@ -220,8 +224,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
                 let events_effects =
                     update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
-                let stream_presets_effects =
-                    update_stream_presets::<E>(&mut self.stream_presets, &self.status, msg);
+                let stream_presets_effects = update_stream_presets::<E>(
+                    &mut self.stream_presets,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 let ctx_effects = match &self.status {
                     CtxStatus::Loading(loading_auth_request)
                         if loading_auth_request == auth_request =>
@@ -330,8 +338,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
                 let events_effects =
                     update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
-                let stream_presets_effects =
-                    update_stream_presets::<E>(&mut self.stream_presets, &self.status, msg);
+                let stream_presets_effects = update_stream_presets::<E>(
+                    &mut self.stream_presets,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)

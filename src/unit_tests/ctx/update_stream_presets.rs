@@ -57,6 +57,7 @@ fn test_create_stream_preset() {
             action: Action::Ctx(ActionCtx::CreateStreamPreset(
                 "HD".to_string(),
                 vec!["1080p".to_string(), "720p".to_string()],
+                vec!["cam".to_string()],
             )),
         })
     });
@@ -67,14 +68,17 @@ fn test_create_stream_preset() {
         1,
         "One preset should be created"
     );
+    let preset = model.ctx.stream_presets.presets.get("hd").unwrap();
+    assert_eq!(preset.name, "HD", "Preset name should be HD");
     assert_eq!(
-        model.ctx.stream_presets.presets[0].name, "HD",
-        "Preset name should be HD"
+        preset.include,
+        vec!["1080p", "720p"],
+        "Preset should have correct include patterns"
     );
     assert_eq!(
-        model.ctx.stream_presets.presets[0].keywords,
-        vec!["1080p", "720p"],
-        "Preset should have correct keywords"
+        preset.exclude,
+        vec!["cam"],
+        "Preset should have correct exclude patterns"
     );
 }
 
@@ -88,11 +92,12 @@ fn test_delete_stream_preset() {
 
     let profile = Profile::default();
     let mut stream_presets = StreamPresetsBucket::default();
-    stream_presets.create_preset("HD".to_string());
-    let preset_id = stream_presets.presets[0].id.clone();
-    if let Some(preset) = stream_presets.presets.last_mut() {
-        preset.keywords = vec!["1080p".to_string(), "720p".to_string()];
-    }
+    stream_presets.create_preset(
+        "HD".to_string(),
+        vec!["1080p".to_string(), "720p".to_string()],
+        vec![],
+    );
+    let preset_id = "hd".to_string();
     stream_presets.select_preset(&preset_id);
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
@@ -145,11 +150,12 @@ fn test_select_stream_preset() {
 
     let profile = Profile::default();
     let mut stream_presets = StreamPresetsBucket::default();
-    stream_presets.create_preset("HD".to_string());
-    let preset_id = stream_presets.presets[0].id.clone();
-    if let Some(preset) = stream_presets.presets.last_mut() {
-        preset.keywords = vec!["1080p".to_string(), "720p".to_string()];
-    }
+    stream_presets.create_preset(
+        "HD".to_string(),
+        vec!["1080p".to_string(), "720p".to_string()],
+        vec![],
+    );
+    let preset_id = "hd".to_string();
     stream_presets.select_preset(&preset_id);
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
@@ -177,98 +183,206 @@ fn test_select_stream_preset() {
     );
 
     let model = runtime.model().unwrap();
-    assert_eq!(
-        model.ctx.stream_presets.active_preset_id,
-        Some(preset_id),
+    assert!(
+        model.ctx.stream_presets.has_active_preset(),
         "Preset should be selected"
+    );
+    assert!(
+        model.ctx.stream_presets.presets.get("hd").unwrap().selected,
+        "HD preset should be selected"
     );
 }
 
 #[test]
-fn test_stream_filtering_with_preset() {
+fn test_stream_filtering_with_include() {
+    use crate::types::resource::StreamSource;
+
     let mut streams = vec![
         Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.mp4".to_owned()),
                 ..Default::default()
             },
-            ..Default::default()
         },
         Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.1080p.mkv".to_owned()),
                 ..Default::default()
             },
-            ..Default::default()
         },
         Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.720p.mkv".to_owned()),
                 ..Default::default()
             },
-            ..Default::default()
         },
         Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.4k.mkv".to_owned()),
                 ..Default::default()
             },
-            ..Default::default()
         },
     ];
 
     let mut stream_presets = StreamPresetsBucket::default();
-    stream_presets.create_preset("HD".to_string());
-    let preset_id = stream_presets.presets[0].id.clone();
-    if let Some(preset) = stream_presets.presets.last_mut() {
-        preset.keywords = vec!["1080p".to_string(), "4k".to_string()];
-    }
+    stream_presets.create_preset(
+        "HD".to_string(),
+        vec!["1080p".to_string(), "4k".to_string()],
+        vec![],
+    );
+    let preset_id = "hd".to_string();
     stream_presets.select_preset(&preset_id);
 
     filter_streams_by_preset(&mut streams, &stream_presets, true);
 
     // Should only have streams containing "1080p" or "4k" keywords
     assert_eq!(streams.len(), 2, "Should filter to 2 streams");
+}
 
-    // Check that the remaining streams contain the keywords
+#[test]
+fn test_stream_filtering_with_exclude() {
+    use crate::types::resource::StreamSource;
+
+    let mut streams = vec![
+        Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.1080p.cam.mkv".to_owned()),
+                ..Default::default()
+            },
+        },
+        Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.1080p.bluray.mkv".to_owned()),
+                ..Default::default()
+            },
+        },
+        Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.720p.hdts.mkv".to_owned()),
+                ..Default::default()
+            },
+        },
+    ];
+
+    let mut stream_presets = StreamPresetsBucket::default();
+    stream_presets.create_preset(
+        "Quality".to_string(),
+        vec![],
+        vec!["cam".to_string(), "hdts".to_string()],
+    );
+    let preset_id = "quality".to_string();
+    stream_presets.select_preset(&preset_id);
+
+    filter_streams_by_preset(&mut streams, &stream_presets, true);
+
+    // Should exclude streams with "cam" or "hdts"
+    assert_eq!(streams.len(), 1, "Should filter to 1 stream");
     assert!(
         streams[0]
             .behavior_hints
             .filename
             .as_ref()
             .unwrap()
-            .contains("1080p")
-            || streams[0]
-                .behavior_hints
-                .filename
-                .as_ref()
-                .unwrap()
-                .contains("4k"),
-        "First stream should contain preset keyword"
+            .contains("bluray"),
+        "Only bluray stream should remain"
     );
+}
 
+#[test]
+fn test_stream_filtering_with_include_and_exclude() {
+    use crate::types::resource::StreamSource;
+
+    let mut streams = vec![
+        Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.1080p.cam.mkv".to_owned()),
+                ..Default::default()
+            },
+        },
+        Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.1080p.bluray.mkv".to_owned()),
+                ..Default::default()
+            },
+        },
+        Stream {
+            source: StreamSource::default(),
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: crate::types::resource::StreamBehaviorHints {
+                filename: Some("movie.720p.bluray.mkv".to_owned()),
+                ..Default::default()
+            },
+        },
+    ];
+
+    let mut stream_presets = StreamPresetsBucket::default();
+    stream_presets.create_preset(
+        "HD Quality".to_string(),
+        vec!["1080p".to_string()],
+        vec!["cam".to_string()],
+    );
+    let preset_id = "hd_quality".to_string();
+    stream_presets.select_preset(&preset_id);
+
+    filter_streams_by_preset(&mut streams, &stream_presets, true);
+
+    // Should include only 1080p streams but exclude cam
+    assert_eq!(streams.len(), 1, "Should filter to 1 stream");
     assert!(
-        streams[1]
+        streams[0]
             .behavior_hints
             .filename
             .as_ref()
             .unwrap()
-            .contains("1080p")
-            || streams[1]
-                .behavior_hints
-                .filename
-                .as_ref()
-                .unwrap()
-                .contains("4k"),
-        "Second stream should contain preset keyword"
-    );
-
-    // Verify that streams without keywords are filtered out
-    assert!(
-        !streams.iter().any(
-            |s| s.behavior_hints.filename.as_ref().unwrap().contains("720p")
-                || s.behavior_hints.filename.as_ref().unwrap() == "movie.mp4"
-        ),
-        "Streams without preset keywords should be filtered out"
+            .contains("1080p.bluray"),
+        "Only 1080p.bluray stream should remain"
     );
 }

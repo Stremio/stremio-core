@@ -308,6 +308,12 @@ pub trait Env {
                         .await?;
                     schema_version = 21;
                 }
+                if schema_version == 21 {
+                    migrate_storage_schema_to_v22::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 22;
+                }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
                         "Storage schema version must be upgraded from {} to {}",
@@ -750,6 +756,12 @@ fn migrate_storage_schema_to_v20<E: Env>() -> TryEnvFuture<()> {
 fn migrate_storage_schema_to_v21<E: Env>() -> TryEnvFuture<()> {
     E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&21)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v22<E: Env>() -> TryEnvFuture<()> {
+    E::set_storage::<()>(STREAM_PRESETS_STORAGE_KEY, None)
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&22)))
         .boxed_env()
 }
 

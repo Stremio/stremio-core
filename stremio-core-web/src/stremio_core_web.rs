@@ -26,8 +26,8 @@ use stremio_core::{
         resource::{Stream, StreamSource},
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
-        streams::StreamsBucket,
         stream_presets::StreamPresetsBucket,
+        streams::StreamsBucket,
     },
 };
 
