@@ -1151,8 +1151,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "stremio-core-web"
-version = "0.51.1"
+name = "stremio-core-web-premium"
+version = "0.2.0"
 dependencies = [
  "boolinator",
  "chrono",
