@@ -9,7 +9,7 @@ use flate2::{
     write::{ZlibDecoder, ZlibEncoder},
     Compression,
 };
-use magnet_url::Magnet;
+use magnet_url::{Magnet, MagnetBuilder};
 use percent_encoding::utf8_percent_encode;
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
 use serde_with::{serde_as, DefaultOnNull, VecSkipError};
@@ -151,35 +151,29 @@ impl Stream {
                 announce,
                 ..
             } => {
-                let torrent_magnet = Magnet {
-                    dn: self.name.clone(),
-                    hash_type: Some("btih".to_string()),
-                    xt: Some(hex::encode(info_hash)),
-                    xl: None,
-                    tr: announce
-                        .iter()
-                        .map(|tracker| {
-                            tracker
-                                .strip_prefix("tracker:")
-                                .map(ToString::to_string)
-                                .unwrap_or_else(|| tracker.to_owned())
-                        })
-                        .map(|tracker| {
-                            tracker
-                                .strip_prefix("dht:")
-                                .map(ToString::to_string)
-                                .unwrap_or_else(|| tracker.to_owned())
-                        })
-                        .map(|tracker| {
-                            utf8_percent_encode(&tracker, URI_COMPONENT_ENCODE_SET).to_string()
-                        })
-                        .collect::<Vec<String>>(),
-                    kt: None,
-                    ws: None,
-                    acceptable_source: None,
-                    mt: None,
-                    xs: None,
-                };
+                let mut builder = MagnetBuilder::new()
+                    .hash_type("btih")
+                    .hash(&hex::encode(info_hash));
+
+                if let Some(name) = &self.name {
+                    builder = builder.display_name(name);
+                }
+
+                for tracker in announce.iter() {
+                    let tracker = tracker
+                        .strip_prefix("tracker:")
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| tracker.to_owned());
+                    let tracker = tracker
+                        .strip_prefix("dht:")
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| tracker.to_owned());
+                    let tracker =
+                        utf8_percent_encode(&tracker, URI_COMPONENT_ENCODE_SET).to_string();
+                    builder = builder.add_tracker(&tracker);
+                }
+
+                let torrent_magnet = builder.build();
                 Some(torrent_magnet.to_string())
             }
             StreamSource::YouTube { yt_id } => Some(format!(
