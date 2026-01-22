@@ -10,6 +10,7 @@ pub mod rating;
 pub mod resource;
 pub mod search_history;
 pub mod server_urls;
+pub mod stream_presets;
 pub mod streaming_server;
 pub mod streams;
 pub mod torrent;

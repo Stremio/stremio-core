@@ -108,6 +108,8 @@ pub enum Internal {
     NotificationsChanged,
     /// Content settings have changed
     ContentSettingsChanged,
+    /// Stream Presets have changed
+    StreamPresetsChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,

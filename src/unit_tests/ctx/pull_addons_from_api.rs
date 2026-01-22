@@ -11,6 +11,7 @@ use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::unit_tests::{
     default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE,
@@ -47,6 +48,7 @@ fn actionctx_pulladdonsfromapi() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -159,6 +161,7 @@ fn actionctx_pulladdonsfromapi_with_user() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

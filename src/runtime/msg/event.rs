@@ -46,6 +46,9 @@ pub enum Event {
     StreamsPushedToStorage {
         uid: UID,
     },
+    StreamFormatPreferencesPushedToStorage {
+        uid: UID,
+    },
     SearchHistoryPushedToStorage {
         uid: UID,
     },
@@ -162,6 +165,10 @@ pub enum Event {
     StreamingServerUrlsPushedToStorage {
         uid: UID,
     },
+    StreamPresetsPushedToStorage {
+        uid: UID,
+    },
+    StreamPresetsPushedToAPI,
     Error {
         error: CtxError,
         source: Box<Event>,

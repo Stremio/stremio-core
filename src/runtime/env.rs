@@ -3,6 +3,7 @@ use crate::constants::{
     CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
     LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY,
     SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    STREAM_PRESETS_STORAGE_KEY,
 };
 use crate::models::ctx::Ctx;
 use crate::models::streaming_server::StreamingServer;
@@ -306,6 +307,12 @@ pub trait Env {
                         .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
                         .await?;
                     schema_version = 21;
+                }
+                if schema_version == 21 {
+                    migrate_storage_schema_to_v22::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 22;
                 }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
@@ -749,6 +756,12 @@ fn migrate_storage_schema_to_v20<E: Env>() -> TryEnvFuture<()> {
 fn migrate_storage_schema_to_v21<E: Env>() -> TryEnvFuture<()> {
     E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&21)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v22<E: Env>() -> TryEnvFuture<()> {
+    E::set_storage::<()>(STREAM_PRESETS_STORAGE_KEY, None)
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&22)))
         .boxed_env()
 }
 
@@ -1380,7 +1393,6 @@ mod test {
             );
         }
     }
-
     #[tokio::test]
     async fn test_migration_from_17_to_18() {
         {
