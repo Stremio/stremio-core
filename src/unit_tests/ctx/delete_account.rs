@@ -36,7 +36,7 @@ fn actionctx_delete_account() {
         match request {
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/deleteUser"
+            } if url == "https://staging-api.strem.io/api/deleteUser"
                 && method == "POST"
                 && body == "{\"type\":\"DeleteAccount\",\"authKey\":\"auth_key\",\"password\":\"password\"}" =>
             {
@@ -134,7 +134,7 @@ fn actionctx_delete_account() {
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().to_owned(),
         Request {
-            url: "https://api.strem.io/api/deleteUser".to_owned(),
+            url: "https://staging-api.strem.io/api/deleteUser".to_owned(),
             method: "POST".to_owned(),
             body: "{\"type\":\"DeleteAccount\",\"authKey\":\"auth_key\",\"password\":\"password\"}"
                 .to_owned(),
