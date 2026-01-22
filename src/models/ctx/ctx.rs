@@ -152,8 +152,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let search_history_effects =
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let events_effects = update_events::<E>(
+                    &mut self.events,
+                    &mut self.dismissed_events,
+                    &self.status,
+                    msg,
+                );
                 let trakt_addon_effects = update_trakt_addon::<E>(
                     &mut self.trakt_addon,
                     &self.profile,
@@ -222,8 +226,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let search_history_effects =
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let events_effects = update_events::<E>(
+                    &mut self.events,
+                    &mut self.dismissed_events,
+                    &self.status,
+                    msg,
+                );
                 let stream_presets_effects = update_stream_presets::<E>(
                     &mut self.stream_presets,
                     &self.profile,
@@ -336,8 +344,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let search_history_effects =
                     update_search_history::<E>(&mut self.search_history, &self.status, msg);
-                let events_effects =
-                    update_events::<E>(&mut self.events, &mut self.dismissed_events, msg);
+                let events_effects = update_events::<E>(
+                    &mut self.events,
+                    &mut self.dismissed_events,
+                    &self.status,
+                    msg,
+                );
                 let stream_presets_effects = update_stream_presets::<E>(
                     &mut self.stream_presets,
                     &self.profile,

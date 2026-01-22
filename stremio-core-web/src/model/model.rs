@@ -21,6 +21,7 @@ use stremio_core::{
         local_search::LocalSearch,
         meta_details::MetaDetails,
         player::Player,
+        profiles_manager::ProfilesManager,
         streaming_server::StreamingServer,
     },
     runtime::Effects,
@@ -58,6 +59,7 @@ pub struct WebModel {
     pub addon_details: AddonDetails,
     pub streaming_server: StreamingServer,
     pub player: Player,
+    pub profiles_manager: ProfilesManager,
 }
 
 impl WebModel {
@@ -86,6 +88,7 @@ impl WebModel {
             InstalledAddonsWithFilters::new(&profile);
         let (streaming_server, streaming_server_effects) = StreamingServer::new::<WebEnv>(&profile);
         let (local_search, local_search_effects) = LocalSearch::new::<WebEnv>();
+        let (profiles_manager, profiles_manager_effects) = ProfilesManager::new();
 
         let model = WebModel {
             ctx: Ctx::new(
@@ -118,6 +121,7 @@ impl WebModel {
                 collect_seek_logs: true,
                 ..Default::default()
             },
+            profiles_manager,
         };
         (
             model,
@@ -128,7 +132,8 @@ impl WebModel {
                 .join(remote_addons_effects)
                 .join(installed_addons_effects)
                 .join(streaming_server_effects)
-                .join(local_search_effects),
+                .join(local_search_effects)
+                .join(profiles_manager_effects),
         )
     }
     pub fn get_state(&self, field: &WebModelField) -> JsValue {
@@ -195,6 +200,7 @@ impl WebModel {
             WebModelField::Player => {
                 serialize_player::<WebEnv>(&self.player, &self.ctx, &self.streaming_server)
             }
+            WebModelField::ProfilesManager => serialize_profiles_manager(&self.profiles_manager),
         }
     }
 }

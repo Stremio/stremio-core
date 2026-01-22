@@ -9,7 +9,7 @@ use derivative::Derivative;
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DefaultOnError, DefaultOnNull, DurationSeconds, NoneAsEmptyString};
 
-use crate::types::content_settings::PremiumPrefs;
+use crate::types::profile::PremiumPrefs;
 use crate::{constants::NEW_USER_DAYS, runtime::Env};
 
 #[serde_as]
@@ -115,6 +115,8 @@ pub struct User {
     pub premium_expire: Option<DateTime<Utc>>,
     #[serde(default)]
     pub premium_prefs: Option<PremiumPrefs>,
+    #[serde(rename = "parent_id")]
+    pub parent_id: Option<UserId>,
     #[serde(rename = "gdpr_consent")]
     pub gdpr_consent: GDPRConsent,
 }
@@ -123,5 +125,25 @@ impl User {
     pub fn is_new_user<E: Env + 'static>(&self) -> bool {
         let now = E::now();
         now.signed_duration_since(self.date_registered) < NEW_USER_DAYS
+    }
+
+    pub fn is_master_account(&self) -> bool {
+        self.parent_id.is_none()
+    }
+
+    pub fn is_profile_user(&self) -> bool {
+        self.parent_id.is_some()
+    }
+
+    pub fn has_premium<E: Env + 'static>(&self) -> bool {
+        self.premium_expire
+            .map(|expire| expire > E::now())
+            .unwrap_or(false)
+    }
+
+    pub fn get_profile_name(&self) -> Option<&String> {
+        let user_profiles = self.premium_prefs.as_ref()?.user_profiles.as_ref()?;
+        let user_id = self.id.0.as_str();
+        user_profiles.get(user_id)?.name.as_ref()
     }
 }

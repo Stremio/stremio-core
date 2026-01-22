@@ -3,9 +3,11 @@ use futures::FutureExt;
 
 use crate::constants::SEARCH_HISTORY_STORAGE_KEY;
 use crate::models::ctx::{CtxError, CtxStatus};
-use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal};
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::{runtime::msg::Msg, types::search_history::SearchHistoryBucket};
+use crate::runtime::{
+    msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg},
+    Effect, EffectFuture, Effects, Env, EnvFutureExt,
+};
+use crate::types::{profile::UserId, search_history::SearchHistoryBucket};
 
 pub fn update_search_history<E: Env + 'static>(
     search_history: &mut SearchHistoryBucket,
@@ -13,10 +15,9 @@ pub fn update_search_history<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_search_history = SearchHistoryBucket::default();
-            *search_history = next_search_history;
-            Effects::msg(Msg::Internal(Internal::SearchHistoryChanged))
+        Msg::Internal(Internal::Logout(_)) => reset_search_history(search_history, None),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            reset_search_history(search_history, Some(auth.user.id.to_owned()))
         }
         Msg::Action(Action::Ctx(ActionCtx::ClearSearchHistory)) => {
             search_history.items.clear();
@@ -30,9 +31,7 @@ pub fn update_search_history<E: Env + 'static>(
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
                 if loading_auth_request == auth_request =>
             {
-                let next_search_history = SearchHistoryBucket::new(Some(auth.user.id.to_owned()));
-                *search_history = next_search_history;
-                Effects::msg(Msg::Internal(Internal::SearchHistoryChanged))
+                reset_search_history(search_history, Some(auth.user.id.to_owned()))
             }
             _ => Effects::none().unchanged(),
         },
@@ -41,6 +40,12 @@ pub fn update_search_history<E: Env + 'static>(
         }
         _ => Effects::none().unchanged(),
     }
+}
+
+fn reset_search_history(search_history: &mut SearchHistoryBucket, uid: Option<UserId>) -> Effects {
+    let next_search_history = SearchHistoryBucket::new(uid);
+    *search_history = next_search_history;
+    Effects::msg(Msg::Internal(Internal::SearchHistoryChanged))
 }
 
 fn push_search_history_to_storage<E: Env + 'static>(

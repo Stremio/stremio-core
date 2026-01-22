@@ -165,6 +165,12 @@ pub enum Event {
     StreamingServerUrlsPushedToStorage {
         uid: UID,
     },
+    UserProfilesPushedToStorage {
+        uid: UID,
+    },
+    ProfileSwitched {
+        uid: UID,
+    },
     StreamPresetsPushedToStorage {
         uid: UID,
     },

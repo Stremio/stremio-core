@@ -8,7 +8,7 @@ use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
-use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
+use crate::types::profile::{Auth, AuthKey, GDPRConsent, PremiumPrefs, Profile, ProfileData, User};
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::stream_presets::StreamPresetsBucket;
@@ -406,6 +406,114 @@ fn actionctx_installaddon_already_installed() {
                 serde_json::from_str::<Profile>(data).unwrap().addons == vec![addon.to_owned()]
             }),
         "addons in storage not updated"
+    );
+    assert!(
+        REQUESTS.read().unwrap().is_empty(),
+        "No requests have been sent"
+    );
+}
+
+/// Test that authenticated premium user with can_manage_addons=false cannot install addons
+#[test]
+fn actionctx_installaddon_cannot_manage_addons() {
+    use std::collections::HashMap;
+
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+    let addon = Descriptor {
+        manifest: Manifest {
+            id: "id".into(),
+            version: Version::new(0, 0, 1),
+            name: "name".to_owned(),
+            contact_email: None,
+            description: None,
+            logo: None,
+            background: None,
+            types: vec![],
+            resources: vec![],
+            id_prefixes: None,
+            catalogs: vec![],
+            addon_catalogs: vec![],
+            behavior_hints: Default::default(),
+        },
+        transport_url: Url::parse("https://transport_url").unwrap(),
+        flags: Default::default(),
+    };
+
+    // Create user with can_manage_addons = false
+    let user_id = "user_id";
+    let mut user_profiles_map = HashMap::new();
+    user_profiles_map.insert(
+        user_id.to_string(),
+        ProfileData {
+            name: Some("Test User".to_owned()),
+            has_pin: None,
+            can_manage_addons: Some(false),
+            avatar: None,
+        },
+    );
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx::new(
+                Profile {
+                    auth: Some(Auth {
+                        key: AuthKey("auth_key".to_owned()),
+                        user: User {
+                            id: user_id.into(),
+                            email: "user_email".to_owned(),
+                            fb_id: None,
+                            apple_id: None,
+                            avatar: None,
+                            last_modified: TestEnv::now(),
+                            date_registered: TestEnv::now(),
+                            trakt: None,
+                            premium_expire: None,
+                            gdpr_consent: GDPRConsent {
+                                tos: true,
+                                privacy: true,
+                                marketing: true,
+                                from: Some("tests".to_owned()),
+                            },
+                            premium_prefs: Some(PremiumPrefs {
+                                catalog_weights: None,
+                                stream_presets: None,
+                                user_profiles: Some(user_profiles_map),
+                            }),
+                            ..Default::default()
+                        },
+                    }),
+                    addons: vec![],
+                    ..Default::default()
+                },
+                LibraryBucket::default(),
+                StreamsBucket::default(),
+                ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
+                ServerUrlsBucket::new::<TestEnv>(None),
+                NotificationsBucket::new::<TestEnv>(None, vec![]),
+                SearchHistoryBucket::default(),
+                DismissedEventsBucket::default(),
+            ),
+        },
+        vec![],
+        1000,
+    );
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::InstallAddon(addon.to_owned())),
+        })
+    });
+    // Addon should NOT be installed because can_manage_addons is false
+    assert_eq!(
+        runtime.model().unwrap().ctx.profile.addons,
+        vec![],
+        "addon should not be installed when can_manage_addons is false"
     );
     assert!(
         REQUESTS.read().unwrap().is_empty(),

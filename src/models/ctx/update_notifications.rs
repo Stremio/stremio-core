@@ -23,7 +23,7 @@ use crate::{
         addon::{AggrRequest, ExtraType},
         library::LibraryBucket,
         notifications::{NotificationItem, NotificationsBucket},
-        profile::Profile,
+        profile::{Profile, UserId},
         resource::{MetaItem, MetaItemId, VideoId},
     },
 };
@@ -123,37 +123,19 @@ pub fn update_notifications<E: Env + 'static>(
         )
         .unchanged(),
         Msg::Internal(Internal::Logout(_)) => {
-            let notification_catalogs_effects = eq_update(notification_catalogs, vec![]);
-            let next_notifications = NotificationsBucket::new::<E>(profile.uid(), vec![]);
-            let notifications_effects = if *notifications != next_notifications {
-                *notifications = next_notifications;
-                Effects::msg(Msg::Internal(Internal::NotificationsChanged))
-            } else {
-                Effects::none().unchanged()
-            };
-            notification_catalogs_effects
-                .join(notifications_effects)
-                .unchanged()
+            reset_notifications::<E>(notifications, notification_catalogs, None)
         }
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => reset_notifications::<E>(
+            notifications,
+            notification_catalogs,
+            Some(auth.user.id.to_owned()),
+        ),
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
             (CtxStatus::Loading(loading_auth_request), Ok(_))
                 if loading_auth_request == auth_request =>
             {
-                let notification_catalogs_effects = eq_update(notification_catalogs, vec![]);
-                let next_notifications = NotificationsBucket::new::<E>(profile.uid(), vec![]);
-                let notifications_effects = if *notifications != next_notifications {
-                    *notifications = next_notifications;
-                    Effects::msg(Msg::Internal(Internal::NotificationsChanged))
-                } else {
-                    Effects::none().unchanged()
-                };
-
-                let pull_notifications_effects =
-                    Effects::msg(Msg::Internal(Internal::PullNotifications)).unchanged();
-                notification_catalogs_effects
-                    .join(notifications_effects)
-                    .join(pull_notifications_effects)
-                    .unchanged()
+                reset_notifications::<E>(notifications, notification_catalogs, profile.uid())
+                    .join(Effects::msg(Msg::Internal(Internal::PullNotifications)).unchanged())
             }
             _ => Effects::none().unchanged(),
         },
@@ -341,6 +323,24 @@ fn update_notification_items<E: Env + 'static>(
             });
 
     eq_update(notification_items, next_notification_items)
+}
+
+fn reset_notifications<E: Env + 'static>(
+    notifications: &mut NotificationsBucket,
+    notification_catalogs: &mut Vec<ResourceLoadable<Vec<MetaItem>>>,
+    uid: Option<UserId>,
+) -> Effects {
+    let notification_catalogs_effects = eq_update(notification_catalogs, vec![]);
+    let next_notifications = NotificationsBucket::new::<E>(uid, vec![]);
+    let notifications_effects = if *notifications != next_notifications {
+        *notifications = next_notifications;
+        Effects::msg(Msg::Internal(Internal::NotificationsChanged))
+    } else {
+        Effects::none().unchanged()
+    };
+    notification_catalogs_effects
+        .join(notifications_effects)
+        .unchanged()
 }
 
 fn push_notifications_to_storage<E: Env + 'static>(notifications: &NotificationsBucket) -> Effect {
