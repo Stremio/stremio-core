@@ -26,6 +26,14 @@ mod model {
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
+    pub struct SerializedProfile<'a> {
+        #[serde(flatten)]
+        pub profile: &'a Profile<'a>,
+        pub has_premium: bool,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct Ctx<'a> {
         pub profile: Profile<'a>,
         pub content_settings: Vec<CtxContentSettings<'a>>,

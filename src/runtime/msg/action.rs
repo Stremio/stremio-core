@@ -185,6 +185,13 @@ pub enum ActionStreamingServer {
     CreateTorrent(CreateTorrentArgs),
     GetStatistics(StreamingServerStatisticsRequest),
     PlayOnDevice(PlayOnDeviceArgs),
+    GetDownloads,
+    GetDownloadById(String),
+    AddDownload(String),
+    PauseDownload(String),
+    ResumeDownload(String),
+    RemoveDownload(String),
+    OpenDownload(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]

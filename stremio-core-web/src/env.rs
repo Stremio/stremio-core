@@ -144,7 +144,8 @@ impl WebEnv {
                         StreamSource::Tar { .. } => "Tar",
                         StreamSource::Nzb { .. } => "Nzb",
                         StreamSource::External { .. } => "External",
-                        StreamSource::PlayerFrame { .. } => "PlayerFrame"
+                        StreamSource::PlayerFrame { .. } => "PlayerFrame",
+                        StreamSource::None { .. } =>  "None",
                     }
                 }),
             ),

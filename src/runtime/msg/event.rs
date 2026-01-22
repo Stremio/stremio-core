@@ -153,6 +153,9 @@ pub enum Event {
     PlayingOnDevice {
         device: String,
     },
+    DownloadAdded {
+        download_url: String,
+    },
     StreamingServerUrlsBucketChanged {
         uid: UID,
     },
