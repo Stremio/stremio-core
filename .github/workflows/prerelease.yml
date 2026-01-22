@@ -7,7 +7,7 @@ on:
 env:
   NODE_VERSION: 12
   WASM_PACK_VERSION: 0.13.1
-  RUST_VERSION: '1.77'
+  RUST_VERSION: "1.77"
 
 jobs:
   prerelease-stremio-core-web:
@@ -38,20 +38,20 @@ jobs:
       - name: Install NPM dependencies
         working-directory: stremio-core-web
         run: npm ci
-        
+
       - name: Build
         working-directory: stremio-core-web
         run: npm run build
-        
+
       - name: Package
         working-directory: stremio-core-web
         run: npm pack
-        
+
       - name: Upload build artifact to GitHub release assets
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: ./stremio-core-web/*.tgz
+          file: ./stremio-core-web-premium/*.tgz
           tag: ${{ github.ref }}
           overwrite: true
           file_glob: true
