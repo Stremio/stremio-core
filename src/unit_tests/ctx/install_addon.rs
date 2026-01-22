@@ -481,6 +481,7 @@ fn actionctx_installaddon_cannot_manage_addons() {
                             },
                             premium_prefs: Some(PremiumPrefs {
                                 catalog_weights: None,
+                                stream_presets: None,
                                 user_profiles: Some(user_profiles_map),
                             }),
                             ..Default::default()
@@ -492,6 +493,7 @@ fn actionctx_installaddon_cannot_manage_addons() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
