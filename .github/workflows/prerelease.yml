@@ -9,6 +9,9 @@ env:
   WASM_PACK_VERSION: 0.13.1
   RUST_VERSION: "1.77"
 
+permissions:
+  contents: write
+
 jobs:
   prerelease-stremio-core-web:
     if: ${{ startsWith(github.ref, 'refs/tags/stremio-core-web-premium-v') }}
