@@ -11,6 +11,7 @@ use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, PremiumPrefs, Profile, ProfileData, User};
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::types::True;
 use crate::unit_tests::{
@@ -59,6 +60,7 @@ fn actionctx_installaddon_install() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -168,6 +170,7 @@ fn actionctx_installaddon_install_with_user() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -293,6 +296,7 @@ fn actionctx_installaddon_update() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -372,6 +376,7 @@ fn actionctx_installaddon_already_installed() {
                 LibraryBucket::default(),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

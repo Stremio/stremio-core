@@ -17,8 +17,8 @@ use crate::{
         api::SuccessResponse,
         profile::{Auth, AuthKey, Profile},
         streaming_server::{
-            DeviceInfo, GetHTTPSResponse, NetworkInfo, Settings as StreamingServerSettings,
-            SettingsResponse,
+            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo,
+            Settings as StreamingServerSettings, SettingsResponse,
         },
         True,
     },
@@ -92,6 +92,9 @@ fn remote_endpoint() {
                     port: 3333,
                 }) as Box<dyn Any + Send>)
                 .boxed_env()
+            }
+            Request { url, .. } if url.starts_with("http://127.0.0.1:11470/downloader") => {
+                future::ok(Box::<Vec<DownloadInfo>>::default() as Box<dyn Any + Send>).boxed_env()
             }
             _ => default_fetch_handler(request),
         }

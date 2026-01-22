@@ -27,14 +27,34 @@ mod model {
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
+    pub struct SerializedProfile<'a> {
+        #[serde(flatten)]
+        pub profile: &'a Profile<'a>,
+        pub has_premium: bool,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct Ctx<'a> {
         pub profile: Profile<'a>,
         pub content_settings: Vec<CtxContentSettings<'a>>,
+        pub stream_presets: Vec<CtxStreamPreset<'a>>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
         pub streaming_server_urls: Vec<StreamingServerUrlItem>,
         pub user_profiles: Vec<SerializedUserProfile>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct CtxStreamPreset<'a> {
+        pub id: &'a String,
+        pub name: &'a String,
+        pub include: &'a Vec<String>,
+        pub exclude: &'a Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub selected: Option<bool>,
     }
 
     #[derive(Serialize)]
@@ -148,6 +168,19 @@ mod model {
                         settings,
                     })
                     .collect_vec(),
+                stream_presets: ctx
+                    .stream_presets
+                    .presets
+                    .iter()
+                    .sorted_by(|(_, a), (_, b)| Ord::cmp(&a.name, &b.name))
+                    .map(|(id, preset)| CtxStreamPreset {
+                        id,
+                        name: &preset.name,
+                        include: &preset.include,
+                        exclude: &preset.exclude,
+                        selected: Some(preset.selected),
+                    })
+                    .collect(),
                 notifications: Notifications {
                     items: ctx
                         .notifications

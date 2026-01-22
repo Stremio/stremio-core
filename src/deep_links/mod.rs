@@ -849,3 +849,27 @@ impl From<&String> for LocalSearchItemDeepLinks {
         }
     }
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadDeepLinks {
+    pub player: Option<String>,
+}
+
+impl From<Option<&Stream>> for DownloadDeepLinks {
+    fn from(stream: Option<&Stream>) -> Self {
+        DownloadDeepLinks {
+            player: stream.map(|stream| {
+                stream
+                    .encode()
+                    .map(|stream| {
+                        format!(
+                            "stremio:///player/{}",
+                            utf8_percent_encode(&stream, URI_COMPONENT_ENCODE_SET),
+                        )
+                    })
+                    .unwrap_or_else(|error| ErrorLink::from(error).into())
+            }),
+        }
+    }
+}

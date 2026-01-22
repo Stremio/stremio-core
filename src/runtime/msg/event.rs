@@ -46,6 +46,9 @@ pub enum Event {
     StreamsPushedToStorage {
         uid: UID,
     },
+    StreamFormatPreferencesPushedToStorage {
+        uid: UID,
+    },
     SearchHistoryPushedToStorage {
         uid: UID,
     },
@@ -153,6 +156,9 @@ pub enum Event {
     PlayingOnDevice {
         device: String,
     },
+    DownloadAdded {
+        download_url: String,
+    },
     StreamingServerUrlsBucketChanged {
         uid: UID,
     },
@@ -165,6 +171,10 @@ pub enum Event {
     ProfileSwitched {
         uid: UID,
     },
+    StreamPresetsPushedToStorage {
+        uid: UID,
+    },
+    StreamPresetsPushedToAPI,
     Error {
         error: CtxError,
         source: Box<Event>,

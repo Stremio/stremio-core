@@ -41,6 +41,7 @@ use crate::{
         },
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket,
         streams::StreamsBucket,
     },
     unit_tests::{
@@ -242,6 +243,7 @@ fn test_pull_notifications_and_play_in_player() {
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -393,6 +395,7 @@ fn test_pull_notifications_test_cases() {
                     LibraryBucket::new(None, test.library_items),
                     StreamsBucket::default(),
                     ContentSettingsBucket::default(),
+                    StreamPresetsBucket::default(),
                     ServerUrlsBucket::new::<TestEnv>(None),
                     NotificationsBucket::new::<TestEnv>(None, test.notification_items),
                     SearchHistoryBucket::default(),
@@ -492,6 +495,7 @@ fn test_dismiss_notification() {
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(
                     None,

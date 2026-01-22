@@ -16,5 +16,6 @@ mod uninstall_addon;
 mod update_content_settings;
 mod update_search_history;
 mod update_settings;
+mod update_stream_presets;
 mod update_streaming_server_urls;
 mod upgrade_addon;

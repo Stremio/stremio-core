@@ -17,7 +17,8 @@ use crate::types::profile::{Auth, AuthKey, Profile, User};
 use crate::types::rating::{RatingGetStatusResponse, RatingSendResponse};
 use crate::types::resource::MetaItemId;
 use crate::types::streaming_server::{
-    DeviceInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics, StatisticsRequest,
+    DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
+    StatisticsRequest,
 };
 use crate::types::streams::StreamItemState;
 use crate::types::{
@@ -119,6 +120,8 @@ pub enum Internal {
     NotificationsChanged,
     /// Content settings have changed
     ContentSettingsChanged,
+    /// Stream Presets have changed
+    StreamPresetsChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,
@@ -156,6 +159,18 @@ pub enum Internal {
         (Url, StatisticsRequest),
         Result<Option<Statistics>, EnvError>,
     ),
+    /// Result for adding a download.
+    StreamingServerAddDownloadResult(String, Result<DownloadInfo, EnvError>),
+    /// Result for getting all downloads.
+    StreamingServerGetAllDownloadsResult(Result<Vec<DownloadInfo>, EnvError>),
+    /// Result for getting download by id.
+    StreamingServerGetDownloadByIdResult(String, Result<DownloadInfo, EnvError>),
+    /// Result for pausing download by id.
+    StreamingServerPauseDownloadResult(String, Result<(), EnvError>),
+    /// Result for resuming download by id.
+    StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
+    /// Result for removing download by id.
+    StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.

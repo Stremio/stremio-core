@@ -122,6 +122,12 @@ pub enum ActionCtx {
     AddServerUrl(Url),
     /// Delete a server URL from the list of available streaming servers
     DeleteServerUrl(Url),
+    /// Create a new stream preset
+    CreateStreamPreset(String, Vec<String>, Vec<String>),
+    /// Delete a stream preset
+    DeleteStreamPreset(String),
+    /// Select a stream preset
+    SelectStreamPreset(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -193,6 +199,13 @@ pub enum ActionStreamingServer {
     CreateTorrent(CreateTorrentArgs),
     GetStatistics(StreamingServerStatisticsRequest),
     PlayOnDevice(PlayOnDeviceArgs),
+    GetDownloads,
+    GetDownloadById(String),
+    AddDownload(String),
+    PauseDownload(String),
+    ResumeDownload(String),
+    RemoveDownload(String),
+    OpenDownload(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]
