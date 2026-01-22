@@ -3,10 +3,11 @@ use futures::FutureExt;
 
 use crate::constants::SEARCH_HISTORY_STORAGE_KEY;
 use crate::models::ctx::{CtxError, CtxStatus};
-use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal};
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::profile::UserId;
-use crate::{runtime::msg::Msg, types::search_history::SearchHistoryBucket};
+use crate::runtime::{
+    msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg},
+    Effect, EffectFuture, Effects, Env, EnvFutureExt,
+};
+use crate::types::{profile::UserId, search_history::SearchHistoryBucket};
 
 pub fn update_search_history<E: Env + 'static>(
     search_history: &mut SearchHistoryBucket,
