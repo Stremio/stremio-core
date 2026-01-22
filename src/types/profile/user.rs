@@ -9,9 +9,8 @@ use derivative::Derivative;
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DefaultOnError, DefaultOnNull, DurationSeconds, NoneAsEmptyString};
 
+use crate::types::profile::PremiumPrefs;
 use crate::{constants::NEW_USER_DAYS, runtime::Env};
-
-use super::PremiumPrefs;
 
 #[serde_as]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

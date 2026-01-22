@@ -7,8 +7,10 @@ use crate::models::common::{Loadable, ResourceLoadable};
 use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::profile::UserId;
-use crate::types::streams::{StreamsBucket, StreamsItem, StreamsItemKey};
+use crate::types::{
+    profile::UserId,
+    streams::{StreamsBucket, StreamsItem, StreamsItemKey},
+};
 
 pub fn update_streams<E: Env + 'static>(
     streams: &mut StreamsBucket,

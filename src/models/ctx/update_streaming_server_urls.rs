@@ -6,8 +6,7 @@ use crate::runtime::{
     msg::{Event, Internal, Msg},
     Effect, EffectFuture, Effects, Env, EnvFutureExt,
 };
-use crate::types::profile::UserId;
-use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::{profile::UserId, server_urls::ServerUrlsBucket};
 
 use super::{CtxError, CtxStatus};
 

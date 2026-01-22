@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::UserId;
 use crate::types::{
     addon::Descriptor,
     content_settings::{CatalogWeights, ContentSettingsBucket},
+    profile::UserId,
+    stream_presets::StreamPresetsMap,
 };
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
@@ -47,4 +48,6 @@ pub struct PremiumPrefs {
     pub catalog_weights: Option<CatalogWeights>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_profiles: Option<HashMap<String, ProfileData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_presets: Option<StreamPresetsMap>,
 }
