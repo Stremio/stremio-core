@@ -5,8 +5,10 @@ use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 use crate::types::api::{
     fetch_api, APIRequest, APIResult, SaveStreamPresetsRequest, SuccessResponse,
 };
-use crate::types::profile::{AuthKey, Profile};
-use crate::types::stream_presets::StreamPresetsBucket;
+use crate::types::{
+    profile::{AuthKey, Profile},
+    stream_presets::StreamPresetsBucket,
+};
 use enclose::enclose;
 use futures::{future, FutureExt, TryFutureExt};
 
@@ -17,7 +19,8 @@ pub fn update_stream_presets<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Action(Action::Ctx(ActionCtx::Logout)) | Msg::Internal(Internal::Logout(_)) => {
+        Msg::Action(Action::Ctx(ActionCtx::Logout))
+        | Msg::Internal(Internal::Logout(_) | Internal::ProfileSwitched { .. }) => {
             let next_stream_presets = StreamPresetsBucket::default();
             *stream_presets = next_stream_presets;
             Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
@@ -88,6 +91,28 @@ pub fn update_stream_presets<E: Env + 'static>(
         Msg::Internal(Internal::StreamPresetsChanged) => {
             Effects::one(push_stream_presets_to_storage::<E>(stream_presets)).unchanged()
         }
+        Msg::Internal(Internal::ProfileChanged) => profile
+            .has_premium::<E>()
+            .then(|| {
+                if stream_presets.uid.is_none() {
+                    stream_presets.uid = profile.uid();
+                }
+                if let Some(prefs) = profile
+                    .auth
+                    .as_ref()
+                    .and_then(|auth| auth.user.premium_prefs.as_ref())
+                    .and_then(|prefs| prefs.stream_presets.as_ref())
+                {
+                    stream_presets.update_from_api(prefs.clone());
+                }
+
+                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
+            })
+            .unwrap_or_else(|| {
+                let next_stream_presets = StreamPresetsBucket::default();
+                *stream_presets = next_stream_presets;
+                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
+            }),
         _ => Effects::none().unchanged(),
     }
 }
