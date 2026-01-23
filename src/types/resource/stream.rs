@@ -713,9 +713,12 @@ impl Default for Stream {
     }
 }
 
-impl From<(&DownloadInfo, &Url)> for Stream {
-    fn from((download_info, base_url): (&DownloadInfo, &Url)) -> Self {
-        let path = format!("/downloader/stream?id={}&external=1", download_info.id);
+impl From<(&DownloadInfo, &Url, &str)> for Stream {
+    fn from((download_info, base_url, ipc_key): (&DownloadInfo, &Url, &str)) -> Self {
+        let path = format!(
+            "/{}/downloader/stream?id={}&external=1",
+            ipc_key, download_info.id
+        );
 
         let url = base_url.join(&path).expect("Failed to construct URL");
 
