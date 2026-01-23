@@ -19,7 +19,6 @@ pub type StreamPresetsMap = HashMap<String, StreamPreset>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamPresetsBucket {
-    #[serde(skip)]
     pub uid: UID,
     #[serde(default)]
     pub presets: StreamPresetsMap,
