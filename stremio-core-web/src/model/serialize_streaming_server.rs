@@ -36,6 +36,7 @@ mod model {
         pub selected: &'a Selected,
         pub settings: &'a Loadable<Settings, EnvError>,
         pub base_url: &'a Option<Url>,
+        pub ipc_key: &'a Option<String>,
         pub remote_url: &'a Option<Url>,
         pub playback_devices: &'a Loadable<Vec<PlaybackDevice>, EnvError>,
         pub network_info: &'a Loadable<NetworkInfo, EnvError>,
@@ -57,23 +58,28 @@ pub fn serialize_streaming_server(
             .as_ref()
             .map(|downloads_loadable| match downloads_loadable {
                 Loadable::Ready(downloads) => {
-                    let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> =
-                        downloads
-                            .iter()
-                            .map(|download_info| {
-                                let stream = streaming_server.base_url.as_ref().map(
-                                    |streaming_server_url| {
-                                        Stream::from((download_info, streaming_server_url))
-                                    },
-                                );
-                                let deep_links =
-                                    DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
-                                DownloadInfoWithDeepLinks {
-                                    download_info,
-                                    deep_links,
-                                }
-                            })
-                            .collect();
+                    let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> = downloads
+                        .iter()
+                        .map(|download_info| {
+                            let stream = streaming_server.base_url.as_ref().and_then(
+                                |streaming_server_url| {
+                                    streaming_server.ipc_key.as_ref().map(|ipc_key| {
+                                        Stream::from((
+                                            download_info,
+                                            streaming_server_url,
+                                            ipc_key.as_str(),
+                                        ))
+                                    })
+                                },
+                            );
+                            let deep_links =
+                                DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
+                            DownloadInfoWithDeepLinks {
+                                download_info,
+                                deep_links,
+                            }
+                        })
+                        .collect();
                     Loadable::Ready(downloads_with_deep_links)
                 }
                 Loadable::Loading => Loadable::Loading,
@@ -83,6 +89,7 @@ pub fn serialize_streaming_server(
     <JsValue as JsValueSerdeExt>::from_serde(&model::StreamingServer {
         selected: &streaming_server.selected,
         settings: &streaming_server.settings,
+        ipc_key: &streaming_server.ipc_key,
         base_url: &streaming_server.base_url,
         remote_url: &streaming_server.remote_url,
         playback_devices: &streaming_server.playback_devices,
