@@ -500,7 +500,7 @@ impl Stream {
 
                 Ok(self.to_converted(ConvertedStreamSource::Url { url: stream_url }))
             }
-            (Some(streaming_server_url), StreamSource::Nzb { nzb_url, servers }) => {
+            (Some(streaming_server_url), StreamSource::Nzb { url, urls, servers }) => {
                 if servers.is_empty() {
                     return Err(EnvError::Other("No nzb server URLs provided".into()));
                 }
@@ -517,8 +517,17 @@ impl Stream {
                     .expect("Url should always be valid");
 
                 let payload = StreamSource::Nzb {
-                    nzb_url: Self::ftp_url_handler(Some(streaming_server_url), nzb_url)
-                        .expect("Streaming server availability is already checked"),
+                    url: url.map(|url| {
+                        Self::ftp_url_handler(Some(streaming_server_url), url)
+                            .expect("Streaming server availability is already checked")
+                    }),
+                    urls: urls
+                        .iter()
+                        .map(|url| {
+                            Self::ftp_url_handler(Some(streaming_server_url), url.clone())
+                                .expect("Streaming server availability is already checked")
+                        })
+                        .collect(),
                     servers,
                 };
 
@@ -933,8 +942,13 @@ pub enum StreamSource {
     /// Nzb sourced
     #[serde(rename_all = "camelCase")]
     Nzb {
-        nzb_url: Url,
-        #[serde(default)]
+        #[serde(rename = "nzbUrl")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<Url>,
+        #[serde(rename = "nzbUrls")]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde_as(deserialize_as = "DefaultOnNull")]
+        urls: Vec<Url>,
         servers: Vec<Url>,
     },
     #[serde(rename_all = "camelCase")]
@@ -1272,6 +1286,66 @@ fn get_download_url(
         ConvertedStreamSource::PlayerFrame { player_frame_url } => {
             Some(player_frame_url.to_owned())
         }
+    }
+}
+
+/// generate url from source without conversion (no server running)
+pub fn get_download_url_from_source(stream: &Stream) -> Option<Url> {
+    match &stream.source {
+        StreamSource::Url { url } => Some(url.clone()),
+        StreamSource::Torrent {
+            info_hash,
+            announce,
+            ..
+        } => {
+            // generate magnet from torrent info
+            let trackers = announce
+                .iter()
+                .map(|tracker| {
+                    tracker
+                        .strip_prefix("tracker:")
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| tracker.to_owned())
+                })
+                .map(|tracker| {
+                    tracker
+                        .strip_prefix("dht:")
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| tracker.to_owned())
+                })
+                .map(|tracker| utf8_percent_encode(&tracker, URI_COMPONENT_ENCODE_SET).to_string())
+                .collect::<Vec<String>>();
+            let trackers = if !trackers.is_empty() {
+                Some(format!("&tr={}", trackers.join("&tr=")))
+            } else {
+                None
+            };
+
+            format!(
+                "magnet:?{dn}xt=urn:btih:{hash}{trackers}",
+                dn = if let Some(name) = stream.name.as_ref() {
+                    format!(
+                        "dn={}&",
+                        utf8_percent_encode(name, URI_COMPONENT_ENCODE_SET)
+                    )
+                } else {
+                    String::new()
+                },
+                hash = hex::encode(info_hash),
+                trackers = trackers.unwrap_or_default(),
+            )
+            .parse()
+            .ok()
+        }
+        StreamSource::YouTube { yt_id } => format!(
+            "https://youtube.com/watch?v={}",
+            utf8_percent_encode(yt_id, URI_COMPONENT_ENCODE_SET)
+        )
+        .parse()
+        .ok(),
+        StreamSource::External { external_url, .. } => external_url.clone(),
+        StreamSource::PlayerFrame { player_frame_url } => Some(player_frame_url.clone()),
+        _ => None,
     }
 }
 

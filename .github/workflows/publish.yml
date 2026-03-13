@@ -5,7 +5,7 @@ on:
     types: [released]
 
 env:
-  NODE_VERSION: 12
+  NODE_VERSION: 24
   WASM_PACK_VERSION: 0.13.1
   RUST_VERSION: "1.77"
 
@@ -52,5 +52,5 @@ jobs:
       - name: Publish to GitHub Package Registry
         working-directory: stremio-core-web
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
         run: npm publish

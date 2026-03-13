@@ -14,7 +14,9 @@ use crate::{
         library::LibraryItem,
         profile::Settings,
         query_params_encode,
-        resource::{MetaItem, MetaItemPreview, Stream, StreamUrls, Video},
+        resource::{
+            get_download_url_from_source, MetaItem, MetaItemPreview, Stream, StreamUrls, Video,
+        },
         streams::{ConvertedStreamSource, StreamsItem},
     },
 };
@@ -38,6 +40,7 @@ pub struct OpenPlayerLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// VisionOS
     pub visionos: Option<String>,
+    pub tvos: Option<String>,
 }
 
 #[derive(Default, Serialize, Debug, PartialEq, Eq)]
@@ -77,7 +80,8 @@ impl From<(&Stream, Option<&Url>, &Settings)> for ExternalPlayerLink {
             .map(|converted| StreamUrls::new(converted, streaming_server_url));
         let download = stream_urls
             .as_ref()
-            .and_then(|urls| urls.download_url.as_ref().map(ToString::to_string));
+            .and_then(|urls| urls.download_url.as_ref().map(ToString::to_string))
+            .or_else(|| get_download_url_from_source(stream).map(|url| url.to_string()));
         let streaming = stream_urls
             .as_ref()
             .and_then(|urls| urls.streaming_url.clone());
@@ -132,10 +136,17 @@ impl From<(&Stream, Option<&Url>, &Settings)> for ExternalPlayerLink {
                         // Either a query that's url-safe or encoded.
                         // https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services#h_01HDS4GZEG00ME3VJJ77SEFF5V
                         "infuse" => Some(OpenPlayerLink {
-                            ios: Some(format!("infuse://x-callback-url/play?url={url_encoded}")),
-                        ..Default::default()
+                            ios: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url_encoded}")),
+                            macos: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url_encoded}")),
+                            visionos: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url_encoded}")),
+                            tvos: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url_encoded}")),
+                            ..Default::default()
                         }),
-
+                        "vidhub" => Some(OpenPlayerLink {
+                            ios: Some(format!("open-vidhub://x-callback-url/open?on-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&on-failed=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url_encoded}")),
+                            macos: Some(format!("open-vidhub://x-callback-url/open?on-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&on-failed=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url_encoded}")),
+                            ..Default::default()
+                        }),
                         "iina" => Some(OpenPlayerLink {
                             macos: Some(format!("iina://weblink?url={url_encoded}")),
                         ..Default::default()
@@ -256,8 +267,16 @@ impl From<(&Stream<ConvertedStreamSource>, Option<&Url>, &Settings)> for Externa
                         ..Default::default()
                     }),
                     "infuse" => Some(OpenPlayerLink {
-                        ios: Some(format!("infuse://x-callback-url/play?url={url}")),
+                        ios: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url}")),
+                        macos: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url}")),
+                        visionos: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url}")),
+                        tvos: Some(format!("infuse://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url}")),
                        ..Default::default()
+                    }),
+                    "vidhub" => Some(OpenPlayerLink {
+                        ios: Some(format!("open-vidhub://x-callback-url/open?on-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&on-failed=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url}")),
+                        macos: Some(format!("open-vidhub://x-callback-url/open?on-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&on-failed=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url={url}")),
+                        ..Default::default()
                     }),
                     "iina" => Some(OpenPlayerLink {
                         macos: Some(format!("iina://weblink?url={url}")),
