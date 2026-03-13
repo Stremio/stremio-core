@@ -145,7 +145,10 @@ impl Stream {
             | StreamSource::Tar { urls, .. } => {
                 urls.first().map(|archive_url| archive_url.url.to_string())
             }
-            StreamSource::Nzb { nzb_url, .. } => Some(nzb_url.to_string()),
+            StreamSource::Nzb { url, urls, .. } => url
+                .as_ref()
+                .map(|u| u.to_string())
+                .or_else(|| urls.first().map(|nzb_url| nzb_url.to_string())),
             StreamSource::Torrent {
                 info_hash,
                 announce,
