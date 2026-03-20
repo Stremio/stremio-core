@@ -51,4 +51,6 @@ jobs:
 
       - name: Publish to GitHub Package Registry
         working-directory: stremio-core-web
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm publish
