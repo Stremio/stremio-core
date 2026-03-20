@@ -390,7 +390,10 @@ pub fn update_profile<E: Env + 'static>(
                 }));
                 save_effect.join(addons_effect).join(profile_switched_event)
             } else {
-                Effects::none().unchanged()
+                Effects::msg(Msg::Event(Event::ProfileSwitched {
+                    uid: Some(auth.user.id.clone()),
+                }))
+                .unchanged()
             }
         }
         Msg::Internal(Internal::InstallAddon {
