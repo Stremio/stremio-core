@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_with::{serde_as, DefaultOnNull, VecSkipError};
+use serde_with::{DefaultOnNull, VecSkipError, serde_as};
 use url::Url;
 
 /// Represents an external subtitle file associated with a download
@@ -10,11 +10,10 @@ pub struct ExternalSubtitle {
     pub id: String,
     /// Language code of the subtitle
     pub lang: String,
+    /// Url to the subtitle file
     pub url: Url,
+    /// Label of the subtitle
     pub label: String,
-}
-    /// URL to the subtitle file
-    pub url: Url,
 }
 
 #[serde_as]
