@@ -205,4 +205,9 @@ pub enum Internal {
         request: APIRequest,
         result: Result<User, CtxError>,
     },
+    /// Internal to core, sends the watched update when needed:
+    /// Mark video as watched
+    /// Mark Season as watched (meta item)
+    /// Mark move as watched (meta item)
+    WatchedSendResult(MetaItemId, Result<RatingSendResponse, EnvError>),
 }
