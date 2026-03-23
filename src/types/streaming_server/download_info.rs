@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_with::{DefaultOnNull, VecSkipError, serde_as};
+use serde_with::{serde_as, DefaultOnNull, VecSkipError};
 use url::Url;
 
 /// Represents an external subtitle file associated with a download
