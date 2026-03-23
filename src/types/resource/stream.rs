@@ -743,6 +743,7 @@ impl From<(&DownloadInfo, &Url, &str)> for Stream {
                 id: external_sub.id.clone(),
                 lang: external_sub.lang.clone(),
                 url: external_sub.url.clone(),
+                label: Some(external_sub.label.clone()),
             })
             .collect();
 

@@ -10,6 +10,9 @@ pub struct ExternalSubtitle {
     pub id: String,
     /// Language code of the subtitle
     pub lang: String,
+    pub url: Url,
+    pub label: String,
+}
     /// URL to the subtitle file
     pub url: Url,
 }
