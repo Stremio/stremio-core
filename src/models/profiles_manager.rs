@@ -160,7 +160,7 @@ impl ProfilesManager {
             return false;
         }
 
-        self.profiles.iter().all(|p| p.addons.is_none())
+        self.profiles.iter().any(|p| p.addons.is_none())
     }
 }
 
