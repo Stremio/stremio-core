@@ -160,7 +160,13 @@ impl ProfilesManager {
             return false;
         }
 
-        self.profiles.iter().any(|p| p.addons.is_none())
+        self.profiles.iter().any(|p| {
+            p.is_master != Some(true)
+                && match &p.addons {
+                    None => true,
+                    Some(addons) => addons.is_empty(),
+                }
+        })
     }
 }
 
