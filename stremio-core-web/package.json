@@ -11,6 +11,7 @@
         "directory": "stremio-core-web"
     },
     "publishConfig": {
+        "@stremio:registry": "https://npm.pkg.github.com",
         "access": "public",
         "provenance": true
     },
@@ -20,9 +21,6 @@
     },
     "dependencies": {
         "@babel/runtime": "7.24.1"
-    },
-    "publishConfig": {
-        "@stremio:registry": "https://npm.pkg.github.com"
     },
     "devDependencies": {
         "@babel/cli": "7.24.1",
