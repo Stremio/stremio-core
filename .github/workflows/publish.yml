@@ -6,7 +6,7 @@ on:
 
 env:
   NODE_VERSION: 24
-  WASM_PACK_VERSION: 0.14.0
+  WASM_PACK_VERSION: 0.13.1
   RUST_VERSION: "1.77"
 
 permissions:
