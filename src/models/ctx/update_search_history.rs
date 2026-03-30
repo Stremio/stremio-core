@@ -17,7 +17,13 @@ pub fn update_search_history<E: Env + 'static>(
     match msg {
         Msg::Internal(Internal::Logout(_)) => reset_search_history(search_history, None),
         Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            reset_search_history(search_history, Some(auth.user.id.to_owned()))
+            let new_uid = Some(auth.user.id.to_owned());
+            if search_history.uid == new_uid {
+                // Reauth to same profile — preserve search history
+                Effects::none().unchanged()
+            } else {
+                reset_search_history(search_history, new_uid)
+            }
         }
         Msg::Action(Action::Ctx(ActionCtx::ClearSearchHistory)) => {
             search_history.items.clear();

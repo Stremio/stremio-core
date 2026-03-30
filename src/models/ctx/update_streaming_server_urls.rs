@@ -19,9 +19,6 @@ pub fn update_streaming_server_urls<E: Env + 'static>(
         Msg::Internal(Internal::Logout(_)) => {
             reset_streaming_server_urls::<E>(streaming_server_urls, None)
         }
-        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            reset_streaming_server_urls::<E>(streaming_server_urls, Some(auth.user.id.to_owned()))
-        }
         Msg::Action(Action::Ctx(ActionCtx::AddServerUrl(url))) => {
             streaming_server_urls.add_url::<E>(url.clone());
             Effects::msg(Msg::Internal(Internal::StreamingServerUrlsBucketChanged))

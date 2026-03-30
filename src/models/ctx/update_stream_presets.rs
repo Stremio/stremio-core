@@ -19,11 +19,21 @@ pub fn update_stream_presets<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Action(Action::Ctx(ActionCtx::Logout))
-        | Msg::Internal(Internal::Logout(_) | Internal::ProfileSwitched { .. }) => {
+        Msg::Action(Action::Ctx(ActionCtx::Logout)) | Msg::Internal(Internal::Logout(_)) => {
             let next_stream_presets = StreamPresetsBucket::default();
             *stream_presets = next_stream_presets;
             Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
+        }
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            let new_uid = Some(auth.user.id.to_owned());
+            if stream_presets.uid == new_uid {
+                // Reauth to same profile — preserve current state (including selected preset)
+                Effects::none().unchanged()
+            } else {
+                let next_stream_presets = StreamPresetsBucket::default();
+                *stream_presets = next_stream_presets;
+                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
+            }
         }
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
             (CtxStatus::Loading(loading_auth_request), Ok(auth_response))
