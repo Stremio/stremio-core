@@ -259,8 +259,7 @@ impl ContentSettingsBucket {
             .items
             .keys()
             .filter(|key| {
-                let (Some(catalog_type), Some(catalog_id)) =
-                    (key.r#type.as_ref(), key.id.as_ref())
+                let (Some(catalog_type), Some(catalog_id)) = (key.r#type.as_ref(), key.id.as_ref())
                 else {
                     return false;
                 };
