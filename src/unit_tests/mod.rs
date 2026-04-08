@@ -3,6 +3,7 @@ pub use env::*;
 
 mod calendar;
 mod catalog_with_filters;
+mod content_settings_bucket;
 mod ctx;
 mod data_export;
 mod deep_links;

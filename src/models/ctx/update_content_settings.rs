@@ -136,6 +136,7 @@ pub fn update_content_settings<E: Env + 'static>(
                     }
 
                     remove_catalogs_from_uninstalled_addons(content_settings, profile);
+                    content_settings.remove_orphaned_catalog_entries(&profile.addons);
 
                     let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
                     content_settings.add_new_catalogs_with_weights(new_catalogs);

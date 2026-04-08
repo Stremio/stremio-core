@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
@@ -230,6 +230,65 @@ impl ContentSettingsBucket {
         }
 
         // reindex weights
+        self.reindex_all_groups();
+    }
+
+    /// When we upgrade an addon and some catalogs are removed from its manifest,
+    /// we should remove corresponding content settings entries to prevent
+    /// orphaned settings that no longer correspond to any real catalog.
+    /// This method checks for such orphaned entries and removes them,
+    /// ensuring that the content settings remain clean
+    /// and relevant to the currently installed addons and their catalogs.
+    pub fn remove_orphaned_catalog_entries(&mut self, addons: &[Descriptor]) {
+        let live_catalogs: HashSet<(url::Url, String, String)> = addons
+            .iter()
+            .flat_map(|addon| {
+                addon.manifest.catalogs.iter().map(move |catalog| {
+                    (
+                        addon.transport_url.to_owned(),
+                        catalog.r#type.to_owned(),
+                        catalog.id.to_owned(),
+                    )
+                })
+            })
+            .collect();
+        let installed_addon_urls: HashSet<&url::Url> =
+            addons.iter().map(|addon| &addon.transport_url).collect();
+
+        let keys_to_remove: Vec<_> = self
+            .items
+            .keys()
+            .filter(|key| {
+                let (Some(catalog_type), Some(catalog_id)) =
+                    (key.r#type.as_ref(), key.id.as_ref())
+                else {
+                    return false;
+                };
+                if !installed_addon_urls.contains(&key.transport_url) {
+                    return false;
+                }
+                !live_catalogs.contains(&(
+                    key.transport_url.to_owned(),
+                    catalog_type.to_owned(),
+                    catalog_id.to_owned(),
+                ))
+            })
+            .cloned()
+            .collect();
+
+        if keys_to_remove.is_empty() {
+            return;
+        }
+
+        for key in &keys_to_remove {
+            self.items.remove(key);
+            self.weight_ids.remove(key);
+        }
+
+        self.reindex_all_groups();
+    }
+
+    fn reindex_all_groups(&mut self) {
         for group in &[
             ContentSettingsGroup::Board,
             ContentSettingsGroup::Search,
