@@ -138,6 +138,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         match msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) => {
+                // make sure we send the correct Trakt event if the model hasn't been unloaded
+                let trakt_event_effects = if self.selected.is_some() {
+                    Effects::msg(Msg::Event(Event::TraktPaused {
+                        context: self.analytics_context.as_ref().cloned().unwrap_or_default(),
+                    }))
+                    .unchanged()
+                } else {
+                    Effects::none().unchanged()
+                };
                 let item_state_update_effects = if self
                     .selected
                     .as_ref()
@@ -191,6 +200,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.subtitles,
                     &self.selected,
                     &self.video_params,
+                    self.stream.as_ref(),
                     &ctx.profile.addons,
                 );
                 let next_video_effects = next_video_update(
@@ -284,7 +294,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.loaded = false;
                 self.ended = false;
                 self.paused = None;
-                item_state_update_effects
+                trakt_event_effects
+                    .join(item_state_update_effects)
                     .join(selected_effects)
                     .join(meta_item_effects)
                     .join(stream_state_effects)
@@ -304,6 +315,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(notification_effects)
             }
             Msg::Action(Action::Unload) => {
+                let trakt_event_effects = if self.selected.is_some() {
+                    Effects::msg(Msg::Event(Event::TraktPaused {
+                        context: self.analytics_context.as_ref().cloned().unwrap_or_default(),
+                    }))
+                    .unchanged()
+                } else {
+                    Effects::none().unchanged()
+                };
+
                 let ended_effects = if !self.ended && self.selected.is_some() {
                     Effects::msg(Msg::Event(Event::PlayerStopped {
                         context: self.analytics_context.as_ref().cloned().unwrap_or_default(),
@@ -352,7 +372,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.ended = false;
                 self.paused = None;
 
-                seek_history_effects
+                trakt_event_effects
+                    .join(seek_history_effects)
                     .join(item_state_update_effects)
                     .join(push_to_library_effects)
                     .join(selected_effects)
@@ -378,6 +399,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.subtitles,
                     &self.selected,
                     &self.video_params,
+                    self.stream.as_ref(),
                     &ctx.profile.addons,
                 );
                 let skip_gaps_effects = skip_gaps_update::<E>(
@@ -1230,33 +1252,64 @@ fn subtitles_update<E: Env + 'static>(
     subtitles: &mut Vec<ResourceLoadable<Vec<Subtitles>>>,
     selected: &Option<Selected>,
     video_params: &Option<VideoParams>,
+    stream: Option<&Loadable<(StreamUrls, Stream<ConvertedStreamSource>), EnvError>>,
     addons: &[Descriptor],
 ) -> Effects {
-    match (selected, video_params) {
+    match (selected, stream) {
         (
             Some(Selected {
                 subtitles_path: Some(subtitles_path),
                 ..
             }),
-            Some(video_params),
-        ) => resources_update_with_vector_content::<E, _>(
-            subtitles,
-            ResourcesAction::force_request(
-                &AggrRequest::AllOfResource(ResourcePath {
-                    extra: subtitles_path
-                        .extra
-                        .to_owned()
-                        .extend_one(&VIDEO_HASH_EXTRA_PROP, video_params.hash.to_owned())
-                        .extend_one(
-                            &VIDEO_SIZE_EXTRA_PROP,
-                            video_params.size.as_ref().map(|size| size.to_string()),
-                        )
-                        .extend_one(&VIDEO_FILENAME_EXTRA_PROP, video_params.filename.to_owned()),
-                    ..subtitles_path.to_owned()
-                }),
-                addons,
-            ),
-        ),
+            Some(Loadable::Ready((_stream_urls, converted_stream))),
+        ) => {
+            resources_update_with_vector_content::<E, _>(
+                subtitles,
+                ResourcesAction::force_request(
+                    &AggrRequest::AllOfResource(ResourcePath {
+                        extra: {
+                            // Always prefer the Stream field if such is set by the addon
+                            // otherwise we can use the VideoParams as a fallback.
+                            subtitles_path
+                                .extra
+                                .to_owned()
+                                .extend_one(
+                                    &VIDEO_HASH_EXTRA_PROP,
+                                    converted_stream.behavior_hints.video_hash.clone().or(
+                                        video_params
+                                            .as_ref()
+                                            .and_then(|video_params| video_params.hash.to_owned())
+                                            .to_owned(),
+                                    ),
+                                )
+                                .extend_one(
+                                    &VIDEO_SIZE_EXTRA_PROP,
+                                    converted_stream
+                                        .behavior_hints
+                                        .video_size
+                                        .or(video_params
+                                            .as_ref()
+                                            .and_then(|video_params| video_params.size))
+                                        .map(|size| size.to_string()),
+                                )
+                                .extend_one(
+                                    &VIDEO_FILENAME_EXTRA_PROP,
+                                    converted_stream
+                                        .behavior_hints
+                                        .filename
+                                        .to_owned()
+                                        .or(video_params
+                                            .as_ref()
+                                            .and_then(|video_params| video_params.filename.clone()))
+                                        .to_owned(),
+                                )
+                        },
+                        ..subtitles_path.to_owned()
+                    }),
+                    addons,
+                ),
+            )
+        }
         _ => eq_update(subtitles, vec![]),
     }
 }
