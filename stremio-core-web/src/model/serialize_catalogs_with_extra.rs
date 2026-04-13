@@ -1,12 +1,6 @@
 use itertools::Itertools;
 use serde::Serialize;
-use stremio_core::{
-    constants::{
-        CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
-        META_RESOURCE_NAME, SEARCH_EXTRA_NAME,
-    },
-    types::content_settings::ContentSettingsGroup,
-};
+use stremio_core::types::content_settings::ContentSettingsGroup;
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -75,19 +69,6 @@ impl<'a> CatalogsWithExtra<'a> {
         ctx: &'a Ctx,
         streaming_server: &stremio_core::models::streaming_server::StreamingServer,
     ) -> Self {
-        let content_settings_group = catalogs_with_extra
-            .selected
-            .as_ref()
-            .and_then(|selected| {
-                selected
-                    .extra
-                    .iter()
-                    .find(|extra_value| extra_value.name == SEARCH_EXTRA_NAME)
-            })
-            .map_or(ContentSettingsGroup::Board, |_| {
-                ContentSettingsGroup::Search
-            });
-
         Self {
             selected: &catalogs_with_extra.selected,
             catalogs: catalogs_with_extra
@@ -110,52 +91,6 @@ impl<'a> CatalogsWithExtra<'a> {
                                 })
                                 .map(|manifest_catalog| (addon, manifest_catalog, catalog))
                         })
-                })
-                .filter(|(addon, manifest_catalog, ..)| {
-                    let is_in_group = match content_settings_group {
-                        ContentSettingsGroup::Board => {
-                            let has_catalog_or_meta =
-                                addon.manifest.resources.iter().any(|resource| {
-                                    let name = resource.name();
-                                    name == CATALOG_RESOURCE_NAME || name == META_RESOURCE_NAME
-                                });
-
-                            let supports_last_or_calendar =
-                                manifest_catalog.extra.iter().any(|extra_prop| {
-                                    extra_prop.name == LAST_VIDEOS_IDS_EXTRA_NAME
-                                        || extra_prop.name == CALENDAR_VIDEOS_IDS_EXTRA_NAME
-                                });
-
-                            let requires_search = manifest_catalog.extra.iter().any(|extra_prop| {
-                                extra_prop.name == SEARCH_EXTRA_NAME && extra_prop.is_required
-                            });
-
-                            has_catalog_or_meta && !supports_last_or_calendar && !requires_search
-                        }
-                        ContentSettingsGroup::Search => manifest_catalog
-                            .extra
-                            .iter()
-                            .any(|extra_prop| extra_prop.name == SEARCH_EXTRA_NAME),
-                        _ => true,
-                    };
-
-                    is_in_group
-                        && !ctx.content_settings.catalog_hidden(
-                            &content_settings_group,
-                            addon.to_owned(),
-                            manifest_catalog.to_owned(),
-                        )
-                })
-                .sorted_by(|a, b| {
-                    let a_position =
-                        ctx.content_settings
-                            .catalog_position(&content_settings_group, a.0, a.1);
-
-                    let b_position =
-                        ctx.content_settings
-                            .catalog_position(&content_settings_group, b.0, b.1);
-
-                    Ord::cmp(&a_position, &b_position)
                 })
                 .map(|(addon, manifest_catalog, catalog)| ResourceLoadable {
                     id: manifest_catalog.id.to_string(),

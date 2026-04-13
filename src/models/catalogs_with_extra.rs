@@ -1,4 +1,7 @@
-use crate::constants::SKIP_EXTRA_PROP;
+use crate::constants::{
+    CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
+    META_RESOURCE_NAME, SEARCH_EXTRA_NAME, SKIP_EXTRA_PROP,
+};
 use crate::models::common::{
     eq_update, resource_update_with_vector_content, Loadable, ResourceAction, ResourceLoadable,
 };
@@ -6,9 +9,10 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCatalogsWithExtra, ActionLoad, Internal, Msg};
 use crate::runtime::{EffectFuture, Effects, Env, EnvFutureExt, UpdateWithCtx};
 use crate::types::addon::{AggrRequest, ExtraExt, ExtraValue, ResourcePath, ResourceRequest};
-use crate::types::profile::Profile;
+use crate::types::content_settings::ContentSettingsGroup;
 use crate::types::resource::MetaItemPreview;
 use futures::FutureExt;
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
@@ -35,7 +39,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for CatalogsWithExtra {
             Msg::Action(Action::Load(ActionLoad::CatalogsWithExtra(selected))) => {
                 let selected_effects = selected_update(&mut self.selected, selected);
                 let catalogs_effects =
-                    catalogs_update::<E>(&mut self.catalogs, &self.selected, None, &ctx.profile);
+                    catalogs_update::<E>(&mut self.catalogs, &self.selected, None, ctx);
                 let search_effects = match &self.selected {
                     Some(Selected { extra, .. }) => match extra
                         .iter()
@@ -59,12 +63,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for CatalogsWithExtra {
                 selected_effects.join(catalogs_effects)
             }
             Msg::Action(Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(range))) => {
-                catalogs_update::<E>(
-                    &mut self.catalogs,
-                    &self.selected,
-                    Some(range),
-                    &ctx.profile,
-                )
+                catalogs_update::<E>(&mut self.catalogs, &self.selected, Some(range), ctx)
             }
             Msg::Action(Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadNextPage(
                 index,
@@ -149,7 +148,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for CatalogsWithExtra {
                 .unwrap_or_else(|| Effects::none().unchanged()),
             Msg::Internal(Internal::ProfileChanged)
             | Msg::Internal(Internal::ContentSettingsChanged) => {
-                catalogs_update::<E>(&mut self.catalogs, &self.selected, None, &ctx.profile)
+                catalogs_update::<E>(&mut self.catalogs, &self.selected, None, ctx)
             }
             Msg::Internal(Internal::LibraryChanged(_)) => Effects::none(),
             _ => Effects::none().unchanged(),
@@ -167,18 +166,62 @@ fn catalogs_update<E: Env + 'static>(
     catalogs: &mut Vec<Catalog<MetaItemPreview>>,
     selected: &Option<Selected>,
     range: Option<&Range<usize>>,
-    profile: &Profile,
+    ctx: &Ctx,
 ) -> Effects {
     let (next_catalogs, effects) = match selected {
         Some(selected) => {
-            let request = AggrRequest::AllCatalogs {
+            let group = if selected.extra.iter().any(|e| e.name == SEARCH_EXTRA_NAME) {
+                ContentSettingsGroup::Search
+            } else {
+                ContentSettingsGroup::Board
+            };
+
+            let aggr = AggrRequest::AllCatalogs {
                 extra: &selected.extra,
                 r#type: &selected.r#type,
             };
-            request
-                .plan(&profile.addons)
+
+            aggr.plan(&ctx.profile.addons)
                 .into_iter()
-                .map(|(_, request)| request)
+                .filter_map(|(addon, req)| {
+                    let manifest_catalog = addon.manifest.catalogs.iter().find(|mc| {
+                        mc.id == req.path.id && mc.r#type == req.path.r#type
+                    })?;
+                    Some((addon, manifest_catalog, req))
+                })
+                .filter(|(addon, mc, _)| {
+                    let in_group = match group {
+                        ContentSettingsGroup::Board => {
+                            let has_catalog_or_meta =
+                                addon.manifest.resources.iter().any(|r| {
+                                    let name = r.name();
+                                    name == CATALOG_RESOURCE_NAME || name == META_RESOURCE_NAME
+                                });
+                            let supports_last_or_calendar = mc.extra.iter().any(|e| {
+                                e.name == LAST_VIDEOS_IDS_EXTRA_NAME
+                                    || e.name == CALENDAR_VIDEOS_IDS_EXTRA_NAME
+                            });
+                            let requires_search = mc.extra.iter().any(|e| {
+                                e.name == SEARCH_EXTRA_NAME && e.is_required
+                            });
+                            has_catalog_or_meta
+                                && !supports_last_or_calendar
+                                && !requires_search
+                        }
+                        ContentSettingsGroup::Search => {
+                            mc.extra.iter().any(|e| e.name == SEARCH_EXTRA_NAME)
+                        }
+                        _ => true,
+                    };
+                    in_group
+                        && !ctx
+                            .content_settings
+                            .catalog_hidden(&group, addon, mc)
+                })
+                .sorted_by_key(|(addon, mc, _)| {
+                    ctx.content_settings.catalog_position(&group, addon, mc)
+                })
+                .map(|(_, _, req)| req)
                 .enumerate()
                 .map(|(index, request)| {
                     catalogs
