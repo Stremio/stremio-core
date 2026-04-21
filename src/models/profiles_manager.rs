@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::constants::{
-    CATALOG_RESOURCE_NAME, META_RESOURCE_NAME, SEARCH_EXTRA_NAME, STREAM_RESOURCE_NAME,
+    CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
+    META_RESOURCE_NAME, SEARCH_EXTRA_NAME, STREAM_RESOURCE_NAME,
 };
 use crate::models::{
     common::eq_update,
@@ -850,7 +851,12 @@ fn generate_content_settings_for_addons(
                 .iter()
                 .map(move |manifest_catalog| (descriptor, manifest_catalog))
         })
-        .filter(|(_, manifest_catalog)| !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME))
+        .filter(|(_, manifest_catalog)| {
+            !manifest_catalog.any_extra_names_supported([
+                LAST_VIDEOS_IDS_EXTRA_NAME,
+                CALENDAR_VIDEOS_IDS_EXTRA_NAME,
+            ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+        })
         .enumerate();
 
     for (position, (descriptor, manifest_catalog)) in board_catalogs {
