@@ -130,6 +130,9 @@ pub fn update_notifications<E: Env + 'static>(
             notification_catalogs,
             Some(auth.user.id.to_owned()),
         ),
+        Msg::Internal(Internal::LibraryChanged(true)) => {
+            Effects::msg(Msg::Internal(Internal::PullNotifications)).unchanged()
+        }
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
             (CtxStatus::Loading(loading_auth_request), Ok(_))
                 if loading_auth_request == auth_request =>

@@ -25,7 +25,8 @@ pub fn update_events<E: Env + 'static>(
             // we dont reset the events on profile switch since the notifs will be reapeatedly shown to the user
             let events_effects = eq_update(&mut events.modal, Loadable::Loading)
                 .join(eq_update(&mut events.notification, Loadable::Loading));
-            events_effects
+            let requests_effects = Effects::many(vec![get_modal::<E>(), get_notification::<E>()]);
+            events_effects.join(requests_effects)
         }
         Msg::Action(Action::Ctx(ActionCtx::GetEvents)) => {
             let modal_effects = eq_update(&mut events.modal, Loadable::Loading);
