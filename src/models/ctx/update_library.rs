@@ -277,6 +277,7 @@ pub fn update_library<E: Env + 'static>(
                         items.to_owned(),
                     )))
                     .join(Effects::msg(Msg::Internal(Internal::LibraryChanged(true))))
+                    .join(Effects::msg(Msg::Internal(Internal::PullNotifications)).unchanged())
             }
             Err(error) => Effects::msg(Msg::Event(Event::Error {
                 error: error.to_owned(),
