@@ -1,8 +1,9 @@
 use crate::addon_transport::{AddonHTTPTransport, AddonTransport, UnsupportedTransport};
 use crate::constants::{
-    DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY,
-    PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY,
-    STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
+    LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY,
+    SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    STREAM_PRESETS_STORAGE_KEY,
 };
 use crate::models::ctx::Ctx;
 use crate::models::streaming_server::StreamingServer;
@@ -312,6 +313,18 @@ pub trait Env {
                         .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
                         .await?;
                     schema_version = 22;
+                }
+                if schema_version == 22 {
+                    migrate_storage_schema_to_v23::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 23;
+                }
+                if schema_version == 23 {
+                    migrate_storage_schema_to_v24::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 24;
                 }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
@@ -798,6 +811,18 @@ fn migrate_storage_schema_to_v22<E: Env>() -> TryEnvFuture<()> {
         .boxed_env()
 }
 
+fn migrate_storage_schema_to_v23<E: Env>() -> TryEnvFuture<()> {
+    E::set_storage::<()>(STREAM_PRESETS_STORAGE_KEY, None)
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&23)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v24<E: Env>() -> TryEnvFuture<()> {
+    E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&24)))
+        .boxed_env()
+}
+
 #[cfg(test)]
 mod test {
     use serde_json::{json, Value};
@@ -814,7 +839,8 @@ mod test {
                 migrate_storage_schema_to_v16, migrate_storage_schema_to_v17,
                 migrate_storage_schema_to_v18, migrate_storage_schema_to_v19,
                 migrate_storage_schema_to_v20, migrate_storage_schema_to_v21,
-                migrate_storage_schema_to_v22, migrate_storage_schema_to_v6,
+                migrate_storage_schema_to_v22, migrate_storage_schema_to_v23,
+                migrate_storage_schema_to_v24, migrate_storage_schema_to_v6,
                 migrate_storage_schema_to_v7, migrate_storage_schema_to_v8,
                 migrate_storage_schema_to_v9,
             },
@@ -1342,6 +1368,7 @@ mod test {
             .await
             .expect("Should migrate");
 
+        assert_storage_schema_version(15);
         {
             assert_storage_schema_version(15);
         }
@@ -1426,7 +1453,6 @@ mod test {
             );
         }
     }
-
     #[tokio::test]
     async fn test_migration_from_17_to_18() {
         {
@@ -1629,6 +1655,34 @@ mod test {
                     .expect("Should have the profile set"),
                 "Profile should match"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_22_to_23() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+
+        migrate_storage_schema_to_v23::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        assert_storage_schema_version(23);
+        {
+            assert_storage_schema_version(23);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_23_to_24() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+
+        migrate_storage_schema_to_v24::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        assert_storage_schema_version(24);
+        {
+            assert_storage_schema_version(24);
         }
     }
 }

@@ -1,5 +1,6 @@
 use itertools::Itertools;
 use serde::Serialize;
+use stremio_core::types::content_settings::ContentSettingsGroup;
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -48,6 +49,8 @@ pub struct ResourceLoadable<'a> {
     pub id: String,
     pub name: String,
     pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub addon: DescriptorPreview<'a>,
     pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
     pub deep_links: DiscoverDeepLinks,
@@ -97,6 +100,11 @@ impl<'a> CatalogsWithExtra<'a> {
                         .unwrap_or(&addon.manifest.name)
                         .to_string(),
                     r#type: manifest_catalog.r#type.to_string(),
+                    title: ctx.content_settings.catalog_title(
+                        &ContentSettingsGroup::Board,
+                        addon,
+                        manifest_catalog,
+                    ),
                     addon: DescriptorPreview {
                         manifest: ManifestPreview {
                             id: &addon.manifest.id,

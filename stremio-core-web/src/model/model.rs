@@ -21,13 +21,15 @@ use stremio_core::{
         local_search::LocalSearch,
         meta_details::MetaDetails,
         player::Player,
+        profiles_manager::ProfilesManager,
         streaming_server::StreamingServer,
     },
     runtime::Effects,
     types::{
-        addon::Descriptor, api::LinkAuthKey, events::DismissedEventsBucket, library::LibraryBucket,
-        notifications::NotificationsBucket, profile::Profile, resource::MetaItemPreview,
-        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket, streams::StreamsBucket,
+        addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
+        events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
+        profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket,
+        server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket,
     },
     Model,
 };
@@ -57,13 +59,17 @@ pub struct WebModel {
     pub addon_details: AddonDetails,
     pub streaming_server: StreamingServer,
     pub player: Player,
+    pub profiles_manager: ProfilesManager,
 }
 
 impl WebModel {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         profile: Profile,
         library: LibraryBucket,
         streams: StreamsBucket,
+        content_settings: ContentSettingsBucket,
+        stream_presets: StreamPresetsBucket,
         server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -82,11 +88,15 @@ impl WebModel {
             InstalledAddonsWithFilters::new(&profile);
         let (streaming_server, streaming_server_effects) = StreamingServer::new::<WebEnv>(&profile);
         let (local_search, local_search_effects) = LocalSearch::new::<WebEnv>();
+        let (profiles_manager, profiles_manager_effects) = ProfilesManager::new();
+
         let model = WebModel {
             ctx: Ctx::new(
                 profile,
                 library,
                 streams,
+                content_settings,
+                stream_presets,
                 server_urls,
                 notifications,
                 search_history,
@@ -111,6 +121,7 @@ impl WebModel {
                 collect_seek_logs: true,
                 ..Default::default()
             },
+            profiles_manager,
         };
         (
             model,
@@ -121,7 +132,8 @@ impl WebModel {
                 .join(remote_addons_effects)
                 .join(installed_addons_effects)
                 .join(streaming_server_effects)
-                .join(local_search_effects),
+                .join(local_search_effects)
+                .join(profiles_manager_effects),
         )
     }
     pub fn get_state(&self, field: &WebModelField) -> JsValue {
@@ -188,6 +200,7 @@ impl WebModel {
             WebModelField::Player => {
                 serialize_player::<WebEnv>(&self.player, &self.ctx, &self.streaming_server)
             }
+            WebModelField::ProfilesManager => serialize_profiles_manager(&self.profiles_manager),
         }
     }
 }

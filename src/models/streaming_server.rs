@@ -18,8 +18,9 @@ use crate::types::api::SuccessResponse;
 use crate::types::empty_string_as_null;
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::streaming_server::{
-    CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo, GetHTTPSResponse, NetworkInfo,
-    Settings, SettingsResponse, Statistics, StatisticsRequest, TorrentStatisticsRequest,
+    CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo, DownloadInfo, GetHTTPSResponse,
+    NetworkInfo, Settings, SettingsResponse, Statistics, StatisticsRequest,
+    TorrentStatisticsRequest,
 };
 use crate::types::torrent::InfoHash;
 
@@ -44,6 +45,7 @@ pub struct Selected {
 pub struct StreamingServer {
     pub selected: Selected,
     pub settings: Loadable<Settings, EnvError>,
+    pub ipc_key: Option<String>,
     pub base_url: Option<Url>,
     pub remote_url: Option<Url>,
     pub playback_devices: Loadable<Vec<PlaybackDevice>, EnvError>,
@@ -52,6 +54,7 @@ pub struct StreamingServer {
     pub torrent: Option<(InfoHash, Loadable<ResourcePath, EnvError>)>,
     /// [`Loadable::Loading`] is used only on the first statistics request.
     pub statistics: Option<Loadable<Statistics, EnvError>>,
+    pub downloads: Option<Loadable<Vec<DownloadInfo>, EnvError>>,
 }
 
 impl StreamingServer {
@@ -68,6 +71,7 @@ impl StreamingServer {
                     transport_url: profile.settings.streaming_server_url.to_owned(),
                     statistics: None,
                 },
+                ipc_key: None,
                 settings: Loadable::Loading,
                 base_url: None,
                 remote_url: None,
@@ -76,6 +80,7 @@ impl StreamingServer {
                 device_info: Loadable::Loading,
                 torrent: None,
                 statistics: None,
+                downloads: None,
             },
             effects.unchanged(),
         )
@@ -91,18 +96,27 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 let device_info_effects = eq_update(&mut self.device_info, Loadable::Loading);
                 let base_url_effects = eq_update(&mut self.base_url, None);
                 let remote_url_effects = eq_update(&mut self.remote_url, None);
-                Effects::many(vec![
+                let mut effects_vec = vec![
                     get_settings::<E>(&self.selected.transport_url),
                     get_playback_devices::<E>(&self.selected.transport_url),
                     get_network_info::<E>(&self.selected.transport_url),
                     get_device_info::<E>(&self.selected.transport_url),
-                ])
-                .unchanged()
-                .join(settings_effects)
-                .join(network_info_effects)
-                .join(device_info_effects)
-                .join(base_url_effects)
-                .join(remote_url_effects)
+                ];
+                if let Some(ref key) = self.ipc_key {
+                    effects_vec.push(get_all_downloads::<E>(&self.selected.transport_url, key));
+                }
+                Effects::many(effects_vec)
+                    .unchanged()
+                    .join(settings_effects)
+                    .join(network_info_effects)
+                    .join(device_info_effects)
+                    .join(base_url_effects)
+                    .join(remote_url_effects)
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::SetIpcKey(key))) => {
+                let key_effects = eq_update(&mut self.ipc_key, Some(key.clone()));
+                Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
+                    .join(key_effects)
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::UpdateSettings(
                 settings,
@@ -220,6 +234,128 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     _ => Effects::none().unchanged(),
                 }
             }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(url)))
+                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+            {
+                let key = self.ipc_key.as_ref().unwrap();
+                Effects::one(add_download::<E>(&self.selected.transport_url, url, key))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads))
+                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+            {
+                let key = self.ipc_key.as_ref().unwrap();
+                Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloadById(id)))
+                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+            {
+                let key = self.ipc_key.as_ref().unwrap();
+                Effects::one(get_download_by_id::<E>(
+                    &self.selected.transport_url,
+                    id,
+                    key,
+                ))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::PauseDownload(id)))
+                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+            {
+                let key = self.ipc_key.as_ref().unwrap();
+                Effects::one(pause_download::<E>(&self.selected.transport_url, id, key))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::ResumeDownload(id)))
+                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+            {
+                let key = self.ipc_key.as_ref().unwrap();
+                Effects::one(resume_download::<E>(&self.selected.transport_url, id, key))
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::RemoveDownload(id)))
+                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+            {
+                let key = self.ipc_key.as_ref().unwrap();
+                Effects::one(remove_download::<E>(&self.selected.transport_url, id, key))
+            }
+            Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => {
+                match result {
+                    Ok(_) => {
+                        if let Some(ref key) = self.ipc_key {
+                            let downloads_effect =
+                                get_all_downloads::<E>(&self.selected.transport_url, key);
+                            let download_added_event = Msg::Event(Event::DownloadAdded {
+                                download_url: download_url.clone(),
+                            });
+                            Effects::one(downloads_effect).join(Effects::msg(download_added_event))
+                        } else {
+                            Effects::msg(Msg::Event(Event::DownloadAdded {
+                                download_url: download_url.clone(),
+                            }))
+                        }
+                    }
+                    Err(error) => {
+                        let downloads_effects =
+                            eq_update(&mut self.downloads, Some(Loadable::Err(error.clone())));
+                        Effects::msg(Msg::Event(Event::Error {
+                            error: CtxError::Env(EnvError::Other(format!(
+                                "Failed to add download: {error}",
+                            ))),
+                            source: Box::new(Event::DownloadAdded {
+                                download_url: download_url.to_owned(),
+                            }),
+                        }))
+                        .unchanged()
+                        .join(downloads_effects)
+                    }
+                }
+            }
+            Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result)) => match result {
+                Ok(downloads) => eq_update(
+                    &mut self.downloads,
+                    Some(Loadable::Ready(downloads.clone())),
+                ),
+                Err(error) => eq_update(&mut self.downloads, Some(Loadable::Err(error.clone()))),
+            },
+            Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result)) => {
+                match result {
+                    Ok(download_info) => {
+                        if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
+                            if let Some(existing_download) =
+                                downloads.iter_mut().find(|d| d.id == *id)
+                            {
+                                *existing_download = download_info.clone();
+                            }
+                        }
+                        Effects::none()
+                    }
+                    Err(_error) => Effects::none(),
+                }
+            }
+            Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, result))
+            | Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, result)) => {
+                match result {
+                    Ok(_) => {
+                        if let Some(ref key) = self.ipc_key {
+                            Effects::one(get_download_by_id::<E>(
+                                &self.selected.transport_url,
+                                id,
+                                key,
+                            ))
+                        } else {
+                            Effects::none()
+                        }
+                    }
+                    Err(_error) => Effects::none(),
+                }
+            }
+            Msg::Internal(Internal::StreamingServerRemoveDownloadResult(_, result)) => match result
+            {
+                Ok(_) => {
+                    if let Some(ref key) = self.ipc_key {
+                        Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
+                    } else {
+                        Effects::none()
+                    }
+                }
+                Err(_error) => Effects::none(),
+            },
             Msg::Internal(Internal::ProfileChanged)
                 if self.selected.transport_url != ctx.profile.settings.streaming_server_url =>
             {
@@ -234,12 +370,17 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 self.remote_url = None;
                 self.torrent = None;
                 self.statistics = None;
-                Effects::many(vec![
+                self.downloads = None;
+                let mut effects_vec = vec![
                     get_settings::<E>(&self.selected.transport_url),
                     get_playback_devices::<E>(&self.selected.transport_url),
                     get_network_info::<E>(&self.selected.transport_url),
                     get_device_info::<E>(&self.selected.transport_url),
-                ])
+                ];
+                if let Some(ref key) = self.ipc_key {
+                    effects_vec.push(get_all_downloads::<E>(&self.selected.transport_url, key));
+                }
+                Effects::many(effects_vec)
             }
             Msg::Internal(Internal::StreamingServerSettingsResult(url, result))
                 if self.selected.transport_url == *url && self.settings.is_loading() =>
@@ -740,6 +881,123 @@ fn update_remote_url<E: Env + 'static>(
         .unchanged(),
         _ => eq_update(remote_url, None),
     }
+}
+
+fn add_download<E: Env + 'static>(url: &Url, download_url: &str, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/add?url={}", ipc_key, download_url);
+    let endpoint = url.join(&path).expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    let download_url = download_url.to_string();
+
+    EffectFuture::Concurrent(
+        E::fetch::<_, DownloadInfo>(request)
+            .map(enclose!(() move |result| {
+                Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result))
+            }))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn get_all_downloads<E: Env + 'static>(url: &Url, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/getAll", ipc_key);
+    let endpoint = url.join(&path).expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    EffectFuture::Concurrent(
+        E::fetch::<_, Vec<DownloadInfo>>(request)
+            .map(enclose!(() move |result| {
+                Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result))
+            }))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn get_download_by_id<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/get?id={}", ipc_key, id);
+    let endpoint = url.join(&path).expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    let id = id.to_string();
+    EffectFuture::Concurrent(
+        E::fetch::<_, DownloadInfo>(request)
+            .map(enclose!((id) move |result| {
+                Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result))
+            }))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn pause_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/pause?id={}", ipc_key, id);
+    let endpoint = url.join(&path).expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    let id = id.to_string();
+    EffectFuture::Concurrent(
+        E::fetch::<_, serde_json::Value>(request)
+            .map(enclose!((id) move |result| {
+                let res = result.map(|_| ());
+                Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, res))
+            }))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn resume_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/resume?id={}", ipc_key, id);
+    let endpoint = url.join(&path).expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    let id = id.to_string();
+    EffectFuture::Concurrent(
+        E::fetch::<_, serde_json::Value>(request)
+            .map(enclose!((id) move |result| {
+                let res = result.map(|_| ());
+                Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, res))
+            }))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn remove_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/remove?id={}", ipc_key, id);
+    let endpoint = url.join(&path).expect("URL construction failed");
+
+    let request = Request::get(endpoint.as_str())
+        .body(())
+        .expect("Request construction failed");
+
+    let id = id.to_string();
+    EffectFuture::Concurrent(
+        E::fetch::<_, serde_json::Value>(request)
+            .map(enclose!(() move |result| {
+                let res = result.map(|_| ());
+                Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id, res))
+            }))
+            .boxed_env(),
+    )
+    .into()
 }
 
 #[cfg(test)]

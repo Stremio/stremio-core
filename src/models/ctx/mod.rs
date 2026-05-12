@@ -1,3 +1,6 @@
+mod update_content_settings;
+use update_content_settings::*;
+
 mod update_events;
 use update_events::*;
 
@@ -21,6 +24,9 @@ use update_trakt_addon::*;
 
 mod update_streaming_server_urls;
 use update_streaming_server_urls::*;
+
+mod update_stream_presets;
+use update_stream_presets::*;
 
 mod error;
 pub use error::*;

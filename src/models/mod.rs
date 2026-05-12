@@ -14,4 +14,5 @@ pub mod link;
 pub mod local_search;
 pub mod meta_details;
 pub mod player;
+pub mod profiles_manager;
 pub mod streaming_server;

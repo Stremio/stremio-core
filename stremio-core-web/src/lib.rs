@@ -12,6 +12,7 @@ pub mod model {
         serialize_installed_addons::serialize_installed_addons,
         serialize_library::serialize_library, serialize_local_search::serialize_local_search,
         serialize_meta_details::serialize_meta_details, serialize_player::serialize_player,
+        serialize_profiles_manager::serialize_profiles_manager,
         serialize_remote_addons::serialize_remote_addons,
         serialize_streaming_server::serialize_streaming_server,
     };
@@ -36,6 +37,7 @@ pub mod model {
         mod addons_deep_links;
         mod calendar_deep_links;
         mod discover_deep_links;
+        mod download_deep_links;
         mod library_deep_links;
         mod library_item_deep_links;
         mod local_search_deep_links;
@@ -59,6 +61,7 @@ pub mod model {
     pub mod serialize_local_search;
     pub mod serialize_meta_details;
     pub mod serialize_player;
+    pub mod serialize_profiles_manager;
     pub mod serialize_remote_addons;
     pub mod serialize_streaming_server;
 }

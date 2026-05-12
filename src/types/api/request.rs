@@ -2,9 +2,11 @@ use core::fmt;
 
 use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
+use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
-use crate::types::profile::{AuthKey, GDPRConsent, Password, User};
+use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
 use crate::types::resource::SeriesInfo;
+use crate::types::stream_presets::StreamPresetsMap;
 use chrono::{DateTime, Local};
 #[cfg(test)]
 use derivative::Derivative;
@@ -42,6 +44,23 @@ pub trait FetchRequestParams<T> {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase", untagged)]
+pub enum AddonAction {
+    /// Set the entire addon collection (single)
+    SetAddons { addons: Vec<Descriptor> },
+    /// Add a single addon to all profiles
+    AddAddon {
+        #[serde(rename = "addAddon")]
+        add_addon: Box<Descriptor>,
+    },
+    /// Remove a single addon from all profiles
+    RemoveAddon {
+        #[serde(rename = "removeAddon")]
+        remove_addon: Url,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
 #[serde(tag = "type")]
 pub enum APIRequest {
     Auth(AuthRequest),
@@ -62,7 +81,8 @@ pub enum APIRequest {
     #[serde(rename_all = "camelCase")]
     AddonCollectionSet {
         auth_key: AuthKey,
-        addons: Vec<Descriptor>,
+        #[serde(flatten)]
+        action: AddonAction,
     },
     #[serde(rename_all = "camelCase")]
     GetUser {
@@ -74,6 +94,10 @@ pub enum APIRequest {
         #[serde(flatten)]
         user: User,
     },
+    #[serde(rename_all = "camelCase")]
+    SaveCatalogWeights(SaveCatalogWeightsRequest),
+    #[serde(rename_all = "camelCase")]
+    SaveStreamPresets(SaveStreamPresetsRequest),
     #[serde(rename_all = "camelCase")]
     DataExport {
         auth_key: AuthKey,
@@ -96,6 +120,59 @@ pub enum APIRequest {
     #[serde(rename_all = "camelCase")]
     GetNotification {
         date: DateTime<Local>,
+    },
+    /// Create a new profile user
+    #[serde(rename_all = "camelCase")]
+    CreateProfile {
+        auth_key: AuthKey,
+        name: Option<String>,
+        clone_addons: bool,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
+    },
+    /// Update an existing profile
+    #[serde(rename_all = "camelCase")]
+    UpdateProfile {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        name: Option<String>,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
+    },
+    /// Delete a profile (soft delete)
+    #[serde(rename_all = "camelCase")]
+    DeleteProfile {
+        auth_key: AuthKey,
+        profile_id: UserId,
+    },
+    /// Authenticate a profile with PIN and get profile auth key
+    #[serde(rename_all = "camelCase")]
+    AuthenticateProfile {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        pin: String,
+    },
+    /// Set addons for a specific profile (master only)
+    #[serde(rename_all = "camelCase")]
+    SetProfileAddons {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        #[serde(flatten)]
+        action: AddonAction,
+    },
+    /// Save catalog weights for a specific profile (master only)
+    #[serde(rename_all = "camelCase")]
+    SaveProfileCatalogWeights {
+        auth_key: AuthKey,
+        profile_id: UserId,
+        catalog_weights: CatalogWeights,
+    },
+    /// Get addons and catalog weights for all sub-profiles (master only)
+    #[serde(rename_all = "camelCase")]
+    GetProfilesAddons {
+        auth_key: AuthKey,
     },
 }
 
@@ -146,6 +223,20 @@ pub struct SkipGapsRequest {
     pub stream_name_hash: String,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveStreamPresetsRequest {
+    pub auth_key: AuthKey,
+    pub stream_presets: StreamPresetsMap,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveCatalogWeightsRequest {
+    pub auth_key: AuthKey,
+    pub catalog_weights: CatalogWeights,
+}
+
 impl FetchRequestParams<APIRequest> for APIRequest {
     fn endpoint(&self) -> Url {
         API_URL.to_owned()
@@ -166,12 +257,23 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::AddonCollectionSet { .. } => "addonCollectionSet".to_owned(),
             APIRequest::GetUser { .. } => "getUser".to_owned(),
             APIRequest::SaveUser { .. } => "saveUser".to_owned(),
+            APIRequest::SaveCatalogWeights { .. } => "premiumPrefs/saveCatalogWeights".to_owned(),
+            APIRequest::SaveStreamPresets { .. } => "premiumPrefs/saveStreamPresets".to_owned(),
             APIRequest::DataExport { .. } => "dataExport".to_owned(),
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),
             APIRequest::SkipGaps { .. } => "getSkipGaps".to_owned(),
             APIRequest::GetModal { .. } => "getModal".to_owned(),
             APIRequest::GetNotification { .. } => "getNotification".to_owned(),
+            APIRequest::CreateProfile { .. } => "premiumPrefs/createProfile".to_owned(),
+            APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
+            APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),
+            APIRequest::AuthenticateProfile { .. } => "premiumPrefs/authenticateProfile".to_owned(),
+            APIRequest::SetProfileAddons { .. } => "premiumPrefs/setProfileAddons".to_owned(),
+            APIRequest::SaveProfileCatalogWeights { .. } => {
+                "premiumPrefs/saveProfileCatalogWeights".to_owned()
+            }
+            APIRequest::GetProfilesAddons { .. } => "premiumPrefs/getProfilesAddons".to_owned(),
         }
     }
     fn query(&self) -> Option<String> {

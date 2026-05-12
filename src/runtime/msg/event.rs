@@ -46,11 +46,17 @@ pub enum Event {
     StreamsPushedToStorage {
         uid: UID,
     },
+    StreamFormatPreferencesPushedToStorage {
+        uid: UID,
+    },
     SearchHistoryPushedToStorage {
         uid: UID,
     },
     NotificationsPushedToStorage {
         ids: Vec<String>,
+    },
+    CatalogsPushedToStorage {
+        uid: UID,
     },
     DismissedEventsPushedToStorage {
         uid: UID,
@@ -116,6 +122,7 @@ pub enum Event {
     SettingsUpdated {
         settings: Settings,
     },
+    ContentSettingsPushedToAPI,
     LibraryItemAdded {
         id: LibraryItemId,
     },
@@ -149,12 +156,25 @@ pub enum Event {
     PlayingOnDevice {
         device: String,
     },
+    DownloadAdded {
+        download_url: String,
+    },
     StreamingServerUrlsBucketChanged {
         uid: UID,
     },
     StreamingServerUrlsPushedToStorage {
         uid: UID,
     },
+    UserProfilesPushedToStorage {
+        uid: UID,
+    },
+    ProfileSwitched {
+        uid: UID,
+    },
+    StreamPresetsPushedToStorage {
+        uid: UID,
+    },
+    StreamPresetsPushedToAPI,
     Error {
         error: CtxError,
         source: Box<Event>,
