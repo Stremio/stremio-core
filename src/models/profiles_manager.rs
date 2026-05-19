@@ -478,6 +478,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                                 existing.name = new_profile.name.clone();
                                 existing.has_pin = new_profile.has_pin;
                                 existing.can_manage_addons = new_profile.can_manage_addons;
+                                existing.avatar = new_profile.avatar;
                                 existing.is_master = new_profile.is_master;
                                 existing.selected = new_profile.selected;
                             }
@@ -546,7 +547,16 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     let current_user_id = ctx.profile.uid().unwrap_or_else(|| user.id.clone());
                     let new_profiles = build_profiles_from_user(user, &current_user_id);
                     for new_profile in &new_profiles {
-                        if !self.profiles.iter().any(|p| p.id == new_profile.id) {
+                        if let Some(existing) =
+                            self.profiles.iter_mut().find(|p| p.id == new_profile.id)
+                        {
+                            existing.name = new_profile.name.clone();
+                            existing.has_pin = new_profile.has_pin;
+                            existing.can_manage_addons = new_profile.can_manage_addons;
+                            existing.avatar = new_profile.avatar;
+                            existing.is_master = new_profile.is_master;
+                            existing.selected = new_profile.selected;
+                        } else {
                             self.profiles.push(new_profile.clone());
                         }
                     }
