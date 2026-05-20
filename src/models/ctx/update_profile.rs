@@ -5,9 +5,7 @@ use futures::{future, FutureExt, TryFutureExt};
 
 use crate::constants::{OFFICIAL_ADDONS, PROFILE_STORAGE_KEY};
 use crate::models::ctx::{CtxError, CtxStatus, OtherError};
-use crate::runtime::msg::{
-    Action, ActionCtx, ActionProfilesManager, CtxAuthResponse, Event, Internal, Msg,
-};
+use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
 
 use crate::types::{
@@ -318,10 +316,7 @@ pub fn update_profile<E: Env + 'static>(
             }
         }
 
-        Msg::Action(Action::ProfilesManager(ActionProfilesManager::SwitchProfile {
-            profile_id,
-            pin,
-        })) => {
+        Msg::Action(Action::Ctx(ActionCtx::SwitchProfile { profile_id, pin })) => {
             match (&profile.master_key, profile_id) {
                 // Switch to any profile (from master or from another profile)
                 (master_key_opt, Some(pid)) => {
