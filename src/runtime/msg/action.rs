@@ -134,6 +134,13 @@ pub enum ActionCtx {
     DeleteStreamPreset(String),
     /// Select a stream preset
     SelectStreamPreset(String),
+    /// Switch to a profile or master account
+    /// If profile_id is provided, authenticate and switch to that profile
+    /// If profile_id is None, switch back to master account
+    SwitchProfile {
+        profile_id: Option<UserId>,
+        pin: Option<String>,
+    },
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -336,14 +343,6 @@ pub enum ActionProfilesManager {
 
     /// Delete a profile
     DeleteProfile { profile_id: UserId },
-
-    /// Switch to a profile or master account
-    /// If profile_id is provided, authenticate and switch to that profile
-    /// If profile_id is None, switch back to master account
-    SwitchProfile {
-        profile_id: Option<UserId>,
-        pin: Option<String>,
-    },
 
     /// Install addon for a specific profile (master only)
     InstallAddonForProfile {
