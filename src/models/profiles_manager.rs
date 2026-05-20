@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2025 Smart code 203358507
 
-use futures::{future, FutureExt, TryFutureExt};
+use futures::{FutureExt, TryFutureExt};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -17,8 +17,6 @@ use crate::runtime::{
     msg::{Action, ActionLoad, ActionProfilesManager, Event, Internal, Msg},
     Effect, EffectFuture, Effects, Env, EnvFutureExt, UpdateWithCtx,
 };
-use crate::types::api::AuthenticateProfileResponse;
-use crate::types::profile::Auth;
 use crate::types::{
     addon::{Descriptor, ManifestCatalog},
     api::{fetch_api, APIRequest, APIResult, AddonAction, ProfilesAddonsResponse, SuccessResponse},
@@ -176,59 +174,6 @@ impl ProfilesManager {
 impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         match msg {
-            Msg::Action(Action::ProfilesManager(ActionProfilesManager::SwitchProfile {
-                profile_id,
-                pin,
-            })) => {
-                match (&ctx.profile.master_key, profile_id) {
-                    // Switch to any profile (from master or from another profile)
-                    (master_key_opt, Some(pid)) => {
-                        // Get the master key: either stored or current auth_key if we're master
-                        let master_key = match master_key_opt {
-                            Some(mk) => mk,
-                            None => match ctx.profile.auth_key() {
-                                Some(auth_key) => auth_key,
-                                None => {
-                                    return Effects::msg(Msg::Event(Event::Error {
-                                        error: CtxError::from(OtherError::UserNotLoggedIn),
-                                        source: Box::new(Event::Error {
-                                            error: CtxError::from(OtherError::UserNotLoggedIn),
-                                            source: Box::new(Event::UserPushedToAPI {
-                                                uid: ctx.profile.uid(),
-                                            }),
-                                        }),
-                                    }))
-                                    .unchanged();
-                                }
-                            },
-                        };
-
-                        Effects::one(authenticate_profile::<E>(
-                            master_key,
-                            pid.to_owned(),
-                            pin.to_owned().unwrap_or_default(),
-                            Some(master_key.to_owned()),
-                        ))
-                        .unchanged()
-                    }
-                    // Switch back to master account from profile
-                    (Some(master_key), None) => Effects::one(switch_to_master_account::<E>(
-                        master_key,
-                        pin.to_owned().unwrap_or_default(),
-                    ))
-                    .unchanged(),
-                    _ => Effects::msg(Msg::Event(Event::Error {
-                        error: CtxError::from(OtherError::UserNotLoggedIn),
-                        source: Box::new(Event::Error {
-                            error: CtxError::from(OtherError::UserNotLoggedIn),
-                            source: Box::new(Event::UserPushedToAPI {
-                                uid: ctx.profile.uid(),
-                            }),
-                        }),
-                    }))
-                    .unchanged(),
-                }
-            }
             Msg::Action(Action::ProfilesManager(ActionProfilesManager::CreateProfile {
                 name,
                 clone_addons,
@@ -717,99 +662,6 @@ fn build_content_settings_items(
         })
         .sorted_by(|a, b| a.group.cmp(&b.group).then(a.position.cmp(&b.position)))
         .collect()
-}
-
-fn authenticate_profile<E: Env + 'static>(
-    auth_key: &AuthKey,
-    profile_id: UserId,
-    pin: String,
-    master_key: Option<AuthKey>,
-) -> Effect {
-    let request = APIRequest::AuthenticateProfile {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-        pin,
-    };
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, AuthenticateProfileResponse>(&request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => future::ok(result),
-                APIResult::Err(error) => future::err(CtxError::from(error)),
-            })
-            .map(
-                move |result: Result<AuthenticateProfileResponse, CtxError>| match result {
-                    Ok(response) => Msg::Internal(Internal::ProfileSwitched {
-                        auth: Auth {
-                            key: response.auth_key,
-                            user: response.user,
-                        },
-                        master_key,
-                    }),
-                    Err(error) => Msg::Event(Event::Error {
-                        error,
-                        source: Box::new(Event::Error {
-                            error: CtxError::from(OtherError::UserNotLoggedIn),
-                            source: Box::new(Event::UserPushedToAPI { uid: None }),
-                        }),
-                    }),
-                },
-            )
-            .boxed_env(),
-    )
-    .into()
-}
-
-fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String) -> Effect {
-    let master_key_clone = master_key.to_owned();
-    let request_user = APIRequest::GetUser {
-        auth_key: master_key.to_owned(),
-    };
-
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, User>(&request_user)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(user) => future::ok(user),
-                APIResult::Err(error) => future::err(CtxError::from(error)),
-            })
-            .and_then(move |user| {
-                // Get the master profile ID from the user
-                let master_id = user.parent_id.clone().unwrap_or_else(|| user.id.clone());
-
-                // Authenticate the master profile with PIN
-                let auth_request = APIRequest::AuthenticateProfile {
-                    auth_key: master_key_clone.clone(),
-                    profile_id: master_id,
-                    pin,
-                };
-
-                fetch_api::<E, _, _, AuthenticateProfileResponse>(&auth_request)
-                    .map_err(CtxError::from)
-                    .and_then(|result| match result {
-                        APIResult::Ok(response) => future::ok(response),
-                        APIResult::Err(error) => future::err(CtxError::from(error)),
-                    })
-            })
-            .map(move |result| match result {
-                Ok(response) => Msg::Internal(Internal::ProfileSwitched {
-                    auth: Auth {
-                        key: response.auth_key,
-                        user: response.user,
-                    },
-                    master_key: None, // Clear master_key when switching back to master
-                }),
-                Err(error) => Msg::Event(Event::Error {
-                    error,
-                    source: Box::new(Event::Error {
-                        error: CtxError::from(OtherError::UserNotLoggedIn),
-                        source: Box::new(Event::UserPushedToAPI { uid: None }),
-                    }),
-                }),
-            })
-            .boxed_env(),
-    )
-    .into()
 }
 
 fn create_profile_api<E: Env + 'static>(
