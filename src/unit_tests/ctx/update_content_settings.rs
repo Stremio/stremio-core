@@ -14,9 +14,10 @@ use crate::{
         addon::{Descriptor, Manifest, ManifestCatalog, ManifestExtra, ManifestResource},
         api::{APIResult, SuccessResponse},
         content_settings::{
-            ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
+            CatalogWeight, CatalogWeights, ContentSettings, ContentSettingsBucket,
+            ContentSettingsGroup, ContentSettingsKey,
         },
-        profile::{Auth, AuthKey, Profile, User, UserId},
+        profile::{Auth, AuthKey, PremiumPrefs, Profile, User, UserId},
         True,
     },
     unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, STATES, STORAGE},
@@ -24,6 +25,7 @@ use crate::{
 use futures::future;
 use std::{
     any::Any,
+    collections::HashMap,
     sync::{Arc, RwLock},
 };
 
@@ -144,6 +146,48 @@ fn create_premium_profile() -> Profile {
         ],
         ..Default::default()
     }
+}
+
+fn create_numbered_board_addon(index: usize) -> Descriptor {
+    let mut addon = create_board_addon();
+    addon.manifest.id = format!("board_addon_{index}");
+    addon.manifest.name = format!("Board Addon {index}");
+    addon.manifest.catalogs[0].id = format!("movies_{index}");
+    addon.transport_url =
+        Url::parse(&format!("https://board-addon-{index}.com/manifest.json")).unwrap();
+    addon
+}
+
+fn board_key(addon: &Descriptor) -> ContentSettingsKey {
+    ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        addon,
+        &addon.manifest.catalogs[0],
+    ))
+}
+
+fn create_middle_visible_catalog_weights() -> CatalogWeights {
+    CatalogWeights {
+        board: vec![
+            CatalogWeight::Simple(-1),
+            CatalogWeight::Simple(-2),
+            CatalogWeight::Simple(3),
+            CatalogWeight::Simple(4),
+            CatalogWeight::Simple(-5),
+            CatalogWeight::Simple(-6),
+        ],
+        search: vec![],
+        streams: vec![],
+    }
+}
+
+fn create_premium_user_with_catalog_weights() -> User {
+    let mut user = create_premium_user();
+    user.premium_prefs = Some(PremiumPrefs {
+        catalog_weights: Some(create_middle_visible_catalog_weights()),
+        ..Default::default()
+    });
+    user
 }
 
 #[test]
@@ -649,5 +693,117 @@ fn test_profile_change_updates_content_settings() {
     assert!(
         groups.contains(&ContentSettingsGroup::Streams),
         "Should have Streams group content settings"
+    );
+}
+
+#[test]
+fn test_pull_user_catalog_weights_rebuilds_stale_local_weight_ids() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    let addons = (1..=6).map(create_numbered_board_addon).collect::<Vec<_>>();
+    let expected_api_user = create_premium_user_with_catalog_weights();
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/getUser" && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(create_premium_user_with_catalog_weights()))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut stale_items = HashMap::new();
+    for (position, addon_index) in [1, 2, 5, 6, 3, 4].into_iter().enumerate() {
+        stale_items.insert(
+            board_key(&addons[addon_index - 1]),
+            ContentSettings {
+                group: ContentSettingsGroup::Board,
+                position,
+                hidden: false,
+                title: None,
+            },
+        );
+    }
+
+    let mut stale_content_settings =
+        ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+    stale_content_settings.add_new_catalogs_with_weights(stale_items);
+
+    let initial_profile = Profile {
+        auth: Some(Auth {
+            key: AuthKey("premium_auth_key".to_owned()),
+            user: create_premium_user(),
+        }),
+        addons: addons.clone(),
+        ..Default::default()
+    };
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: initial_profile,
+                content_settings: stale_content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    let runtime = Arc::new(RwLock::new(runtime));
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::PullUserFromAPI { token: None }),
+            })
+        }),
+    );
+
+    let states = STATES.read().unwrap();
+    let final_state = states
+        .iter()
+        .map(|state| state.downcast_ref::<TestModel>().unwrap())
+        .last()
+        .unwrap();
+    let content_settings = &final_state.ctx.content_settings;
+
+    assert!(
+        !content_settings.get(board_key(&addons[2])).unwrap().hidden,
+        "API-visible catalog weight 3 should map to catalog 3"
+    );
+    assert!(
+        !content_settings.get(board_key(&addons[3])).unwrap().hidden,
+        "API-visible catalog weight 4 should map to catalog 4"
+    );
+    assert!(
+        content_settings.get(board_key(&addons[4])).unwrap().hidden,
+        "Stale local weight ID 3 must not keep catalog 5 visible"
+    );
+    assert!(
+        content_settings.get(board_key(&addons[5])).unwrap().hidden,
+        "Stale local weight ID 4 must not keep catalog 6 visible"
+    );
+
+    assert_eq!(
+        final_state.ctx.profile.auth.as_ref().unwrap().user,
+        expected_api_user,
+        "Test setup should exercise the PullUserFromAPI profile update path"
     );
 }

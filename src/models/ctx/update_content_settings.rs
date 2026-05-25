@@ -131,22 +131,27 @@ pub fn update_content_settings<E: Env + 'static>(
             profile
                 .has_premium::<E>()
                 .then(|| {
-                    if content_settings.uid.is_none() {
-                        content_settings.uid = profile.uid();
-                    }
-
-                    remove_catalogs_from_uninstalled_addons(content_settings, profile);
-
-                    let new_catalogs = collect_new_catalogs_from_profile(content_settings, profile);
-                    content_settings.add_new_catalogs_with_weights(new_catalogs);
-
                     if let Some(prefs) = profile
                         .auth
                         .as_ref()
                         .and_then(|auth| auth.user.premium_prefs.as_ref())
                         .and_then(|prefs| prefs.catalog_weights.as_ref())
                     {
+                        *content_settings = ContentSettingsBucket::new(profile.uid());
+                        let new_catalogs =
+                            collect_new_catalogs_from_profile(content_settings, profile);
+                        content_settings.add_new_catalogs_with_weights(new_catalogs);
                         content_settings.update_from_catalog_weights(prefs.clone());
+                    } else {
+                        if content_settings.uid != profile.uid() {
+                            *content_settings = ContentSettingsBucket::new(profile.uid());
+                        }
+
+                        remove_catalogs_from_uninstalled_addons(content_settings, profile);
+
+                        let new_catalogs =
+                            collect_new_catalogs_from_profile(content_settings, profile);
+                        content_settings.add_new_catalogs_with_weights(new_catalogs);
                     }
                 })
                 .unwrap_or_else(|| {
