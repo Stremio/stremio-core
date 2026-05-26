@@ -1,4 +1,4 @@
-use crate::types::profile::{FrameRateMatchingStrategy, Settings};
+use crate::types::profile::{AppearanceSettings, FrameRateMatchingStrategy, Settings};
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
 use url::Url;
@@ -44,11 +44,15 @@ fn settings() {
             ),
             server_in_foreground: false,
             send_crash_reports: true,
+            appearance: AppearanceSettings {
+                navigation_style: "standard".to_owned(),
+                continue_watching_style: "standard".to_owned(),
+            },
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 35,
+                len: 36,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -130,6 +134,16 @@ fn settings() {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
+            Token::Str("appearance"),
+            Token::Struct {
+                name: "AppearanceSettings",
+                len: 2,
+            },
+            Token::Str("navigationStyle"),
+            Token::Str("standard"),
+            Token::Str("continueWatchingStyle"),
+            Token::Str("standard"),
+            Token::StructEnd,
             Token::StructEnd,
         ],
     );

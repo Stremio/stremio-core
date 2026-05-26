@@ -47,6 +47,29 @@ pub struct Settings {
     pub streaming_server_warning_dismissed: Option<DateTime<Utc>>,
     pub server_in_foreground: bool,
     pub send_crash_reports: bool,
+    #[serde(default)]
+    pub appearance: AppearanceSettings,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceSettings {
+    pub navigation_style: String,
+    #[serde(default = "default_continue_watching_style")]
+    pub continue_watching_style: String,
+}
+
+fn default_continue_watching_style() -> String {
+    "standard".to_owned()
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        AppearanceSettings {
+            navigation_style: "standard".to_owned(),
+            continue_watching_style: default_continue_watching_style(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +117,7 @@ impl Default for Settings {
             streaming_server_warning_dismissed: None,
             server_in_foreground: false,
             send_crash_reports: true,
+            appearance: AppearanceSettings::default(),
         }
     }
 }
