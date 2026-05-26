@@ -380,7 +380,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 35,
+                len: 36,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -457,6 +457,16 @@ impl DefaultTokens for Settings {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
+            Token::Str("appearance"),
+            Token::Struct {
+                name: "AppearanceSettings",
+                len: 2,
+            },
+            Token::Str("navigationStyle"),
+            Token::Str("standard"),
+            Token::Str("continueWatchingStyle"),
+            Token::Str("standard"),
+            Token::StructEnd,
             Token::StructEnd,
         ]
     }
