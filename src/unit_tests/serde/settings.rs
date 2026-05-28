@@ -44,6 +44,7 @@ fn settings() {
             ),
             server_in_foreground: false,
             send_crash_reports: true,
+            supporters_welcome_dismissed: None,
             appearance: AppearanceSettings {
                 navigation_style: "standard".to_owned(),
                 continue_watching_style: "standard".to_owned(),
@@ -52,7 +53,7 @@ fn settings() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 36,
+                len: 37,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -134,6 +135,8 @@ fn settings() {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
+            Token::Str("supportersWelcomeDismissed"),
+            Token::None,
             Token::Str("appearance"),
             Token::Struct {
                 name: "AppearanceSettings",

@@ -48,6 +48,8 @@ pub struct Settings {
     pub server_in_foreground: bool,
     pub send_crash_reports: bool,
     #[serde(default)]
+    pub supporters_welcome_dismissed: Option<DateTime<Utc>>,
+    #[serde(default)]
     pub appearance: AppearanceSettings,
 }
 
@@ -117,6 +119,7 @@ impl Default for Settings {
             streaming_server_warning_dismissed: None,
             server_in_foreground: false,
             send_crash_reports: true,
+            supporters_welcome_dismissed: None,
             appearance: AppearanceSettings::default(),
         }
     }
