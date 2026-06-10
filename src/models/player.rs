@@ -1383,13 +1383,17 @@ fn seek_update<E: Env + 'static>(
                 &selected.stream.source,
                 StreamSource::Url { .. } | StreamSource::Torrent { .. }
             );
-            match (stream_source_supported, video_params.hash.clone()) {
-                (true, Some(os_hash)) => {
+            match (
+                stream_source_supported,
+                video_params.hash.clone(),
+                file_name_hash(video_params),
+            ) {
+                (true, Some(os_hash), Some(stream_name_hash)) => {
                     let seek_log_req = SeekLogRequest {
                         os_hash,
                         item_id: library_item.id.to_owned(),
                         series_info: series_info.to_owned(),
-                        stream_name_hash: stream_name_hash(selected, video_params),
+                        stream_name_hash,
                         duration: library_item.state.duration,
                         seek_history: seek_history.to_owned(),
                         skip_outro: outro.map(|time| vec![time]).unwrap_or_default(),
@@ -1406,22 +1410,16 @@ fn seek_update<E: Env + 'static>(
     seek_request_effects.join(eq_update(seek_history, vec![]))
 }
 
-/// base64 encoded SHA-256 of the video file name,
-/// falling back to the stream name when the file name is unknown
-fn stream_name_hash(selected: &Selected, video_params: &VideoParams) -> String {
-    video_params
-        .filename
-        .as_ref()
-        .or(selected.stream.name.as_ref())
-        .map(|name| {
-            use sha2::Digest;
-            let mut sha256 = sha2::Sha256::new();
-            sha256.update(name);
-            let sha256_encoded = sha256.finalize();
+/// base64 encoded SHA-256 of the video file name
+fn file_name_hash(video_params: &VideoParams) -> Option<String> {
+    video_params.filename.as_ref().map(|file_name| {
+        use sha2::Digest;
+        let mut sha256 = sha2::Sha256::new();
+        sha256.update(file_name);
+        let sha256_encoded = sha256.finalize();
 
-            BASE64.encode(sha256_encoded)
-        })
-        .unwrap_or_default()
+        BASE64.encode(sha256_encoded)
+    })
 }
 
 fn push_seek_to_api<E: Env + 'static>(seek_log_req: SeekLogRequest) -> Effect {
@@ -1600,7 +1598,7 @@ fn skip_gaps_update<E: Env + 'static>(
                     os_hash: video_params.hash.clone().unwrap_or_default(),
                     item_id: library_item.id.to_owned(),
                     series_info: series_info.to_owned(),
-                    stream_name_hash: stream_name_hash(selected, video_params),
+                    stream_name_hash: file_name_hash(video_params).unwrap_or_default(),
                 };
 
                 // no previous request, error, or different request
