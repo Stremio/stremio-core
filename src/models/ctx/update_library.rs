@@ -128,6 +128,42 @@ pub fn update_library<E: Env + 'static>(
                 .unchanged(),
             }
         }
+        Msg::Action(Action::Ctx(ActionCtx::SetLibraryItemFolders { id, folders })) => {
+            match library.items.get(id) {
+                Some(library_item) => {
+                    let mut library_item = library_item.to_owned();
+                    library_item.folders = folders.to_owned();
+
+                    Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
+                        .join(Effects::msg(Msg::Event(Event::LibraryItemFoldersChanged {
+                            id: id.to_owned(),
+                        })))
+                        .unchanged()
+                }
+                _ => Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::LibraryItemNotFound),
+                    source: Box::new(Event::LibraryItemFoldersChanged { id: id.to_owned() }),
+                }))
+                .unchanged(),
+            }
+        }
+        Msg::Action(Action::Ctx(ActionCtx::DeleteLibraryFolder(folder_id))) => library
+            .items
+            .values()
+            .filter(|library_item| library_item.folders.contains(folder_id))
+            .map(|library_item| {
+                let mut library_item = library_item.to_owned();
+                library_item.folders.retain(|folder| folder != folder_id);
+                library_item
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold(Effects::none().unchanged(), |effects, library_item| {
+                effects.join(Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
+                    library_item,
+                ))))
+            })
+            .unchanged(),
         Msg::Action(Action::Ctx(ActionCtx::SyncLibraryWithAPI)) => match auth_key {
             Some(auth_key) => Effects::one(plan_sync_with_api::<E>(library, auth_key)).unchanged(),
             _ => Effects::msg(Msg::Event(Event::Error {

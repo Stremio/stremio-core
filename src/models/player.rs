@@ -1704,6 +1704,7 @@ mod tests {
                 no_notif: true,
             },
             behavior_hints: Default::default(),
+            folders: vec![],
         };
         {
             let closest_duration = 11000;

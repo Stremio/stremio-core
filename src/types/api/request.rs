@@ -4,6 +4,7 @@ use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
 use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
+use crate::types::library_folders::LibraryFoldersMap;
 use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
 use crate::types::resource::SeriesInfo;
 use crate::types::stream_presets::StreamPresetsMap;
@@ -98,6 +99,8 @@ pub enum APIRequest {
     SaveCatalogWeights(SaveCatalogWeightsRequest),
     #[serde(rename_all = "camelCase")]
     SaveStreamPresets(SaveStreamPresetsRequest),
+    #[serde(rename_all = "camelCase")]
+    SaveLibraryFolders(SaveLibraryFoldersRequest),
     #[serde(rename_all = "camelCase")]
     DataExport {
         auth_key: AuthKey,
@@ -232,6 +235,13 @@ pub struct SaveStreamPresetsRequest {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct SaveLibraryFoldersRequest {
+    pub auth_key: AuthKey,
+    pub library_folders: LibraryFoldersMap,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveCatalogWeightsRequest {
     pub auth_key: AuthKey,
     pub catalog_weights: CatalogWeights,
@@ -259,6 +269,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::SaveUser { .. } => "saveUser".to_owned(),
             APIRequest::SaveCatalogWeights { .. } => "premiumPrefs/saveCatalogWeights".to_owned(),
             APIRequest::SaveStreamPresets { .. } => "premiumPrefs/saveStreamPresets".to_owned(),
+            APIRequest::SaveLibraryFolders { .. } => "premiumPrefs/saveLibraryFolders".to_owned(),
             APIRequest::DataExport { .. } => "dataExport".to_owned(),
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),

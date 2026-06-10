@@ -10,6 +10,7 @@ use crate::{
         content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket,
         library::LibraryBucket,
+        library_folders::LibraryFoldersBucket,
         notifications::NotificationsBucket,
         profile::{Auth, AuthKey, GDPRConsent, Password, Profile, User},
         search_history::SearchHistoryBucket,
@@ -36,7 +37,7 @@ fn actionctx_delete_account() {
         match request {
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/deleteUser"
+            } if url == "http://localhost:3009/api/deleteUser"
                 && method == "POST"
                 && body == "{\"type\":\"DeleteAccount\",\"authKey\":\"auth_key\",\"password\":\"password\"}" =>
             {
@@ -91,6 +92,7 @@ fn actionctx_delete_account() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -134,7 +136,7 @@ fn actionctx_delete_account() {
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().to_owned(),
         Request {
-            url: "https://api.strem.io/api/deleteUser".to_owned(),
+            url: "http://localhost:3009/api/deleteUser".to_owned(),
             method: "POST".to_owned(),
             body: "{\"type\":\"DeleteAccount\",\"authKey\":\"auth_key\",\"password\":\"password\"}"
                 .to_owned(),

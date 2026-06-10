@@ -6,6 +6,7 @@ use crate::types::api::{APIResult, SuccessResponse};
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
 use crate::types::search_history::SearchHistoryBucket;
@@ -31,7 +32,7 @@ fn actionctx_logout() {
         match request {
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/logout"
+            } if url == "http://localhost:3009/api/logout"
                 && method == "POST"
                 && body == "{\"type\":\"Logout\",\"authKey\":\"auth_key\"}" =>
             {
@@ -94,6 +95,7 @@ fn actionctx_logout() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -157,7 +159,7 @@ fn actionctx_logout() {
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().to_owned(),
         Request {
-            url: "https://api.strem.io/api/logout".to_owned(),
+            url: "http://localhost:3009/api/logout".to_owned(),
             method: "POST".to_owned(),
             body: "{\"type\":\"Logout\",\"authKey\":\"auth_key\"}".to_owned(),
             ..Default::default()

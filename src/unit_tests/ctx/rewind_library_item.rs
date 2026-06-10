@@ -6,6 +6,7 @@ use crate::types::api::{APIResult, SuccessResponse};
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemState};
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
 use crate::types::search_history::SearchHistoryBucket;
@@ -36,7 +37,7 @@ fn actionctx_rewindlibraryitem() {
         match request {
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/datastorePut"
+            } if url == "http://localhost:3009/api/datastorePut"
             && method == "POST"
             && body == "{\"authKey\":\"auth_key\",\"collection\":\"libraryItem\",\"changes\":[{\"_id\":\"id\",\"name\":\"name\",\"type\":\"type\",\"poster\":null,\"posterShape\":\"poster\",\"removed\":false,\"temp\":false,\"_ctime\":\"2020-01-01T00:00:00Z\",\"_mtime\":\"2020-01-02T00:00:00Z\",\"state\":{\"lastWatched\":null,\"timeWatched\":0,\"timeOffset\":0,\"overallTimeWatched\":0,\"timesWatched\":0,\"flaggedWatched\":0,\"duration\":0,\"video_id\":null,\"watched\":null,\"noNotif\":false},\"behaviorHints\":{\"defaultVideoId\":null,\"featuredVideoId\":null,\"hasScheduledVideos\":false}}]}" =>
             {
@@ -62,6 +63,7 @@ fn actionctx_rewindlibraryitem() {
         poster: None,
         poster_shape: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let library_item_rewinded = LibraryItem {
         mtime: Utc.with_ymd_and_hms(2020, 1, 2, 0, 0, 0).unwrap(),
@@ -116,6 +118,7 @@ fn actionctx_rewindlibraryitem() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -164,7 +167,7 @@ fn actionctx_rewindlibraryitem() {
     );
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().url.to_owned(),
-        "https://api.strem.io/api/datastorePut".to_owned(),
+        "http://localhost:3009/api/datastorePut".to_owned(),
         "datastorePut request has been sent"
     );
 }
@@ -191,6 +194,7 @@ fn actionctx_rewindlibraryitem_not_added() {
         poster: None,
         poster_shape: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     STORAGE.write().unwrap().insert(
@@ -210,6 +214,7 @@ fn actionctx_rewindlibraryitem_not_added() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

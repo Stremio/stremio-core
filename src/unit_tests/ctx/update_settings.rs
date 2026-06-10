@@ -5,6 +5,7 @@ use crate::runtime::{Runtime, RuntimeAction};
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Profile, Settings};
 use crate::types::search_history::SearchHistoryBucket;
@@ -33,6 +34,7 @@ fn actionctx_updatesettings() {
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
         StreamPresetsBucket::default(),
+        LibraryFoldersBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -95,6 +97,7 @@ fn actionctx_updatesettings_not_changed() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

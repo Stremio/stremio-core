@@ -8,6 +8,7 @@ use crate::types::api::{APIResult, LibraryItemModified, LibraryItemsResponse, Su
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::{LibraryBucket, LibraryItem};
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
 use crate::types::search_history::SearchHistoryBucket;
@@ -40,6 +41,7 @@ fn actionctx_synclibrarywithapi() {
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
         StreamPresetsBucket::default(),
+        LibraryFoldersBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -77,6 +79,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_NEWER_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id2".to_owned(),
@@ -90,6 +93,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static REMOTE_NEWER_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id3".to_owned(),
@@ -103,6 +107,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_ONLY_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id4".to_owned(),
@@ -116,6 +121,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_OLD_REMOVED_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id5".to_owned(),
@@ -129,6 +135,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc::now() - Duration::days(367),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_NEW_REMOVED_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id6".to_owned(),
@@ -142,6 +149,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc::now() - Duration::days(3),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_OTHER_TYPE_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id7".to_owned(),
@@ -155,13 +163,14 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc::now(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
 
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match &request {
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/datastoreMeta"
+            } if url == "http://localhost:3009/api/datastoreMeta"
                 && method == "POST"
                 && body == "{\"authKey\":\"auth_key\",\"collection\":\"libraryItem\"}" =>
             {
@@ -183,7 +192,7 @@ fn actionctx_synclibrarywithapi_with_user() {
             }
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/datastorePut" && method == "POST" => {
+            } if url == "http://localhost:3009/api/datastorePut" && method == "POST" => {
                 #[derive(Deserialize)]
                 #[serde(rename_all = "camelCase")]
                 struct Body {
@@ -211,7 +220,7 @@ fn actionctx_synclibrarywithapi_with_user() {
             }
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/datastoreGet" && method == "POST" => {
+            } if url == "http://localhost:3009/api/datastoreGet" && method == "POST" => {
                 #[derive(Deserialize)]
                 #[serde(rename_all = "camelCase")]
                 struct Body {
@@ -301,6 +310,7 @@ fn actionctx_synclibrarywithapi_with_user() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -373,17 +383,17 @@ fn actionctx_synclibrarywithapi_with_user() {
     );
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().url,
-        "https://api.strem.io/api/datastoreMeta".to_owned(),
+        "http://localhost:3009/api/datastoreMeta".to_owned(),
         "datastoreMeta request has been sent"
     );
     assert_eq!(
         REQUESTS.read().unwrap().get(1).unwrap().url,
-        "https://api.strem.io/api/datastorePut".to_owned(),
+        "http://localhost:3009/api/datastorePut".to_owned(),
         "datastorePut request has been sent"
     );
     assert_eq!(
         REQUESTS.read().unwrap().get(2).unwrap().url,
-        "https://api.strem.io/api/datastoreGet".to_owned(),
+        "http://localhost:3009/api/datastoreGet".to_owned(),
         "datastoreGet request has been sent"
     );
 }
@@ -399,7 +409,7 @@ fn actionctx_synclibrarywithapi_with_user_empty_library() {
         match &request {
             Request {
                 url, method, body, ..
-            } if url == "https://api.strem.io/api/datastoreMeta"
+            } if url == "http://localhost:3009/api/datastoreMeta"
                 && method == "POST"
                 && body == "{\"authKey\":\"auth_key\",\"collection\":\"libraryItem\"}" =>
             {
@@ -443,6 +453,7 @@ fn actionctx_synclibrarywithapi_with_user_empty_library() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -465,7 +476,7 @@ fn actionctx_synclibrarywithapi_with_user_empty_library() {
     );
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().url,
-        "https://api.strem.io/api/datastoreMeta".to_owned(),
+        "http://localhost:3009/api/datastoreMeta".to_owned(),
         "datastoreMeta request has been sent"
     );
 }

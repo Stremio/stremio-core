@@ -7,6 +7,7 @@ use crate::types::api::{APIResult, DataExportResponse};
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::profile::{Auth, AuthKey, User};
@@ -35,7 +36,7 @@ fn data_export_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Sen
     match request {
         Request {
             url, method, body, ..
-        } if url == "https://api.strem.io/api/dataExport"
+        } if url == "http://localhost:3009/api/dataExport"
             && method == "POST"
             && &body == r#"{"type":"DataExport","authKey":"user_key"}"# =>
         {
@@ -58,6 +59,7 @@ fn data_export_with_user() {
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
         StreamPresetsBucket::default(),
+        LibraryFoldersBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -114,7 +116,7 @@ fn data_export_with_user() {
         &Some((
             AuthKey("user_key".into()),
             Loadable::Ready(
-                "https://api.strem.io/data-export/user_export_id/export.json"
+                "http://localhost:3009/data-export/user_export_id/export.json"
                     .parse()
                     .unwrap()
             )
@@ -125,7 +127,7 @@ fn data_export_with_user() {
     assert_eq!(
         requests[0],
         Request {
-            url: "https://api.strem.io/api/dataExport".to_owned(),
+            url: "http://localhost:3009/api/dataExport".to_owned(),
             method: "POST".to_owned(),
             headers: Default::default(),
             body: r#"{"type":"DataExport","authKey":"user_key"}"#.to_owned(),
@@ -143,6 +145,7 @@ fn data_export_without_a_user() {
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
         StreamPresetsBucket::default(),
+        LibraryFoldersBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),

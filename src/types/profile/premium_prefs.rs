@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use crate::types::{
     addon::Descriptor,
     content_settings::{CatalogWeights, ContentSettingsBucket},
+    library_folders::LibraryFoldersMap,
     profile::UserId,
     stream_presets::StreamPresetsMap,
 };
@@ -50,4 +51,6 @@ pub struct PremiumPrefs {
     pub user_profiles: Option<HashMap<String, ProfileData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_presets: Option<StreamPresetsMap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_folders: Option<LibraryFoldersMap>,
 }

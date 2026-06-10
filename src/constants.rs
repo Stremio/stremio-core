@@ -19,6 +19,7 @@ pub const CALENDAR_STORAGE_KEY: &str = "calendar";
 pub const DISMISSED_EVENTS_STORAGE_KEY: &str = "dismissed_events";
 pub const CONTENT_SETTINGS_STORAGE_KEY: &str = "content_settings";
 pub const STREAM_PRESETS_STORAGE_KEY: &str = "stream_presets";
+pub const LIBRARY_FOLDERS_STORAGE_KEY: &str = "library_folders";
 pub const LIBRARY_COLLECTION_NAME: &str = "libraryItem";
 pub const SEARCH_EXTRA_NAME: &str = "search";
 pub const LAST_VIDEOS_IDS_EXTRA_NAME: &str = "lastVideosIds";
@@ -87,7 +88,7 @@ pub static CINEMETA_URL: Lazy<Url> = Lazy::new(|| {
 pub static USER_LIKES_API_URL: Lazy<Url> =
     Lazy::new(|| Url::parse("https://likes.stremio.com").expect("API_URL parse failed"));
 pub static API_URL: Lazy<Url> =
-    Lazy::new(|| Url::parse("https://api.strem.io").expect("API_URL parse failed"));
+    Lazy::new(|| Url::parse("http://localhost:3009").expect("API_URL parse failed"));
 pub static LINK_API_URL: Lazy<Url> =
     Lazy::new(|| Url::parse("https://link.stremio.com").expect("LINK_API_URL parse failed"));
 pub static STREAMING_SERVER_URL: Lazy<Url> =
