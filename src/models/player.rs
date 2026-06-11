@@ -47,6 +47,8 @@ use once_cell::sync::Lazy;
 /// The duration that must have passed in order for a library item to be updated.
 pub static PUSH_TO_LIBRARY_EVERY: Lazy<Duration> = Lazy::new(|| Duration::seconds(90));
 
+const SKIP_GAPS_MAX_DURATION_DIFF_PERCENT: u64 = 20;
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalyticsContext {
@@ -1383,19 +1385,10 @@ fn seek_update<E: Env + 'static>(
             );
             match (
                 stream_source_supported,
-                selected.stream.name.as_ref(),
                 video_params.hash.clone(),
+                file_name_hash(video_params),
             ) {
-                (true, Some(stream_name), Some(os_hash)) => {
-                    let stream_name_hash = {
-                        use sha2::Digest;
-                        let mut sha256 = sha2::Sha256::new();
-                        sha256.update(stream_name);
-                        let sha256_encoded = sha256.finalize();
-
-                        BASE64.encode(sha256_encoded)
-                    };
-
+                (true, Some(os_hash), Some(stream_name_hash)) => {
                     let seek_log_req = SeekLogRequest {
                         os_hash,
                         item_id: library_item.id.to_owned(),
@@ -1415,6 +1408,18 @@ fn seek_update<E: Env + 'static>(
     };
 
     seek_request_effects.join(eq_update(seek_history, vec![]))
+}
+
+/// base64 encoded SHA-256 of the video file name
+fn file_name_hash(video_params: &VideoParams) -> Option<String> {
+    video_params.filename.as_ref().map(|file_name| {
+        use sha2::Digest;
+        let mut sha256 = sha2::Sha256::new();
+        sha256.update(file_name);
+        let sha256_encoded = sha256.finalize();
+
+        BASE64.encode(sha256_encoded)
+    })
 }
 
 fn push_seek_to_api<E: Env + 'static>(seek_log_req: SeekLogRequest) -> Effect {
@@ -1471,10 +1476,20 @@ fn intro_outro_update<E: Env + 'static>(
         (Some((_, Loadable::Ready(response))), Some(library_item))
             if library_item.state.duration > 0 =>
         {
+            // gaps reported for a duration too far off the stream duration
+            // are for a different cut or are invalid data
+            let duration_matches = |duration: &&u64| {
+                duration.abs_diff(library_item.state.duration)
+                    <= library_item.state.duration / 100 * SKIP_GAPS_MAX_DURATION_DIFF_PERCENT
+            };
             let outro_time = {
-                let outro_durations = response.gaps.iter().filter_map(|(duration, skip_gaps)| {
-                    skip_gaps.outro.map(|outro| (duration, outro))
-                });
+                let outro_durations = response
+                    .gaps
+                    .iter()
+                    .filter(|(duration, _skip_gaps)| duration_matches(duration))
+                    .filter_map(|(duration, skip_gaps)| {
+                        skip_gaps.outro.map(|outro| (duration, outro))
+                    });
 
                 let closest_duration = outro_durations.reduce(
                     |(previous_duration, previous_outro), (current_duration, current_outro)| {
@@ -1493,10 +1508,9 @@ fn intro_outro_update<E: Env + 'static>(
             };
 
             let intro_time = {
-                let intro_durations = response
-                    .gaps
-                    .iter()
-                    .filter(|(_duration, skip_gaps)| !skip_gaps.seek_history.is_empty());
+                let intro_durations = response.gaps.iter().filter(|(duration, skip_gaps)| {
+                    duration_matches(duration) && !skip_gaps.seek_history.is_empty()
+                });
                 let closest_duration = intro_durations.reduce(
                     |(previous_duration, previous_skip_gaps),
                      (current_duration, current_skip_gaps)| {
@@ -1576,48 +1590,34 @@ fn skip_gaps_update<E: Env + 'static>(
                 &selected.stream.source,
                 StreamSource::Url { .. } | StreamSource::Torrent { .. }
             );
-            // live streams will not have opensubtitle hash so just relying on URL and Torrent is enough.
-            match (
-                stream_source_supported,
-                selected.stream.name.as_ref(),
-                video_params.hash.clone(),
-            ) {
-                (true, Some(stream_name), Some(os_hash)) => {
-                    let stream_name_hash = {
-                        use sha2::Digest;
-                        let mut sha256 = sha2::Sha256::new();
-                        sha256.update(stream_name);
-                        let sha256_encoded = sha256.finalize();
+            // even without an opensubtitles hash or a file name the API
+            // can still match the skip gaps by item id, season and episode.
+            if stream_source_supported {
+                let skip_gaps_request = SkipGapsRequest {
+                    auth_key,
+                    os_hash: video_params.hash.clone().unwrap_or_default(),
+                    item_id: library_item.id.to_owned(),
+                    series_info: series_info.to_owned(),
+                    stream_name_hash: file_name_hash(video_params).unwrap_or_default(),
+                };
 
-                        BASE64.encode(sha256_encoded)
-                    };
+                // no previous request, error, or different request
+                if skip_gaps.is_none()
+                    || matches!(skip_gaps, Some((request, Loadable::Err(_))) | Some((request, _)) if request != &skip_gaps_request)
+                {
+                    let skip_gaps_request_effects = get_skip_gaps::<E>(skip_gaps_request.clone());
 
-                    let skip_gaps_request = SkipGapsRequest {
-                        auth_key,
-                        os_hash,
-                        item_id: library_item.id.to_owned(),
-                        series_info: series_info.to_owned(),
-                        stream_name_hash,
-                    };
+                    let skip_gaps_effects =
+                        eq_update(skip_gaps, Some((skip_gaps_request, Loadable::Loading)));
 
-                    // no previous request, error, or different request
-                    if skip_gaps.is_none()
-                        || matches!(skip_gaps, Some((request, Loadable::Err(_))) | Some((request, _)) if request != &skip_gaps_request)
-                    {
-                        let skip_gaps_request_effects =
-                            get_skip_gaps::<E>(skip_gaps_request.clone());
-
-                        let skip_gaps_effects =
-                            eq_update(skip_gaps, Some((skip_gaps_request, Loadable::Loading)));
-
-                        Effects::one(skip_gaps_request_effects)
-                            .unchanged()
-                            .join(skip_gaps_effects)
-                    } else {
-                        Effects::none().unchanged()
-                    }
+                    Effects::one(skip_gaps_request_effects)
+                        .unchanged()
+                        .join(skip_gaps_effects)
+                } else {
+                    Effects::none().unchanged()
                 }
-                _ => Effects::none().unchanged(),
+            } else {
+                Effects::none().unchanged()
             }
         }
         _ => Effects::none().unchanged(),
