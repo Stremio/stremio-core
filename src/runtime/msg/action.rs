@@ -209,6 +209,7 @@ pub struct PlayOnDeviceArgs {
 pub enum ActionStreamingServer {
     Reload,
     SetIpcKey(String),
+    RefreshPlaybackDevices,
     UpdateSettings(StreamingServerSettings),
     CreateTorrent(CreateTorrentArgs),
     GetStatistics(StreamingServerStatisticsRequest),

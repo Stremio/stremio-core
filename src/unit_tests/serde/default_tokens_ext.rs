@@ -380,10 +380,12 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 37,
+                len: 40,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
+            Token::Str("interfaceScale"),
+            Token::U8(100),
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),
@@ -398,12 +400,14 @@ impl DefaultTokens for Settings {
             Token::Bool(true),
             Token::Str("hardwareDecoding"),
             Token::Bool(true),
+            Token::Str("gpuVideoProcessing"),
+            Token::Bool(false),
             Token::Str("videoMode"),
             Token::None,
             Token::Str("frameRateMatchingStrategy"),
             Token::UnitVariant {
                 name: "FrameRateMatchingStrategy",
-                variant: "FrameRateOnly",
+                variant: "Disabled",
             },
             Token::Str("nextVideoNotificationDuration"),
             Token::U32(35000),
@@ -469,6 +473,8 @@ impl DefaultTokens for Settings {
             Token::Str("continueWatchingStyle"),
             Token::Str("standard"),
             Token::StructEnd,
+            Token::Str("discordRpcEnabled"),
+            Token::Bool(false),
             Token::StructEnd,
         ]
     }
