@@ -61,17 +61,13 @@ pub fn serialize_streaming_server(
                     let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> = downloads
                         .iter()
                         .map(|download_info| {
-                            let stream = streaming_server.base_url.as_ref().and_then(
-                                |streaming_server_url| {
-                                    streaming_server.ipc_key.as_ref().map(|ipc_key| {
-                                        Stream::from((
-                                            download_info,
-                                            streaming_server_url,
-                                            ipc_key.as_str(),
-                                        ))
-                                    })
-                                },
-                            );
+                            let stream = streaming_server.ipc_key.as_ref().map(|ipc_key| {
+                                Stream::from((
+                                    download_info,
+                                    &streaming_server.selected.transport_url,
+                                    ipc_key.as_str(),
+                                ))
+                            });
                             let deep_links =
                                 DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
                             DownloadInfoWithDeepLinks {
