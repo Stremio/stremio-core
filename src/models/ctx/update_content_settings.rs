@@ -53,17 +53,8 @@ pub fn update_content_settings<E: Env + 'static>(
                 }
             }
 
-            let catalog_settings_sync_effects = profile
-                .auth_key()
-                .map(|auth_key| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
-                .unwrap_or_else(|| Effects::none().unchanged());
-
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+                .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility { key, state }))
             if profile.has_premium::<E>() =>
@@ -72,17 +63,8 @@ pub fn update_content_settings<E: Env + 'static>(
                 item.hidden = !state;
             });
 
-            let catalog_settings_sync_effects = profile
-                .auth_key()
-                .map(|auth_key| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
-                .unwrap_or_else(|| Effects::none().unchanged());
-
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+                .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle { key, title }))
             if profile.has_premium::<E>() =>
@@ -91,17 +73,8 @@ pub fn update_content_settings<E: Env + 'static>(
                 item.title = title.to_owned();
             });
 
-            let catalog_settings_sync_effects = profile
-                .auth_key()
-                .map(|auth_key| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
-                .unwrap_or_else(|| Effects::none().unchanged());
-
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+                .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => profile
             .auth_key()
@@ -218,6 +191,19 @@ fn push_content_settings_to_storage<E: Env + 'static>(
             .boxed_env(),
     )
     .into()
+}
+
+fn catalog_weights_sync_effects<E: Env + 'static>(
+    content_settings: &ContentSettingsBucket,
+    profile: &Profile,
+) -> Effects {
+    profile
+        .auth_key()
+        .map(|auth_key| {
+            let catalog_weights = content_settings.to_catalog_weights();
+            Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key)).unchanged()
+        })
+        .unwrap_or_else(|| Effects::none().unchanged())
 }
 
 fn push_catalog_weights_to_api<E: Env + 'static>(

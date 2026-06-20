@@ -54,42 +54,13 @@ pub fn update_stream_presets<E: Env + 'static>(
             _ => Effects::none().unchanged(),
         },
         Msg::Action(Action::Ctx(ActionCtx::CreateStreamPreset(name, include, exclude))) => {
-            if stream_presets.create_preset(name.to_string(), include.clone(), exclude.clone()) {
-                let api_sync_effects = profile
-                    .auth_key()
-                    .filter(|_| profile.has_premium::<E>())
-                    .map(|auth_key| {
-                        Effects::one(push_stream_presets_to_api::<E>(
-                            stream_presets.presets.clone(),
-                            auth_key,
-                        ))
-                        .unchanged()
-                    })
-                    .unwrap_or_else(|| Effects::none().unchanged());
-
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged)).join(api_sync_effects)
-            } else {
-                Effects::none().unchanged()
-            }
+            let mutated =
+                stream_presets.create_preset(name.to_string(), include.clone(), exclude.clone());
+            stream_presets_mutated_effects::<E>(mutated, stream_presets, profile)
         }
         Msg::Action(Action::Ctx(ActionCtx::DeleteStreamPreset(id))) => {
-            if stream_presets.delete_preset(id) {
-                let api_sync_effects = profile
-                    .auth_key()
-                    .filter(|_| profile.has_premium::<E>())
-                    .map(|auth_key| {
-                        Effects::one(push_stream_presets_to_api::<E>(
-                            stream_presets.presets.clone(),
-                            auth_key,
-                        ))
-                        .unchanged()
-                    })
-                    .unwrap_or_else(|| Effects::none().unchanged());
-
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged)).join(api_sync_effects)
-            } else {
-                Effects::none().unchanged()
-            }
+            let mutated = stream_presets.delete_preset(id);
+            stream_presets_mutated_effects::<E>(mutated, stream_presets, profile)
         }
         Msg::Action(Action::Ctx(ActionCtx::SelectStreamPreset(id))) => {
             if stream_presets.select_preset(id) {
@@ -124,6 +95,30 @@ pub fn update_stream_presets<E: Env + 'static>(
                 Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
             }),
         _ => Effects::none().unchanged(),
+    }
+}
+
+fn stream_presets_mutated_effects<E: Env + 'static>(
+    mutated: bool,
+    stream_presets: &StreamPresetsBucket,
+    profile: &Profile,
+) -> Effects {
+    if mutated {
+        let api_sync_effects = profile
+            .auth_key()
+            .filter(|_| profile.has_premium::<E>())
+            .map(|auth_key| {
+                Effects::one(push_stream_presets_to_api::<E>(
+                    stream_presets.presets.clone(),
+                    auth_key,
+                ))
+                .unchanged()
+            })
+            .unwrap_or_else(|| Effects::none().unchanged());
+
+        Effects::msg(Msg::Internal(Internal::StreamPresetsChanged)).join(api_sync_effects)
+    } else {
+        Effects::none().unchanged()
     }
 }
 

@@ -664,28 +664,16 @@ fn build_content_settings_items(
         .collect()
 }
 
-fn create_profile_api<E: Env + 'static>(
+fn profile_modification_api<E: Env + 'static>(
     auth_key: &AuthKey,
-    name: Option<String>,
-    clone_addons: bool,
-    pin: Option<String>,
-    can_manage_addons: Option<bool>,
-    avatar: Option<i32>,
+    first_request: APIRequest,
 ) -> Effect {
-    let create_request = APIRequest::CreateProfile {
-        auth_key: auth_key.to_owned(),
-        name,
-        clone_addons,
-        pin,
-        can_manage_addons,
-        avatar,
-    };
     let get_user_request = APIRequest::GetUser {
         auth_key: auth_key.to_owned(),
     };
     let get_user_request_for_fetch = get_user_request.clone();
     EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&create_request)
+        fetch_api::<E, _, _, SuccessResponse>(&first_request)
             .map_err(CtxError::from)
             .and_then(|result| match result {
                 APIResult::Ok(result) => futures::future::ok(result),
@@ -708,6 +696,27 @@ fn create_profile_api<E: Env + 'static>(
             .boxed_env(),
     )
     .into()
+}
+
+fn create_profile_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    name: Option<String>,
+    clone_addons: bool,
+    pin: Option<String>,
+    can_manage_addons: Option<bool>,
+    avatar: Option<i32>,
+) -> Effect {
+    profile_modification_api::<E>(
+        auth_key,
+        APIRequest::CreateProfile {
+            auth_key: auth_key.to_owned(),
+            name,
+            clone_addons,
+            pin,
+            can_manage_addons,
+            avatar,
+        },
+    )
 }
 
 fn update_profile_api<E: Env + 'static>(
@@ -718,77 +727,27 @@ fn update_profile_api<E: Env + 'static>(
     can_manage_addons: Option<bool>,
     avatar: Option<i32>,
 ) -> Effect {
-    let update_request = APIRequest::UpdateProfile {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-        name,
-        pin,
-        can_manage_addons,
-        avatar,
-    };
-    let get_user_request = APIRequest::GetUser {
-        auth_key: auth_key.to_owned(),
-    };
-    let get_user_request_for_fetch = get_user_request.clone();
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&update_request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => futures::future::ok(result),
-                APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-            })
-            .and_then(move |_| {
-                fetch_api::<E, _, _, _>(&get_user_request_for_fetch)
-                    .map_err(CtxError::from)
-                    .and_then(|result| match result {
-                        APIResult::Ok(result) => futures::future::ok(result),
-                        APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-                    })
-            })
-            .map(move |result| {
-                Msg::Internal(Internal::ProfileModificationResult {
-                    request: get_user_request,
-                    result,
-                })
-            })
-            .boxed_env(),
+    profile_modification_api::<E>(
+        auth_key,
+        APIRequest::UpdateProfile {
+            auth_key: auth_key.to_owned(),
+            profile_id,
+            name,
+            pin,
+            can_manage_addons,
+            avatar,
+        },
     )
-    .into()
 }
 
 fn delete_profile_api<E: Env + 'static>(auth_key: &AuthKey, profile_id: UserId) -> Effect {
-    let delete_request = APIRequest::DeleteProfile {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-    };
-    let get_user_request = APIRequest::GetUser {
-        auth_key: auth_key.to_owned(),
-    };
-    let get_user_request_for_fetch = get_user_request.clone();
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&delete_request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => futures::future::ok(result),
-                APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-            })
-            .and_then(move |_| {
-                fetch_api::<E, _, _, _>(&get_user_request_for_fetch)
-                    .map_err(CtxError::from)
-                    .and_then(|result| match result {
-                        APIResult::Ok(result) => futures::future::ok(result),
-                        APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-                    })
-            })
-            .map(move |result| {
-                Msg::Internal(Internal::ProfileModificationResult {
-                    request: get_user_request,
-                    result,
-                })
-            })
-            .boxed_env(),
+    profile_modification_api::<E>(
+        auth_key,
+        APIRequest::DeleteProfile {
+            auth_key: auth_key.to_owned(),
+            profile_id,
+        },
     )
-    .into()
 }
 
 fn fetch_all_profiles_data<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
@@ -938,17 +897,16 @@ fn generate_content_settings_for_addons(
 
     new_catalogs
 }
-fn install_addon_for_profile<E: Env + 'static>(
+fn set_profile_addons<E: Env + 'static>(
     auth_key: &AuthKey,
     profile_id: UserId,
     addon: Descriptor,
+    action: AddonAction,
 ) -> Effect {
     let request = APIRequest::SetProfileAddons {
         auth_key: auth_key.to_owned(),
         profile_id,
-        action: AddonAction::AddAddon {
-            add_addon: Box::new(addon.clone()),
-        },
+        action,
     };
 
     EffectFuture::Concurrent(
@@ -974,38 +932,24 @@ fn install_addon_for_profile<E: Env + 'static>(
     .into()
 }
 
+fn install_addon_for_profile<E: Env + 'static>(
+    auth_key: &AuthKey,
+    profile_id: UserId,
+    addon: Descriptor,
+) -> Effect {
+    let action = AddonAction::AddAddon {
+        add_addon: Box::new(addon.clone()),
+    };
+    set_profile_addons::<E>(auth_key, profile_id, addon, action)
+}
+
 fn uninstall_addon_for_profile<E: Env + 'static>(
     auth_key: &AuthKey,
     profile_id: UserId,
     addon: Descriptor,
 ) -> Effect {
-    let request = APIRequest::SetProfileAddons {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-        action: AddonAction::RemoveAddon {
-            remove_addon: addon.transport_url.clone(),
-        },
+    let action = AddonAction::RemoveAddon {
+        remove_addon: addon.transport_url.clone(),
     };
-
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => futures::future::ok(result),
-                APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-            })
-            .map(move |result| match result {
-                Ok(_) => Msg::Event(Event::AddonsPushedToAPI {
-                    transport_urls: vec![addon.transport_url.to_owned()],
-                }),
-                Err(error) => Msg::Event(Event::Error {
-                    error,
-                    source: Box::new(Event::AddonsPushedToAPI {
-                        transport_urls: vec![addon.transport_url.to_owned()],
-                    }),
-                }),
-            })
-            .boxed_env(),
-    )
-    .into()
+    set_profile_addons::<E>(auth_key, profile_id, addon, action)
 }

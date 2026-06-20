@@ -12,7 +12,9 @@ use crate::models::ctx::{Ctx, CtxError};
 use crate::runtime::msg::{
     Action, ActionStreamingServer, CreateTorrentArgs, Event, Internal, Msg, PlayOnDeviceArgs,
 };
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx};
+use crate::runtime::{
+    ConditionalSend, Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx,
+};
 use crate::types::addon::ResourcePath;
 use crate::types::api::SuccessResponse;
 use crate::types::empty_string_as_null;
@@ -923,121 +925,71 @@ fn update_remote_url<E: Env + 'static>(
     }
 }
 
-fn add_download<E: Env + 'static>(url: &Url, download_url: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/add?url={}", ipc_key, download_url);
+fn download_request<E: Env + 'static, OUT, F>(url: &Url, path: String, map: F) -> Effect
+where
+    OUT: for<'de> Deserialize<'de> + ConditionalSend + 'static,
+    F: FnOnce(Result<OUT, EnvError>) -> Msg + ConditionalSend + 'static,
+{
     let endpoint = url.join(&path).expect("URL construction failed");
 
     let request = Request::get(endpoint.as_str())
         .body(())
         .expect("Request construction failed");
 
-    let download_url = download_url.to_string();
+    EffectFuture::Concurrent(E::fetch::<_, OUT>(request).map(map).boxed_env()).into()
+}
 
-    EffectFuture::Concurrent(
-        E::fetch::<_, DownloadInfo>(request)
-            .map(enclose!(() move |result| {
-                Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result))
-            }))
-            .boxed_env(),
-    )
-    .into()
+fn add_download<E: Env + 'static>(url: &Url, download_url: &str, ipc_key: &str) -> Effect {
+    let path = format!("/{}/downloader/add?url={}", ipc_key, download_url);
+    let download_url = download_url.to_string();
+    download_request::<E, DownloadInfo, _>(url, path, move |result| {
+        Msg::Internal(Internal::StreamingServerAddDownloadResult(
+            download_url,
+            result,
+        ))
+    })
 }
 
 fn get_all_downloads<E: Env + 'static>(url: &Url, ipc_key: &str) -> Effect {
     let path = format!("/{}/downloader/getAll", ipc_key);
-    let endpoint = url.join(&path).expect("URL construction failed");
-
-    let request = Request::get(endpoint.as_str())
-        .body(())
-        .expect("Request construction failed");
-
-    EffectFuture::Concurrent(
-        E::fetch::<_, Vec<DownloadInfo>>(request)
-            .map(enclose!(() move |result| {
-                Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result))
-            }))
-            .boxed_env(),
-    )
-    .into()
+    download_request::<E, Vec<DownloadInfo>, _>(url, path, move |result| {
+        Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result))
+    })
 }
 
 fn get_download_by_id<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
     let path = format!("/{}/downloader/get?id={}", ipc_key, id);
-    let endpoint = url.join(&path).expect("URL construction failed");
-
-    let request = Request::get(endpoint.as_str())
-        .body(())
-        .expect("Request construction failed");
-
     let id = id.to_string();
-    EffectFuture::Concurrent(
-        E::fetch::<_, DownloadInfo>(request)
-            .map(enclose!((id) move |result| {
-                Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result))
-            }))
-            .boxed_env(),
-    )
-    .into()
+    download_request::<E, DownloadInfo, _>(url, path, move |result| {
+        Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result))
+    })
 }
 
 fn pause_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
     let path = format!("/{}/downloader/pause?id={}", ipc_key, id);
-    let endpoint = url.join(&path).expect("URL construction failed");
-
-    let request = Request::get(endpoint.as_str())
-        .body(())
-        .expect("Request construction failed");
-
     let id = id.to_string();
-    EffectFuture::Concurrent(
-        E::fetch::<_, serde_json::Value>(request)
-            .map(enclose!((id) move |result| {
-                let res = result.map(|_| ());
-                Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, res))
-            }))
-            .boxed_env(),
-    )
-    .into()
+    download_request::<E, serde_json::Value, _>(url, path, move |result| {
+        let res = result.map(|_| ());
+        Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, res))
+    })
 }
 
 fn resume_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
     let path = format!("/{}/downloader/resume?id={}", ipc_key, id);
-    let endpoint = url.join(&path).expect("URL construction failed");
-
-    let request = Request::get(endpoint.as_str())
-        .body(())
-        .expect("Request construction failed");
-
     let id = id.to_string();
-    EffectFuture::Concurrent(
-        E::fetch::<_, serde_json::Value>(request)
-            .map(enclose!((id) move |result| {
-                let res = result.map(|_| ());
-                Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, res))
-            }))
-            .boxed_env(),
-    )
-    .into()
+    download_request::<E, serde_json::Value, _>(url, path, move |result| {
+        let res = result.map(|_| ());
+        Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, res))
+    })
 }
 
 fn remove_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
     let path = format!("/{}/downloader/remove?id={}", ipc_key, id);
-    let endpoint = url.join(&path).expect("URL construction failed");
-
-    let request = Request::get(endpoint.as_str())
-        .body(())
-        .expect("Request construction failed");
-
     let id = id.to_string();
-    EffectFuture::Concurrent(
-        E::fetch::<_, serde_json::Value>(request)
-            .map(enclose!(() move |result| {
-                let res = result.map(|_| ());
-                Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id, res))
-            }))
-            .boxed_env(),
-    )
-    .into()
+    download_request::<E, serde_json::Value, _>(url, path, move |result| {
+        let res = result.map(|_| ());
+        Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id, res))
+    })
 }
 
 #[cfg(test)]
