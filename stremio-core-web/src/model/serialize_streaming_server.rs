@@ -8,7 +8,9 @@ use stremio_core::models::streaming_server::{PlaybackDevice, Selected};
 use stremio_core::runtime::EnvError;
 use stremio_core::types::addon::ResourcePath;
 use stremio_core::types::resource::Stream;
-use stremio_core::types::streaming_server::{DeviceInfo, NetworkInfo, Settings, Statistics};
+use stremio_core::types::streaming_server::{
+    DeviceInfo, NetworkInfo, Settings, SettingsOption, Statistics,
+};
 use url::Url;
 #[cfg(feature = "wasm")]
 use wasm_bindgen::JsValue;
@@ -35,6 +37,7 @@ mod model {
     pub struct StreamingServer<'a> {
         pub selected: &'a Selected,
         pub settings: &'a Loadable<Settings, EnvError>,
+        pub settings_options: &'a Vec<SettingsOption>,
         pub base_url: &'a Option<Url>,
         pub ipc_key: &'a Option<String>,
         pub remote_url: &'a Option<Url>,
@@ -61,17 +64,13 @@ pub fn serialize_streaming_server(
                     let downloads_with_deep_links: Vec<DownloadInfoWithDeepLinks> = downloads
                         .iter()
                         .map(|download_info| {
-                            let stream = streaming_server.base_url.as_ref().and_then(
-                                |streaming_server_url| {
-                                    streaming_server.ipc_key.as_ref().map(|ipc_key| {
-                                        Stream::from((
-                                            download_info,
-                                            streaming_server_url,
-                                            ipc_key.as_str(),
-                                        ))
-                                    })
-                                },
-                            );
+                            let stream = streaming_server.ipc_key.as_ref().map(|ipc_key| {
+                                Stream::from((
+                                    download_info,
+                                    &streaming_server.selected.transport_url,
+                                    ipc_key.as_str(),
+                                ))
+                            });
                             let deep_links =
                                 DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
                             DownloadInfoWithDeepLinks {
@@ -89,6 +88,7 @@ pub fn serialize_streaming_server(
     <JsValue as JsValueSerdeExt>::from_serde(&model::StreamingServer {
         selected: &streaming_server.selected,
         settings: &streaming_server.settings,
+        settings_options: &streaming_server.settings_options,
         ipc_key: &streaming_server.ipc_key,
         base_url: &streaming_server.base_url,
         remote_url: &streaming_server.remote_url,

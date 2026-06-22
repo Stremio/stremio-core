@@ -19,7 +19,7 @@ use crate::types::empty_string_as_null;
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::streaming_server::{
     CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo, DownloadInfo, GetHTTPSResponse,
-    NetworkInfo, Settings, SettingsResponse, Statistics, StatisticsRequest,
+    NetworkInfo, Settings, SettingsOption, SettingsResponse, Statistics, StatisticsRequest,
     TorrentStatisticsRequest,
 };
 use crate::types::torrent::InfoHash;
@@ -45,10 +45,13 @@ pub struct Selected {
 pub struct StreamingServer {
     pub selected: Selected,
     pub settings: Loadable<Settings, EnvError>,
+    pub settings_options: Vec<SettingsOption>,
     pub ipc_key: Option<String>,
     pub base_url: Option<Url>,
     pub remote_url: Option<Url>,
     pub playback_devices: Loadable<Vec<PlaybackDevice>, EnvError>,
+    #[serde(skip)]
+    pub playback_devices_generation: u64,
     pub network_info: Loadable<NetworkInfo, EnvError>,
     pub device_info: Loadable<DeviceInfo, EnvError>,
     pub torrent: Option<(InfoHash, Loadable<ResourcePath, EnvError>)>,
@@ -61,7 +64,7 @@ impl StreamingServer {
     pub fn new<E: Env + 'static>(profile: &Profile) -> (Self, Effects) {
         let effects = Effects::many(vec![
             get_settings::<E>(&profile.settings.streaming_server_url),
-            get_playback_devices::<E>(&profile.settings.streaming_server_url),
+            get_playback_devices::<E>(&profile.settings.streaming_server_url, 0),
             get_network_info::<E>(&profile.settings.streaming_server_url),
             get_device_info::<E>(&profile.settings.streaming_server_url),
         ]);
@@ -73,9 +76,11 @@ impl StreamingServer {
                 },
                 ipc_key: None,
                 settings: Loadable::Loading,
+                settings_options: vec![],
                 base_url: None,
                 remote_url: None,
                 playback_devices: Loadable::Loading,
+                playback_devices_generation: 0,
                 network_info: Loadable::Loading,
                 device_info: Loadable::Loading,
                 torrent: None,
@@ -94,11 +99,16 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 let settings_effects = eq_update(&mut self.settings, Loadable::Loading);
                 let network_info_effects = eq_update(&mut self.network_info, Loadable::Loading);
                 let device_info_effects = eq_update(&mut self.device_info, Loadable::Loading);
+                let settings_options_effects = eq_update(&mut self.settings_options, vec![]);
                 let base_url_effects = eq_update(&mut self.base_url, None);
                 let remote_url_effects = eq_update(&mut self.remote_url, None);
+                self.playback_devices_generation += 1;
                 let mut effects_vec = vec![
                     get_settings::<E>(&self.selected.transport_url),
-                    get_playback_devices::<E>(&self.selected.transport_url),
+                    get_playback_devices::<E>(
+                        &self.selected.transport_url,
+                        self.playback_devices_generation,
+                    ),
                     get_network_info::<E>(&self.selected.transport_url),
                     get_device_info::<E>(&self.selected.transport_url),
                 ];
@@ -108,6 +118,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 Effects::many(effects_vec)
                     .unchanged()
                     .join(settings_effects)
+                    .join(settings_options_effects)
                     .join(network_info_effects)
                     .join(device_info_effects)
                     .join(base_url_effects)
@@ -117,6 +128,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 let key_effects = eq_update(&mut self.ipc_key, Some(key.clone()));
                 Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
                     .join(key_effects)
+            }
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::RefreshPlaybackDevices)) => {
+                self.playback_devices_generation += 1;
+                Effects::one(get_playback_devices::<E>(
+                    &self.selected.transport_url,
+                    self.playback_devices_generation,
+                ))
+                .unchanged()
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::UpdateSettings(
                 settings,
@@ -364,6 +383,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     statistics: None,
                 };
                 self.settings = Loadable::Loading;
+                self.settings_options = vec![];
                 self.network_info = Loadable::Loading;
                 self.device_info = Loadable::Loading;
                 self.base_url = None;
@@ -371,9 +391,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 self.torrent = None;
                 self.statistics = None;
                 self.downloads = None;
+                self.playback_devices_generation += 1;
                 let mut effects_vec = vec![
                     get_settings::<E>(&self.selected.transport_url),
-                    get_playback_devices::<E>(&self.selected.transport_url),
+                    get_playback_devices::<E>(
+                        &self.selected.transport_url,
+                        self.playback_devices_generation,
+                    ),
                     get_network_info::<E>(&self.selected.transport_url),
                     get_device_info::<E>(&self.selected.transport_url),
                 ];
@@ -391,6 +415,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                             &mut self.settings,
                             Loadable::Ready(settings.values.to_owned()),
                         );
+                        let settings_options_effects =
+                            eq_update(&mut self.settings_options, settings.options.to_owned());
                         let base_url_effects =
                             eq_update(&mut self.base_url, Some(settings.base_url.to_owned()));
                         let remote_url_effects = update_remote_url::<E>(
@@ -400,12 +426,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                             ctx,
                         );
                         settings_effects
+                            .join(settings_options_effects)
                             .join(base_url_effects)
                             .join(remote_url_effects)
                     }
                     Err(error) => {
                         let base_url_effects = eq_update(&mut self.base_url, None);
                         let remote_url_effects = eq_update(&mut self.remote_url, None);
+                        let settings_options_effects =
+                            eq_update(&mut self.settings_options, vec![]);
                         let playback_devices_effects =
                             eq_update(&mut self.playback_devices, Loadable::Err(error.to_owned()));
                         let network_info_effects =
@@ -417,6 +446,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                         let torrent_effects = eq_update(&mut self.torrent, None);
                         base_url_effects
                             .join(remote_url_effects)
+                            .join(settings_options_effects)
                             .join(playback_devices_effects)
                             .join(network_info_effects)
                             .join(device_info_effects)
@@ -425,17 +455,22 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     }
                 }
             }
-            Msg::Internal(Internal::StreamingServerPlaybackDevicesResult(url, result))
-                if self.selected.transport_url == *url && self.playback_devices.is_loading() =>
+            Msg::Internal(Internal::StreamingServerPlaybackDevicesResult(
+                url,
+                generation,
+                result,
+            )) if self.selected.transport_url == *url
+                && self.playback_devices_generation == *generation =>
             {
                 match result {
                     Ok(playback_devices) => eq_update(
                         &mut self.playback_devices,
                         Loadable::Ready(playback_devices.to_owned()),
                     ),
-                    Err(error) => {
+                    Err(error) if self.playback_devices.is_loading() => {
                         eq_update(&mut self.playback_devices, Loadable::Err(error.to_owned()))
                     }
+                    Err(_) => Effects::none().unchanged(),
                 }
             }
             Msg::Internal(Internal::StreamingServerNetworkInfoResult(url, result))
@@ -470,6 +505,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     Err(error) => {
                         let base_url_effects = eq_update(&mut self.base_url, None);
                         let remote_url_effects = eq_update(&mut self.remote_url, None);
+                        let settings_options_effects =
+                            eq_update(&mut self.settings_options, vec![]);
                         let playback_devices_effects =
                             eq_update(&mut self.playback_devices, Loadable::Err(error.to_owned()));
                         let network_info_effects =
@@ -481,6 +518,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                         let torrent_effects = eq_update(&mut self.torrent, None);
                         base_url_effects
                             .join(remote_url_effects)
+                            .join(settings_options_effects)
                             .join(playback_devices_effects)
                             .join(network_info_effects)
                             .join(device_info_effects)
@@ -565,7 +603,7 @@ fn get_settings<E: Env + 'static>(url: &Url) -> Effect {
     .into()
 }
 
-fn get_playback_devices<E: Env + 'static>(url: &Url) -> Effect {
+fn get_playback_devices<E: Env + 'static>(url: &Url, generation: u64) -> Effect {
     let endpoint = url.join("casting").expect("url builder failed");
     let request = Request::get(endpoint.as_str())
         .body(())
@@ -574,7 +612,7 @@ fn get_playback_devices<E: Env + 'static>(url: &Url) -> Effect {
         E::fetch::<_, Vec<PlaybackDevice>>(request)
             .map_ok(|resp| resp)
             .map(enclose!((url) move |result|
-                Msg::Internal(Internal::StreamingServerPlaybackDevicesResult(url, result))
+                Msg::Internal(Internal::StreamingServerPlaybackDevicesResult(url, generation, result))
             ))
             .boxed_env(),
     )
@@ -618,6 +656,7 @@ fn set_settings<E: Env + 'static>(url: &Url, settings: &Settings) -> Effect {
     #[serde(rename_all = "camelCase")]
     struct Body {
         cache_size: Option<f64>,
+        cache_root: String,
         bt_max_connections: u64,
         bt_handshake_timeout: u64,
         bt_request_timeout: u64,
@@ -631,6 +670,7 @@ fn set_settings<E: Env + 'static>(url: &Url, settings: &Settings) -> Effect {
     }
     let body = Body {
         cache_size: settings.cache_size.to_owned(),
+        cache_root: settings.cache_root.to_owned(),
         bt_max_connections: settings.bt_max_connections.to_owned(),
         bt_handshake_timeout: settings.bt_handshake_timeout.to_owned(),
         bt_request_timeout: settings.bt_request_timeout.to_owned(),
