@@ -84,7 +84,6 @@ pub struct VideoParams {
     pub size: Option<u64>,
     pub filename: Option<String>,
     pub fps_milli: Option<u32>,
-    pub duration_ms: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -102,7 +101,6 @@ pub struct SupporterSubtitlesAutoSyncContext {
     pub base: Url,
     pub path: ResourcePath,
     pub video_fps_milli: Option<u32>,
-    pub video_duration_ms: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
@@ -1498,9 +1496,6 @@ fn supporter_subtitles_auto_sync_request(
     let video_fps_milli = video_params
         .and_then(|video_params| video_params.fps_milli)
         .filter(|fps_milli| *fps_milli > 0);
-    let video_duration_ms = video_params
-        .and_then(|video_params| video_params.duration_ms)
-        .filter(|duration_ms| *duration_ms > 0);
     let context = SupporterSubtitlesAutoSyncContext {
         base: resource.request.base.clone(),
         path: ResourcePath {
@@ -1508,7 +1503,6 @@ fn supporter_subtitles_auto_sync_request(
             ..resource.request.path.clone()
         },
         video_fps_milli,
-        video_duration_ms,
     };
     let mut request = resource.request.clone();
 
@@ -1522,11 +1516,6 @@ fn supporter_subtitles_auto_sync_request(
         &mut request.path.extra,
         "videoFpsMilli",
         video_fps_milli.map(|value| value.to_string()),
-    );
-    supporter_subtitles_replace_extra(
-        &mut request.path.extra,
-        "videoDurationMs",
-        video_duration_ms.map(|value| value.to_string()),
     );
     supporter_subtitles_replace_extra(&mut request.path.extra, "authKey", None);
 
@@ -2166,7 +2155,6 @@ mod tests {
                 size: Some(200),
                 filename: Some("video.mkv".to_owned()),
                 fps_milli: Some(23_976),
-                duration_ms: Some(7_200_000),
             },
             vec![ResourceLoadable {
                 request,
@@ -2224,7 +2212,6 @@ mod tests {
         assert_eq!(context.base, addon_base());
         assert!(context.path.extra.is_empty());
         assert_eq!(context.video_fps_milli, Some(23_976));
-        assert_eq!(context.video_duration_ms, Some(7_200_000));
         assert_eq!(
             request.path.get_extra_first_value("autoSync"),
             Some(&"true".to_owned())
@@ -2238,10 +2225,6 @@ mod tests {
         assert_eq!(
             request.path.get_extra_first_value("videoFpsMilli"),
             Some(&"23976".to_owned())
-        );
-        assert_eq!(
-            request.path.get_extra_first_value("videoDurationMs"),
-            Some(&"7200000".to_owned())
         );
         assert!(request.path.get_extra_first_value("authKey").is_none());
 
