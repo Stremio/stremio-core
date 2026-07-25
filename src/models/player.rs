@@ -1488,7 +1488,7 @@ fn supporter_subtitles_auto_sync_request(
     let addon = profile
         .addons
         .iter()
-        .find(|addon| addon.manifest.id == OPEN_SUBTITLES_ADDON_ID)?;
+        .find(|addon| addon.flags.official && addon.manifest.id == OPEN_SUBTITLES_ADDON_ID)?;
     let resource = subtitles.iter().find(|resource| {
         resource.request.base == addon.transport_url
             && resource.request.path.eq_no_extra(subtitles_path)
@@ -2083,7 +2083,8 @@ mod tests {
         runtime::{msg::Action, Env, EnvFutureExt, TryEnvFuture},
         types::{
             addon::{
-                Descriptor, ExtraValue, Manifest, ResourcePath, ResourceRequest, ResourceResponse,
+                Descriptor, DescriptorFlags, ExtraValue, Manifest, ResourcePath, ResourceRequest,
+                ResourceResponse,
             },
             library::{LibraryItem, LibraryItemState},
             profile::{Auth, AuthKey, Profile, User},
@@ -2121,7 +2122,10 @@ mod tests {
                     ..Default::default()
                 },
                 transport_url: addon_base(),
-                flags: Default::default(),
+                flags: DescriptorFlags {
+                    official: true,
+                    ..Default::default()
+                },
             }],
             ..Default::default()
         }
@@ -2329,6 +2333,25 @@ mod tests {
             Some(CtxError::Other(OtherError::UserNotLoggedIn))
         ));
         assert_eq!(REQUESTS.read().unwrap().len(), 2);
+
+        let untrusted_base = Url::parse("https://untrusted.example/manifest.json").unwrap();
+        let mut duplicate_profile = profile.clone();
+        let mut untrusted_addon = duplicate_profile.addons[0].clone();
+        untrusted_addon.transport_url = untrusted_base.clone();
+        untrusted_addon.flags.official = false;
+        duplicate_profile.addons.insert(0, untrusted_addon);
+        let mut duplicate_subtitles = subtitles.clone();
+        let mut untrusted_resource = duplicate_subtitles[0].clone();
+        untrusted_resource.request.base = untrusted_base;
+        duplicate_subtitles.insert(0, untrusted_resource);
+        let (duplicate_context, _) = supporter_subtitles_auto_sync_request(
+            &duplicate_profile,
+            Some(&selected),
+            Some(&video_params),
+            &duplicate_subtitles,
+        )
+        .expect("untrusted duplicate should not shadow the official addon");
+        assert_eq!(duplicate_context.base, addon_base());
     }
 
     #[test]
