@@ -236,6 +236,7 @@ pub enum ActionPlayer {
     VideoParamsChanged {
         video_params: Option<VideoParams>,
     },
+    SupporterSubtitlesAutoSync,
     StreamStateChanged {
         state: StreamItemState,
     },
