@@ -236,7 +236,7 @@ pub enum ActionPlayer {
     VideoParamsChanged {
         video_params: Option<VideoParams>,
     },
-    SupporterSubtitlesAutoSync,
+    SupporterSubtitlesAutoSync(Option<SupporterSubtitlesAutoSyncArgs>),
     StreamStateChanged {
         state: StreamItemState,
     },
@@ -284,6 +284,14 @@ pub enum ActionPlayer {
     MarkVideoAsWatched(Video, bool),
     /// Mark all videos from given season as watched
     MarkSeasonAsWatched(u32, bool),
+}
+
+#[derive(Clone, Default, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SupporterSubtitlesAutoSyncArgs {
+    pub subtitles_language: Option<String>,
+    #[serde(default)]
+    pub subtitles_disabled: bool,
 }
 
 #[derive(Clone, Deserialize, Debug)]

@@ -101,6 +101,8 @@ pub struct SupporterSubtitlesAutoSyncContext {
     pub base: Url,
     pub path: ResourcePath,
     pub video_fps_milli: Option<u32>,
+    pub video_duration_ms: Option<u64>,
+    pub subtitles_language: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
@@ -488,11 +490,20 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(skip_gaps_effects)
                     .join(supporter_subtitles_effects)
             }
-            Msg::Action(Action::Player(ActionPlayer::SupporterSubtitlesAutoSync)) => {
+            Msg::Action(Action::Player(ActionPlayer::SupporterSubtitlesAutoSync(args))) => {
+                let video_duration_ms = self
+                    .library_item
+                    .as_ref()
+                    .map(|library_item| library_item.state.duration)
+                    .filter(|duration_ms| *duration_ms > 0);
+                let subtitles_language =
+                    supporter_subtitles_auto_sync_language(&ctx.profile, args.as_ref());
                 supporter_subtitles_auto_sync::<E>(
                     &ctx.profile,
                     self.selected.as_ref(),
                     self.video_params.as_ref(),
+                    video_duration_ms,
+                    subtitles_language,
                     &self.subtitles,
                     &mut self.supporter_subtitles,
                 )
@@ -1480,6 +1491,8 @@ fn supporter_subtitles_auto_sync_request(
     profile: &Profile,
     selected: Option<&Selected>,
     video_params: Option<&VideoParams>,
+    video_duration_ms: Option<u64>,
+    subtitles_language: Option<String>,
     subtitles: &[ResourceLoadable<Vec<Subtitles>>],
 ) -> Option<(SupporterSubtitlesAutoSyncContext, ResourceRequest)> {
     let subtitles_path = selected?.subtitles_path.as_ref()?;
@@ -1503,6 +1516,8 @@ fn supporter_subtitles_auto_sync_request(
             ..resource.request.path.clone()
         },
         video_fps_milli,
+        video_duration_ms,
+        subtitles_language: subtitles_language.clone(),
     };
     let mut request = resource.request.clone();
 
@@ -1517,6 +1532,16 @@ fn supporter_subtitles_auto_sync_request(
         "videoFpsMilli",
         video_fps_milli.map(|value| value.to_string()),
     );
+    supporter_subtitles_replace_extra(
+        &mut request.path.extra,
+        "videoDurationMs",
+        video_duration_ms.map(|value| value.to_string()),
+    );
+    supporter_subtitles_replace_extra(
+        &mut request.path.extra,
+        "subtitlesLanguage",
+        subtitles_language,
+    );
     supporter_subtitles_replace_extra(&mut request.path.extra, "authKey", None);
 
     Some((context, request))
@@ -1526,14 +1551,22 @@ fn supporter_subtitles_auto_sync<E: Env + 'static>(
     profile: &Profile,
     selected: Option<&Selected>,
     video_params: Option<&VideoParams>,
+    video_duration_ms: Option<u64>,
+    subtitles_language: Option<String>,
     subtitles: &[ResourceLoadable<Vec<Subtitles>>],
     supporter_subtitles: &mut SupporterSubtitles,
 ) -> Effects {
-    let (context, mut request) =
-        match supporter_subtitles_auto_sync_request(profile, selected, video_params, subtitles) {
-            Some(value) => value,
-            None => return Effects::none().unchanged(),
-        };
+    let (context, mut request) = match supporter_subtitles_auto_sync_request(
+        profile,
+        selected,
+        video_params,
+        video_duration_ms,
+        subtitles_language,
+        subtitles,
+    ) {
+        Some(value) => value,
+        None => return Effects::none().unchanged(),
+    };
 
     if matches!(
         supporter_subtitles.auto_sync.as_ref(),
@@ -1574,6 +1607,21 @@ fn supporter_subtitles_auto_sync<E: Env + 'static>(
             });
             Effects::none()
         }
+    }
+}
+
+fn supporter_subtitles_auto_sync_language(
+    profile: &Profile,
+    args: Option<&crate::runtime::msg::SupporterSubtitlesAutoSyncArgs>,
+) -> Option<String> {
+    match args {
+        Some(args) if args.subtitles_disabled => None,
+        Some(args) => args
+            .subtitles_language
+            .clone()
+            .filter(|language| !language.is_empty())
+            .or_else(|| profile.settings.subtitles_language.clone()),
+        None => profile.settings.subtitles_language.clone(),
     }
 }
 
@@ -1634,12 +1682,17 @@ fn supporter_subtitles_auto_sync_result(
                     {
                         subtitle.sub_group = *sub_group;
                         subtitle.sub_group_offset = *sub_group_offset;
-                        matched_count += u32::from(supporter_subtitles_evidence_is_usable(
-                            subtitle.sub_group,
-                            subtitle.sub_group_offset,
-                        ));
-                        offset_count +=
-                            u32::from(subtitle.sub_group_offset.is_some_and(|offset| offset != 0));
+                        if supporter_subtitles_language_matches(context, subtitle)
+                            && supporter_subtitles_evidence_is_usable(
+                                subtitle.sub_group,
+                                subtitle.sub_group_offset,
+                            )
+                        {
+                            matched_count += 1;
+                            offset_count += u32::from(
+                                subtitle.sub_group_offset.is_some_and(|offset| offset != 0),
+                            );
+                        }
                     }
                 }
 
@@ -1665,11 +1718,16 @@ fn supporter_subtitles_auto_sync_result(
                     let mut candidate = candidate.clone();
                     candidate.sub_group = sub_group;
                     candidate.sub_group_offset = sub_group_offset;
+                    let count_for_language =
+                        supporter_subtitles_language_matches(context, &candidate);
                     displayed_ids.insert(candidate.id.clone());
                     subtitles.push(candidate);
                     *appended += 1;
-                    matched_count += 1;
-                    offset_count += u32::from(sub_group_offset.is_some_and(|offset| offset != 0));
+                    if count_for_language {
+                        matched_count += 1;
+                        offset_count +=
+                            u32::from(sub_group_offset.is_some_and(|offset| offset != 0));
+                    }
                 }
             }
 
@@ -1709,6 +1767,18 @@ fn supporter_subtitles_evidence_is_usable(
     sub_group_offset: Option<i64>,
 ) -> bool {
     sub_group == Some(0) || sub_group_offset.is_some()
+}
+
+fn supporter_subtitles_language_matches(
+    context: &SupporterSubtitlesAutoSyncContext,
+    subtitle: &Subtitles,
+) -> bool {
+    context
+        .subtitles_language
+        .as_ref()
+        .map_or(true, |language| {
+            subtitle.lang.eq_ignore_ascii_case(language)
+        })
 }
 
 fn seek_update<E: Env + 'static>(
@@ -2083,10 +2153,13 @@ mod tests {
     };
 
     use super::{
-        supporter_subtitles_auto_sync, supporter_subtitles_auto_sync_request,
-        supporter_subtitles_auto_sync_result, supporter_subtitles_clear, Selected,
-        SupporterSubtitles, SupporterSubtitlesAutoSync, VideoParams, OPEN_SUBTITLES_ADDON_ID,
+        supporter_subtitles_auto_sync, supporter_subtitles_auto_sync_language,
+        supporter_subtitles_auto_sync_request, supporter_subtitles_auto_sync_result,
+        supporter_subtitles_clear, Selected, SupporterSubtitles, SupporterSubtitlesAutoSync,
+        VideoParams, OPEN_SUBTITLES_ADDON_ID,
     };
+
+    const VIDEO_DURATION_MS: u64 = 7_200_000;
 
     fn pending_fetch(_: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         future::pending().boxed_env()
@@ -2181,7 +2254,7 @@ mod tests {
 
     #[test]
     fn supporter_subtitles_action_uses_the_direct_auto_sync_contract() {
-        let action = serde_json::from_value::<Action>(json!({
+        let legacy_action = serde_json::from_value::<Action>(json!({
             "action": "Player",
             "args": {
                 "action": "SupporterSubtitlesAutoSync"
@@ -2190,9 +2263,61 @@ mod tests {
         .expect("action should deserialize");
 
         assert!(matches!(
-            action,
-            Action::Player(crate::runtime::msg::ActionPlayer::SupporterSubtitlesAutoSync)
+            legacy_action,
+            Action::Player(crate::runtime::msg::ActionPlayer::SupporterSubtitlesAutoSync(None))
         ));
+
+        let selected_action = serde_json::from_value::<Action>(json!({
+            "action": "Player",
+            "args": {
+                "action": "SupporterSubtitlesAutoSync",
+                "args": {
+                    "subtitlesLanguage": "bul",
+                    "subtitlesDisabled": false
+                }
+            }
+        }))
+        .expect("selected language action should deserialize");
+
+        assert!(matches!(
+            selected_action,
+            Action::Player(
+                crate::runtime::msg::ActionPlayer::SupporterSubtitlesAutoSync(Some(args))
+            ) if args.subtitles_language.as_deref() == Some("bul") && !args.subtitles_disabled
+        ));
+    }
+
+    #[test]
+    fn supporter_subtitles_auto_sync_prefers_the_active_language_and_honors_off() {
+        let profile = premium_profile(true);
+        let active = crate::runtime::msg::SupporterSubtitlesAutoSyncArgs {
+            subtitles_language: Some("bul".to_owned()),
+            subtitles_disabled: false,
+        };
+        let missing_active_language =
+            crate::runtime::msg::SupporterSubtitlesAutoSyncArgs::default();
+        let disabled = crate::runtime::msg::SupporterSubtitlesAutoSyncArgs {
+            subtitles_language: Some("bul".to_owned()),
+            subtitles_disabled: true,
+        };
+
+        assert_eq!(
+            supporter_subtitles_auto_sync_language(&profile, Some(&active)).as_deref(),
+            Some("bul")
+        );
+        assert_eq!(
+            supporter_subtitles_auto_sync_language(&profile, Some(&missing_active_language))
+                .as_deref(),
+            Some("eng")
+        );
+        assert_eq!(
+            supporter_subtitles_auto_sync_language(&profile, None).as_deref(),
+            Some("eng")
+        );
+        assert_eq!(
+            supporter_subtitles_auto_sync_language(&profile, Some(&disabled)),
+            None
+        );
     }
 
     #[test]
@@ -2205,6 +2330,8 @@ mod tests {
             &profile,
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
         )
         .expect("official subtitle resource should be available");
@@ -2212,6 +2339,8 @@ mod tests {
         assert_eq!(context.base, addon_base());
         assert!(context.path.extra.is_empty());
         assert_eq!(context.video_fps_milli, Some(23_976));
+        assert_eq!(context.video_duration_ms, Some(VIDEO_DURATION_MS));
+        assert_eq!(context.subtitles_language.as_deref(), Some("eng"));
         assert_eq!(
             request.path.get_extra_first_value("autoSync"),
             Some(&"true".to_owned())
@@ -2226,6 +2355,14 @@ mod tests {
             request.path.get_extra_first_value("videoFpsMilli"),
             Some(&"23976".to_owned())
         );
+        assert_eq!(
+            request.path.get_extra_first_value("videoDurationMs"),
+            Some(&VIDEO_DURATION_MS.to_string())
+        );
+        assert_eq!(
+            request.path.get_extra_first_value("subtitlesLanguage"),
+            Some(&"eng".to_owned())
+        );
         assert!(request.path.get_extra_first_value("authKey").is_none());
 
         let mut supporter_subtitles = SupporterSubtitles::default();
@@ -2233,6 +2370,8 @@ mod tests {
             &profile,
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
             &mut supporter_subtitles,
         );
@@ -2250,6 +2389,10 @@ mod tests {
             .url
             .starts_with("https://opensubtitles.example/"));
         assert!(requests[0].url.contains("autoSync=true"));
+        assert!(requests[0]
+            .url
+            .contains(&format!("videoDurationMs={VIDEO_DURATION_MS}")));
+        assert!(requests[0].url.contains("subtitlesLanguage=eng"));
         assert!(requests[0].url.contains("authKey=auth-key"));
         drop(requests);
 
@@ -2257,6 +2400,8 @@ mod tests {
             &profile,
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
             &mut supporter_subtitles,
         );
@@ -2273,6 +2418,8 @@ mod tests {
             &profile,
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
             &mut supporter_subtitles,
         );
@@ -2294,6 +2441,8 @@ mod tests {
             &profile,
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
             &mut supporter_subtitles,
         );
@@ -2306,6 +2455,8 @@ mod tests {
             &premium_profile(false),
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
             &mut signed_out,
         );
@@ -2331,6 +2482,8 @@ mod tests {
             &duplicate_profile,
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &duplicate_subtitles,
         )
         .expect("untrusted duplicate should not shadow the official addon");
@@ -2348,6 +2501,8 @@ mod tests {
             &premium_profile(true),
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
         )
         .unwrap();
@@ -2443,7 +2598,7 @@ mod tests {
                 .result
                 .ready(),
             Some(&super::SupporterSubtitlesAutoSyncSummary {
-                matched_count: 5,
+                matched_count: 4,
                 offset_count: 2,
             })
         );
@@ -2497,6 +2652,8 @@ mod tests {
             &premium_profile(true),
             Some(&selected),
             Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
             &subtitles,
         )
         .unwrap();
