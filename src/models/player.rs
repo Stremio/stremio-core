@@ -1676,13 +1676,7 @@ fn supporter_subtitles_auto_sync<E: Env + 'static>(
 
     if matches!(
         supporter_subtitles.auto_sync.as_ref(),
-        Some(auto_sync)
-            if auto_sync.context == context
-                && (auto_sync.result.is_loading()
-                    || matches!(
-                        auto_sync.result.ready(),
-                        Some(summary) if summary.matched_count > 0
-                    ))
+        Some(auto_sync) if auto_sync.context == context && auto_sync.result.is_loading()
     ) {
         return Effects::none().unchanged();
     }
@@ -2644,7 +2638,7 @@ mod tests {
                 matched_count: 1,
                 offset_count: 0,
             });
-        let evidence_duplicate = supporter_subtitles_auto_sync::<TestEnv>(
+        let evidence_rerun = supporter_subtitles_auto_sync::<TestEnv>(
             &profile,
             Some(&selected),
             Some(&video_params),
@@ -2653,9 +2647,14 @@ mod tests {
             &subtitles,
             &mut supporter_subtitles,
         );
-        assert!(evidence_duplicate.is_empty());
-        assert!(!evidence_duplicate.has_changed);
-        assert_eq!(REQUESTS.read().unwrap().len(), 2);
+        assert_eq!(evidence_rerun.len(), 1);
+        assert!(supporter_subtitles
+            .auto_sync
+            .as_ref()
+            .unwrap()
+            .result
+            .is_loading());
+        assert_eq!(REQUESTS.read().unwrap().len(), 3);
 
         let mut signed_out = SupporterSubtitles::default();
         let signed_out_effects = supporter_subtitles_auto_sync::<TestEnv>(
@@ -2673,7 +2672,7 @@ mod tests {
             signed_out.auto_sync.as_ref().unwrap().result.err(),
             Some(CtxError::Other(OtherError::UserNotLoggedIn))
         ));
-        assert_eq!(REQUESTS.read().unwrap().len(), 2);
+        assert_eq!(REQUESTS.read().unwrap().len(), 3);
 
         let untrusted_base = Url::parse("https://untrusted.example/manifest.json").unwrap();
         let mut duplicate_profile = profile.clone();
