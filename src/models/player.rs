@@ -1582,7 +1582,7 @@ fn supporter_subtitles_embedded_signature(video_params: Option<&VideoParams>) ->
         .filter(|signature| {
             signature.len() > 3
                 && signature.len() <= MAX_SIGNATURE_LENGTH
-                && matches!(signature.get(..3), Some("v1.") | Some("v2."))
+                && matches!(signature.get(..3), Some("v1.") | Some("v2.") | Some("v3."))
                 && signature.as_bytes()[3..]
                     .iter()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_'))
@@ -2716,6 +2716,29 @@ mod tests {
                 .path
                 .get_extra_first_value("embeddedSubtitleSignature"),
             Some(&"v1.Legacy_-01".to_owned())
+        );
+
+        let mut event_signature_video_params = video_params.clone();
+        event_signature_video_params.embedded_subtitle_signature =
+            Some("v3.Events_-01".to_owned());
+        let (event_context, event_request) = supporter_subtitles_auto_sync_request(
+            &profile,
+            Some(&selected),
+            Some(&event_signature_video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
+            &subtitles,
+        )
+        .expect("event-track embedded timing should be supported");
+        assert_eq!(
+            event_context.embedded_subtitle_signature.as_deref(),
+            Some("v3.Events_-01")
+        );
+        assert_eq!(
+            event_request
+                .path
+                .get_extra_first_value("embeddedSubtitleSignature"),
+            Some(&"v3.Events_-01".to_owned())
         );
 
         let mut invalid_signature_video_params = video_params.clone();
