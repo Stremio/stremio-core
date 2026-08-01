@@ -2733,8 +2733,7 @@ mod tests {
         );
 
         let mut event_signature_video_params = video_params.clone();
-        event_signature_video_params.embedded_subtitle_signature =
-            Some("v3.Events_-01".to_owned());
+        event_signature_video_params.embedded_subtitle_signature = Some("v3.Events_-01".to_owned());
         let (event_context, event_request) = supporter_subtitles_auto_sync_request(
             &profile,
             Some(&selected),
