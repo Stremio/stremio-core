@@ -12,6 +12,7 @@ fn subtitles() {
             label: None,
             sub_group: None,
             sub_group_offset: None,
+            fonts: vec![],
         },
         &[
             Token::Struct {
@@ -39,6 +40,7 @@ fn subtitles_with_label() {
             label: Some("eng #1 [opensubtitles] 1080p.BluRay".to_owned()),
             sub_group: None,
             sub_group_offset: None,
+            fonts: vec![],
         },
         &[
             Token::Struct {

@@ -21,4 +21,6 @@ pub struct Subtitles {
     pub sub_group: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub_group_offset: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<Url>,
 }

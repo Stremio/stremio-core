@@ -706,6 +706,7 @@ impl From<(&DownloadInfo, &Url, &str)> for Stream {
                 label: Some(external_sub.label.clone()),
                 sub_group: None,
                 sub_group_offset: None,
+                fonts: vec![],
             })
             .collect();
 
