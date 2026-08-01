@@ -1580,15 +1580,22 @@ fn supporter_subtitles_replace_extra(
 fn supporter_subtitles_embedded_signature(video_params: Option<&VideoParams>) -> Option<String> {
     const MAX_SIGNATURE_LENGTH: usize = 6 * 1024;
 
+    // Only the streaming server encodes signatures and only the addon decodes
+    // them; this filter guards transport shape and size, not format versions.
     video_params
         .and_then(|video_params| video_params.embedded_subtitle_signature.as_deref())
         .filter(|signature| {
-            signature.len() > 3
-                && signature.len() <= MAX_SIGNATURE_LENGTH
-                && matches!(signature.get(..3), Some("v1.") | Some("v2.") | Some("v3."))
-                && signature.as_bytes()[3..]
-                    .iter()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_'))
+            signature.len() <= MAX_SIGNATURE_LENGTH
+                && signature.strip_prefix('v').is_some_and(|versioned| {
+                    versioned.split_once('.').is_some_and(|(version, body)| {
+                        !version.is_empty()
+                            && version.bytes().all(|byte| byte.is_ascii_digit())
+                            && !body.is_empty()
+                            && body.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+                            })
+                    })
+                })
         })
         .map(str::to_owned)
 }
@@ -2752,6 +2759,29 @@ mod tests {
                 .path
                 .get_extra_first_value("embeddedSubtitleSignature"),
             Some(&"v3.Events_-01".to_owned())
+        );
+
+        let mut future_signature_video_params = video_params.clone();
+        future_signature_video_params.embedded_subtitle_signature =
+            Some("v9.Future_-01".to_owned());
+        let (future_context, future_request) = supporter_subtitles_auto_sync_request(
+            &profile,
+            Some(&selected),
+            Some(&future_signature_video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
+            &subtitles,
+        )
+        .expect("future signature versions should flow through to the addon");
+        assert_eq!(
+            future_context.embedded_subtitle_signature.as_deref(),
+            Some("v9.Future_-01")
+        );
+        assert_eq!(
+            future_request
+                .path
+                .get_extra_first_value("embeddedSubtitleSignature"),
+            Some(&"v9.Future_-01".to_owned())
         );
 
         let mut invalid_signature_video_params = video_params.clone();
