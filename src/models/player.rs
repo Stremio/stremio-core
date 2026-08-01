@@ -2449,6 +2449,7 @@ mod tests {
             label: None,
             sub_group: None,
             sub_group_offset: None,
+            fonts: vec![],
         }
     }
 

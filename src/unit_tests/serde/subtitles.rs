@@ -71,6 +71,7 @@ fn subtitles_with_auto_sync_evidence() {
             label: None,
             sub_group: Some(0),
             sub_group_offset: Some(-250),
+            fonts: vec![],
         },
         &[
             Token::Struct {
