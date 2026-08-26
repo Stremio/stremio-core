@@ -25,7 +25,7 @@ use crate::types::api::{
     SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::player::{IntroData, IntroOutro};
+use crate::types::player::{IntroData, IntroOutro, SubtitlePreference};
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::rating::{Rating, RatingSendRequest, RatingSendResponse};
 use crate::types::resource::{
@@ -107,6 +107,7 @@ pub struct Player {
     pub series_info: Option<SeriesInfo>,
     pub library_item: Option<LibraryItem>,
     pub stream_state: Option<StreamItemState>,
+    pub subtitle_preference: Option<SubtitlePreference>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intro_outro: Option<IntroOutro>,
     #[serde(skip_serializing)]
@@ -214,7 +215,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.stream.as_ref(),
                     &ctx.profile.addons,
                 );
-                let next_video_effects = next_video_update(
+                let next_video_effects = next_video_update::<E>(
                     &mut self.next_video,
                     &self.next_stream,
                     &self.selected,
@@ -372,6 +373,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 let video_params_effects = eq_update(&mut self.video_params, None);
                 let meta_item_effects = eq_update(&mut self.meta_item, None);
                 let stream_state_effects = eq_update(&mut self.stream_state, None);
+                let subtitle_preference_effects = eq_update(&mut self.subtitle_preference, None);
                 let stream_effects = eq_update(&mut self.stream, None);
                 let subtitles_effects = eq_update(&mut self.subtitles, vec![]);
                 let next_video_effects = eq_update(&mut self.next_video, None);
@@ -397,6 +399,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(stream_effects)
                     .join(meta_item_effects)
                     .join(stream_state_effects)
+                    .join(subtitle_preference_effects)
                     .join(subtitles_effects)
                     .join(next_video_effects)
                     .join(next_streams_effects)
@@ -444,6 +447,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .and_then(|selected| selected.meta_request.to_owned()),
                 }))
                 .unchanged()
+            }
+            Msg::Action(Action::Player(ActionPlayer::SubtitlePreferenceChanged { preference })) => {
+                if self.selected.is_some() {
+                    eq_update(&mut self.subtitle_preference, Some(preference.to_owned()))
+                } else {
+                    Effects::none().unchanged()
+                }
             }
             Msg::Action(Action::Player(ActionPlayer::Seek {
                 time,
@@ -861,7 +871,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 let next_stream_effects =
                     next_stream_update(&mut self.next_stream, &self.next_streams, &self.selected);
 
-                let next_video_effects = next_video_update(
+                let next_video_effects = next_video_update::<E>(
                     &mut self.next_video,
                     &self.next_stream,
                     &self.selected,
@@ -1033,7 +1043,7 @@ fn stream_state_update(
     eq_update(state, next_state)
 }
 
-fn next_video_update(
+fn next_video_update<E: Env>(
     video: &mut Option<Video>,
     stream: &Option<Stream>,
     selected: &Option<Selected>,
@@ -1053,7 +1063,7 @@ fn next_video_update(
                 content: Some(Loadable::Ready(meta_item)),
                 ..
             }),
-        ) => meta_item.next_video(video_id).map(|next_video| {
+        ) => meta_item.next_video(video_id, &E::now()).map(|next_video| {
             let mut next_video = next_video.clone();
             if let Some(stream) = stream {
                 next_video.streams = vec![stream.clone()];

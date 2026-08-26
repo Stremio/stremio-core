@@ -21,6 +21,7 @@ use crate::{
         api::AuthRequest,
         content_settings::{CatalogWeights, ContentSettingsKey},
         library::LibraryItemId,
+        player::SubtitlePreference,
         profile::{AuthKey, Password, Settings as ProfileSettings, UserId},
         rating::Rating,
         resource::{MetaItemId, MetaItemPreview, Video},
@@ -185,6 +186,11 @@ pub enum ActionMetaDetails {
     MarkVideoAsWatched(Video, bool),
     /// Mark all videos from given season as watched
     MarkSeasonAsWatched(u32, bool),
+    /// Updates the selected video's progress from an external player callback.
+    ///
+    /// `time` is in milliseconds.
+    #[serde(rename_all = "camelCase")]
+    ExternalPlayerProgressChanged { time: u64 },
     /// Rate the current meta item
     Rate(Option<Rating>),
 }
@@ -238,6 +244,10 @@ pub enum ActionPlayer {
     },
     StreamStateChanged {
         state: StreamItemState,
+    },
+    /// Updates the subtitle preference for the current Player session.
+    SubtitlePreferenceChanged {
+        preference: SubtitlePreference,
     },
     /// Seek performed by the user when using the seekbar or
     /// the shortcuts for seeking.
