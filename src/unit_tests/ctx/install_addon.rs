@@ -453,6 +453,7 @@ fn actionctx_installaddon_cannot_manage_addons() {
             has_pin: None,
             can_manage_addons: Some(false),
             avatar: None,
+            gravatar: None,
         },
     );
 

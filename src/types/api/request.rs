@@ -130,6 +130,7 @@ pub enum APIRequest {
         pin: Option<String>,
         can_manage_addons: Option<bool>,
         avatar: Option<i32>,
+        gravatar_hash: Option<String>,
     },
     /// Update an existing profile
     #[serde(rename_all = "camelCase")]
@@ -140,6 +141,7 @@ pub enum APIRequest {
         pin: Option<String>,
         can_manage_addons: Option<bool>,
         avatar: Option<i32>,
+        gravatar_hash: Option<String>,
     },
     /// Delete a profile (soft delete)
     #[serde(rename_all = "camelCase")]
@@ -448,8 +450,12 @@ pub enum DatastoreCommand {
 #[cfg(test)]
 mod tests {
     use http::Method;
+    use serde_json::json;
 
-    use crate::types::api::FetchRequestParams;
+    use crate::types::{
+        api::{APIRequest, FetchRequestParams},
+        profile::{AuthKey, UserId},
+    };
 
     #[test]
     fn test_versioning_of_api_fetch_request_params() {
@@ -477,5 +483,32 @@ mod tests {
 
         let v2 = V2Request;
         assert_eq!("v2/create", v2.version_path());
+    }
+
+    #[test]
+    fn profile_requests_serialize_gravatar_hash() {
+        let create = serde_json::to_value(APIRequest::CreateProfile {
+            auth_key: AuthKey("auth".to_owned()),
+            name: Some("Profile".to_owned()),
+            clone_addons: false,
+            pin: None,
+            can_manage_addons: None,
+            avatar: Some(3),
+            gravatar_hash: Some("hash".to_owned()),
+        })
+        .unwrap();
+        assert_eq!(create["gravatarHash"], json!("hash"));
+
+        let update = serde_json::to_value(APIRequest::UpdateProfile {
+            auth_key: AuthKey("auth".to_owned()),
+            profile_id: UserId("profile".to_owned()),
+            name: None,
+            pin: None,
+            can_manage_addons: None,
+            avatar: None,
+            gravatar_hash: Some(String::new()),
+        })
+        .unwrap();
+        assert_eq!(update["gravatarHash"], json!(""));
     }
 }

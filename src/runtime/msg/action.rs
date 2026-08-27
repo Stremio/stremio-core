@@ -341,6 +341,7 @@ pub enum ActionProfilesManager {
         pin: Option<String>,
         can_manage_addons: Option<bool>,
         avatar: Option<i32>,
+        gravatar_hash: Option<String>,
     },
 
     /// Update an existing profile
@@ -350,6 +351,7 @@ pub enum ActionProfilesManager {
         pin: Option<String>,
         can_manage_addons: Option<bool>,
         avatar: Option<i32>,
+        gravatar_hash: Option<String>,
     },
 
     /// Delete a profile

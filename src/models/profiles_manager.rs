@@ -180,6 +180,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 pin,
                 can_manage_addons,
                 avatar,
+                gravatar_hash,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(create_profile_api::<E>(
                     auth_key,
@@ -188,6 +189,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     pin.to_owned(),
                     *can_manage_addons,
                     *avatar,
+                    gravatar_hash.to_owned(),
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -203,6 +205,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 pin,
                 can_manage_addons,
                 avatar,
+                gravatar_hash,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(update_profile_api::<E>(
                     auth_key,
@@ -211,6 +214,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     pin.to_owned(),
                     *can_manage_addons,
                     *avatar,
+                    gravatar_hash.to_owned(),
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -424,6 +428,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                                 existing.has_pin = new_profile.has_pin;
                                 existing.can_manage_addons = new_profile.can_manage_addons;
                                 existing.avatar = new_profile.avatar;
+                                existing.gravatar = new_profile.gravatar.clone();
                                 existing.is_master = new_profile.is_master;
                                 existing.selected = new_profile.selected;
                             }
@@ -499,6 +504,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             existing.has_pin = new_profile.has_pin;
                             existing.can_manage_addons = new_profile.can_manage_addons;
                             existing.avatar = new_profile.avatar;
+                            existing.gravatar = new_profile.gravatar.clone();
                             existing.is_master = new_profile.is_master;
                             existing.selected = new_profile.selected;
                         } else {
@@ -602,6 +608,7 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                 has_pin: profile_data.has_pin.unwrap_or(false),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                 avatar: profile_data.avatar.clone(),
+                gravatar: profile_data.gravatar.clone(),
                 is_master: Some(is_master),
                 selected: Some(is_selected),
                 addons: None,
@@ -705,6 +712,7 @@ fn create_profile_api<E: Env + 'static>(
     pin: Option<String>,
     can_manage_addons: Option<bool>,
     avatar: Option<i32>,
+    gravatar_hash: Option<String>,
 ) -> Effect {
     profile_modification_api::<E>(
         auth_key,
@@ -715,6 +723,7 @@ fn create_profile_api<E: Env + 'static>(
             pin,
             can_manage_addons,
             avatar,
+            gravatar_hash,
         },
     )
 }
@@ -726,6 +735,7 @@ fn update_profile_api<E: Env + 'static>(
     pin: Option<String>,
     can_manage_addons: Option<bool>,
     avatar: Option<i32>,
+    gravatar_hash: Option<String>,
 ) -> Effect {
     profile_modification_api::<E>(
         auth_key,
@@ -736,6 +746,7 @@ fn update_profile_api<E: Env + 'static>(
             pin,
             can_manage_addons,
             avatar,
+            gravatar_hash,
         },
     )
 }
