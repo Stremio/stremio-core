@@ -201,12 +201,9 @@ fn catalogs_update<E: Env + 'static>(
                                 e.name == LAST_VIDEOS_IDS_EXTRA_NAME
                                     || e.name == CALENDAR_VIDEOS_IDS_EXTRA_NAME
                             });
-                            let requires_search = mc.extra.iter().any(|e| {
-                                e.name == SEARCH_EXTRA_NAME && e.is_required
-                            });
                             has_catalog_or_meta
                                 && !supports_last_or_calendar
-                                && !requires_search
+                                && !mc.has_required_extra()
                         }
                         ContentSettingsGroup::Search => {
                             mc.extra.iter().any(|e| e.name == SEARCH_EXTRA_NAME)
