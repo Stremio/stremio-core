@@ -310,7 +310,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     catalog_weights,
                 },
             )) => {
+                let mut catalog_weights = catalog_weights.clone();
                 if let Some(target) = self.profiles.iter_mut().find(|p| &p.id == profile_id) {
+                    if let Some(addons) = &target.addons {
+                        catalog_weights.migrate_board_required_extra_catalogs(addons);
+                    }
                     if let Some(content_settings) = &mut target.content_settings {
                         content_settings.update_from_catalog_weights(catalog_weights.clone());
                     }
@@ -466,8 +470,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             content_settings.add_new_catalogs_with_weights(new_catalogs);
 
                             if let Some(ref catalog_weights) = profile_data.catalog_weights {
-                                content_settings
-                                    .update_from_catalog_weights(catalog_weights.clone());
+                                let mut catalog_weights = catalog_weights.clone();
+                                catalog_weights
+                                    .migrate_board_required_extra_catalogs(&profile_data.addons);
+                                content_settings.update_from_catalog_weights(catalog_weights);
                             }
 
                             profile.content_settings = Some(content_settings);
@@ -824,7 +830,7 @@ fn generate_content_settings_for_addons(
             !manifest_catalog.any_extra_names_supported([
                 LAST_VIDEOS_IDS_EXTRA_NAME,
                 CALENDAR_VIDEOS_IDS_EXTRA_NAME,
-            ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+            ]) && !manifest_catalog.has_required_extra()
         })
         .enumerate();
 
