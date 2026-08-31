@@ -97,7 +97,7 @@ pub struct Selected {
     pub subtitles_path: Option<ResourcePath>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SupporterSubtitlesAutoSyncContext {
     pub base: Url,
     pub path: ResourcePath,
@@ -117,7 +117,6 @@ pub struct SupporterSubtitlesAutoSyncSummary {
 #[derive(Clone, PartialEq, Debug)]
 pub struct SupporterSubtitlesAutoSync {
     pub request_id: u64,
-    pub request_key: String,
     pub context: SupporterSubtitlesAutoSyncContext,
     pub result: Loadable<SupporterSubtitlesAutoSyncSummary, CtxError>,
 }
@@ -1544,17 +1543,6 @@ fn supporter_subtitles_auto_sync_defer(
     }
 }
 
-fn supporter_subtitles_request_key<T: Serialize>(prefix: &str, value: &T) -> String {
-    use sha2::Digest;
-
-    let mut sha256 = sha2::Sha256::new();
-    sha256.update(prefix);
-    sha256.update([0]);
-    sha256.update(serde_json::to_vec(value).expect("supporter subtitles request serialization"));
-
-    format!("{prefix}:{}", BASE64.encode(sha256.finalize()))
-}
-
 fn supporter_subtitles_auth_key<E: Env + 'static>(profile: &Profile) -> Result<AuthKey, CtxError> {
     match profile.auth.as_ref() {
         Some(auth) if profile.has_premium::<E>() => Ok(auth.key.clone()),
@@ -1721,14 +1709,12 @@ fn supporter_subtitles_auto_sync_start<E: Env + 'static>(
 ) -> Effects {
     supporter_subtitles.pending_auto_sync = None;
     let request_id = supporter_subtitles.next_request_id();
-    let request_key = supporter_subtitles_request_key("autoSync", &context);
 
     match supporter_subtitles_auth_key::<E>(profile) {
         Ok(auth_key) => {
             supporter_subtitles_replace_extra(&mut request.path.extra, "authKey", Some(auth_key.0));
             supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
                 request_id,
-                request_key,
                 context: context.clone(),
                 result: Loadable::Loading,
             });
@@ -1740,7 +1726,6 @@ fn supporter_subtitles_auto_sync_start<E: Env + 'static>(
         Err(error) => {
             supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
                 request_id,
-                request_key,
                 context,
                 result: Loadable::Err(error),
             });
@@ -3122,7 +3107,6 @@ mod tests {
         let mut supporter_subtitles = SupporterSubtitles {
             auto_sync: Some(SupporterSubtitlesAutoSync {
                 request_id: 2,
-                request_key: "request-key".to_owned(),
                 context: context.clone(),
                 result: Loadable::Loading,
             }),
@@ -3273,7 +3257,6 @@ mod tests {
         let mut supporter_subtitles = SupporterSubtitles {
             auto_sync: Some(SupporterSubtitlesAutoSync {
                 request_id: 1,
-                request_key: "request-key".to_owned(),
                 context,
                 result: Loadable::Ready(super::SupporterSubtitlesAutoSyncSummary {
                     matched_count: 1,
