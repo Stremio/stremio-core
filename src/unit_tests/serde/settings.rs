@@ -9,6 +9,7 @@ fn settings() {
         &Settings {
             interface_language: "interface_language".to_owned(),
             interface_scale: 1,
+            interface_theme: Some("theme".to_owned()),
             hide_spoilers: false,
             gamepad_support: false,
             streaming_server_url: Url::parse("https://streaming_server_url").unwrap(),
@@ -56,12 +57,15 @@ fn settings() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 40,
+                len: 41,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
             Token::Str("interfaceScale"),
             Token::U8(1),
+            Token::Str("interfaceTheme"),
+            Token::Some,
+            Token::Str("theme"),
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),
@@ -168,12 +172,14 @@ fn settings_de() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 38,
+                len: 39,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
             Token::Str("interfaceScale"),
             Token::U8(100),
+            Token::Str("interfaceTheme"),
+            Token::None,
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),

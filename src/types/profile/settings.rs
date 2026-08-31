@@ -8,6 +8,7 @@ use url::Url;
 pub struct Settings {
     pub interface_language: String,
     pub interface_scale: u8,
+    pub interface_theme: Option<String>,
     pub hide_spoilers: bool,
     pub gamepad_support: bool,
     pub streaming_server_url: Url,
@@ -101,6 +102,7 @@ impl Default for Settings {
             streaming_server_url: STREAMING_SERVER_URL.to_owned(),
             interface_language: "eng".to_owned(),
             interface_scale: 100,
+            interface_theme: None,
             audio_language: Some("eng".to_owned()),
             secondary_audio_language: None,
             subtitles_language: Some("eng".to_owned()),
