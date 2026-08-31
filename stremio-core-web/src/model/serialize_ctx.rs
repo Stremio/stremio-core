@@ -88,6 +88,8 @@ mod model {
         pub selected: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub avatar: Option<i32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub gravatar: Option<String>,
     }
 
     #[derive(Serialize)]
@@ -259,6 +261,7 @@ mod model {
                     is_master: Some(is_master),
                     selected: Some(is_selected),
                     avatar: profile_data.avatar,
+                    gravatar: profile_data.gravatar.clone(),
                 }
             })
             .collect();
