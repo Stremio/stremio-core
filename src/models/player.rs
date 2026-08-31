@@ -1600,6 +1600,23 @@ fn supporter_subtitles_embedded_signature(video_params: Option<&VideoParams>) ->
         .map(str::to_owned)
 }
 
+fn supporter_subtitles_resource<'a>(
+    profile: &Profile,
+    selected: Option<&Selected>,
+    subtitles: &'a [ResourceLoadable<Vec<Subtitles>>],
+) -> Option<&'a ResourceLoadable<Vec<Subtitles>>> {
+    let subtitles_path = selected?.subtitles_path.as_ref()?;
+    let addon = profile
+        .addons
+        .iter()
+        .find(|addon| addon.flags.official && addon.manifest.id == OPEN_SUBTITLES_ADDON_ID)?;
+
+    subtitles.iter().find(|resource| {
+        resource.request.base == addon.transport_url
+            && resource.request.path.eq_no_extra(subtitles_path)
+    })
+}
+
 fn supporter_subtitles_auto_sync_request(
     profile: &Profile,
     selected: Option<&Selected>,
@@ -1608,16 +1625,10 @@ fn supporter_subtitles_auto_sync_request(
     subtitles_language: Option<String>,
     subtitles: &[ResourceLoadable<Vec<Subtitles>>],
 ) -> Option<(SupporterSubtitlesAutoSyncContext, ResourceRequest)> {
-    let subtitles_path = selected?.subtitles_path.as_ref()?;
-    let addon = profile
-        .addons
-        .iter()
-        .find(|addon| addon.flags.official && addon.manifest.id == OPEN_SUBTITLES_ADDON_ID)?;
-    let resource = subtitles.iter().find(|resource| {
-        resource.request.base == addon.transport_url
-            && resource.request.path.eq_no_extra(subtitles_path)
-            && matches!(resource.content.as_ref(), Some(Loadable::Ready(_)))
-    })?;
+    let resource = supporter_subtitles_resource(profile, selected, subtitles)?;
+    if !matches!(resource.content.as_ref(), Some(Loadable::Ready(_))) {
+        return None;
+    }
 
     let video_fps_milli = video_params
         .and_then(|video_params| video_params.fps_milli)
@@ -1672,6 +1683,14 @@ fn supporter_subtitles_auto_sync<E: Env + 'static>(
     subtitles: &[ResourceLoadable<Vec<Subtitles>>],
     supporter_subtitles: &mut SupporterSubtitles,
 ) -> Effects {
+    if supporter_subtitles_resource(profile, selected, subtitles)
+        .is_some_and(|resource| matches!(resource.content.as_ref(), None | Some(Loadable::Loading)))
+    {
+        supporter_subtitles.pending_auto_sync =
+            Some(SupporterSubtitlesAutoSyncPending { subtitles_language });
+        return Effects::none().unchanged();
+    }
+
     let (context, request) = match supporter_subtitles_auto_sync_request(
         profile,
         selected,
@@ -2818,6 +2837,62 @@ mod tests {
             .path
             .get_extra_first_value("embeddedSubtitleSignature")
             .is_none());
+    }
+
+    #[test]
+    fn supporter_subtitles_auto_sync_waits_for_initial_subtitles() {
+        let _test_env_guard = TestEnv::reset().expect("test env should lock");
+        *FETCH_HANDLER.write().unwrap() = Box::new(pending_fetch);
+        let (selected, video_params, mut subtitles) = playback();
+        let profile = premium_profile(true);
+        let ready_subtitles = subtitles[0]
+            .content
+            .as_ref()
+            .and_then(Loadable::ready)
+            .cloned()
+            .unwrap();
+        subtitles[0].content = Some(Loadable::Loading);
+        let mut supporter_subtitles = SupporterSubtitles::default();
+
+        let waiting_effects = supporter_subtitles_auto_sync::<TestEnv>(
+            &profile,
+            Some(&selected),
+            Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
+            &subtitles,
+            &mut supporter_subtitles,
+        );
+
+        assert!(waiting_effects.is_empty());
+        assert!(!waiting_effects.has_changed);
+        assert!(supporter_subtitles.auto_sync.is_none());
+        assert_eq!(
+            supporter_subtitles
+                .pending_auto_sync
+                .as_ref()
+                .and_then(|pending| pending.subtitles_language.as_deref()),
+            Some("eng")
+        );
+        assert!(REQUESTS.read().unwrap().is_empty());
+
+        subtitles[0].content = Some(Loadable::Ready(ready_subtitles));
+        let resumed_effects = supporter_subtitles_auto_sync_resume::<TestEnv>(
+            &profile,
+            Some(&selected),
+            Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            &subtitles,
+            &mut supporter_subtitles,
+        );
+
+        assert_eq!(resumed_effects.len(), 1);
+        assert!(supporter_subtitles.pending_auto_sync.is_none());
+        assert!(supporter_subtitles
+            .auto_sync
+            .as_ref()
+            .is_some_and(|auto_sync| auto_sync.result.is_loading()));
+        assert_eq!(REQUESTS.read().unwrap().len(), 1);
     }
 
     #[test]
