@@ -53,17 +53,8 @@ pub fn update_content_settings<E: Env + 'static>(
                 }
             }
 
-            let catalog_settings_sync_effects = profile
-                .auth_key()
-                .map(|auth_key| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
-                .unwrap_or_else(|| Effects::none().unchanged());
-
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+                .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility { key, state }))
             if profile.has_premium::<E>() =>
@@ -72,17 +63,8 @@ pub fn update_content_settings<E: Env + 'static>(
                 item.hidden = !state;
             });
 
-            let catalog_settings_sync_effects = profile
-                .auth_key()
-                .map(|auth_key| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
-                .unwrap_or_else(|| Effects::none().unchanged());
-
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+                .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle { key, title }))
             if profile.has_premium::<E>() =>
@@ -91,17 +73,8 @@ pub fn update_content_settings<E: Env + 'static>(
                 item.title = title.to_owned();
             });
 
-            let catalog_settings_sync_effects = profile
-                .auth_key()
-                .map(|auth_key| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
-                .unwrap_or_else(|| Effects::none().unchanged());
-
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
-                .join(catalog_settings_sync_effects)
+                .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => profile
             .auth_key()
@@ -141,13 +114,15 @@ pub fn update_content_settings<E: Env + 'static>(
                         let new_catalogs =
                             collect_new_catalogs_from_profile(content_settings, profile);
                         content_settings.add_new_catalogs_with_weights(new_catalogs);
-                        content_settings.update_from_catalog_weights(prefs.clone());
+                        let mut catalog_weights = prefs.clone();
+                        catalog_weights.migrate_board_required_extra_catalogs(&profile.addons);
+                        content_settings.update_from_catalog_weights(catalog_weights);
                     } else {
                         if content_settings.uid != profile.uid() {
                             *content_settings = ContentSettingsBucket::new(profile.uid());
                         }
 
-                        remove_catalogs_from_uninstalled_addons(content_settings, profile);
+                        remove_catalogs_unavailable_in_profile(content_settings, profile);
 
                         let new_catalogs =
                             collect_new_catalogs_from_profile(content_settings, profile);
@@ -187,7 +162,9 @@ pub fn update_content_settings<E: Env + 'static>(
                             .as_ref()
                             .and_then(|prefs| prefs.catalog_weights.as_ref())
                         {
-                            content_settings.update_from_catalog_weights(prefs.clone());
+                            let mut catalog_weights = prefs.clone();
+                            catalog_weights.migrate_board_required_extra_catalogs(&profile.addons);
+                            content_settings.update_from_catalog_weights(catalog_weights);
                         }
 
                         Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
@@ -220,6 +197,19 @@ fn push_content_settings_to_storage<E: Env + 'static>(
     .into()
 }
 
+fn catalog_weights_sync_effects<E: Env + 'static>(
+    content_settings: &ContentSettingsBucket,
+    profile: &Profile,
+) -> Effects {
+    profile
+        .auth_key()
+        .map(|auth_key| {
+            let catalog_weights = content_settings.to_catalog_weights();
+            Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key)).unchanged()
+        })
+        .unwrap_or_else(|| Effects::none().unchanged())
+}
+
 fn push_catalog_weights_to_api<E: Env + 'static>(
     catalog_weights: CatalogWeights,
     auth_key: &AuthKey,
@@ -247,28 +237,29 @@ fn push_catalog_weights_to_api<E: Env + 'static>(
     )
     .into()
 }
-/// Removes catalogs from addons that are no longer present in the profile
-fn remove_catalogs_from_uninstalled_addons(
+fn remove_catalogs_unavailable_in_profile(
     content_settings: &mut ContentSettingsBucket,
     profile: &Profile,
 ) {
-    let current_addon_urls: std::collections::HashSet<_> = profile
-        .addons
-        .iter()
-        .map(|addon| &addon.transport_url)
-        .collect();
+    content_settings.remove_catalogs_where(|key| {
+        let Some(addon) = profile
+            .addons
+            .iter()
+            .find(|addon| addon.transport_url == key.transport_url)
+        else {
+            return true;
+        };
 
-    let urls_to_remove: Vec<_> = content_settings
-        .items
-        .keys()
-        .map(|key| &key.transport_url)
-        .filter(|url| !current_addon_urls.contains(url))
-        .cloned()
-        .collect();
+        if key.group != ContentSettingsGroup::Board {
+            return false;
+        }
 
-    for url in urls_to_remove {
-        content_settings.remove_catalogs_by_transport_url(&url);
-    }
+        key.id
+            .as_ref()
+            .zip(key.r#type.as_ref())
+            .and_then(|(id, r#type)| addon.manifest.find_catalog(id, r#type))
+            .is_some_and(|catalog| catalog.has_required_extra())
+    });
 }
 
 /// Collects new catalogs from profile and adds them to content settings bucket
@@ -299,7 +290,7 @@ fn collect_new_catalogs_from_profile(
             !manifest_catalog.any_extra_names_supported([
                 LAST_VIDEOS_IDS_EXTRA_NAME,
                 CALENDAR_VIDEOS_IDS_EXTRA_NAME,
-            ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+            ]) && !manifest_catalog.has_required_extra()
         })
         .filter_map(|(descriptor, manifest_catalog)| {
             let key = ContentSettingsKey::from((

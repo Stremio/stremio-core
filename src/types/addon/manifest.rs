@@ -336,6 +336,13 @@ impl ManifestCatalog {
             .any(|extra| extra_name.as_ref() == extra.name && extra.is_required)
     }
 
+    pub fn has_required_extra(&self) -> bool {
+        match &self.extra {
+            ManifestExtra::Full { props } => props.iter().any(|extra| extra.is_required),
+            ManifestExtra::Short { required, .. } => !required.is_empty(),
+        }
+    }
+
     pub fn default_required_extra(&self) -> Option<Vec<ExtraValue>> {
         self.extra
             .iter()

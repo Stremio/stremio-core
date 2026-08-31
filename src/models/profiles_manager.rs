@@ -180,6 +180,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 pin,
                 can_manage_addons,
                 avatar,
+                gravatar_hash,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(create_profile_api::<E>(
                     auth_key,
@@ -188,6 +189,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     pin.to_owned(),
                     *can_manage_addons,
                     *avatar,
+                    gravatar_hash.to_owned(),
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -203,6 +205,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 pin,
                 can_manage_addons,
                 avatar,
+                gravatar_hash,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(update_profile_api::<E>(
                     auth_key,
@@ -211,6 +214,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     pin.to_owned(),
                     *can_manage_addons,
                     *avatar,
+                    gravatar_hash.to_owned(),
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -310,7 +314,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     catalog_weights,
                 },
             )) => {
+                let mut catalog_weights = catalog_weights.clone();
                 if let Some(target) = self.profiles.iter_mut().find(|p| &p.id == profile_id) {
+                    if let Some(addons) = &target.addons {
+                        catalog_weights.migrate_board_required_extra_catalogs(addons);
+                    }
                     if let Some(content_settings) = &mut target.content_settings {
                         content_settings.update_from_catalog_weights(catalog_weights.clone());
                     }
@@ -424,6 +432,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                                 existing.has_pin = new_profile.has_pin;
                                 existing.can_manage_addons = new_profile.can_manage_addons;
                                 existing.avatar = new_profile.avatar;
+                                existing.gravatar = new_profile.gravatar.clone();
                                 existing.is_master = new_profile.is_master;
                                 existing.selected = new_profile.selected;
                             }
@@ -466,8 +475,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             content_settings.add_new_catalogs_with_weights(new_catalogs);
 
                             if let Some(ref catalog_weights) = profile_data.catalog_weights {
-                                content_settings
-                                    .update_from_catalog_weights(catalog_weights.clone());
+                                let mut catalog_weights = catalog_weights.clone();
+                                catalog_weights
+                                    .migrate_board_required_extra_catalogs(&profile_data.addons);
+                                content_settings.update_from_catalog_weights(catalog_weights);
                             }
 
                             profile.content_settings = Some(content_settings);
@@ -499,6 +510,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             existing.has_pin = new_profile.has_pin;
                             existing.can_manage_addons = new_profile.can_manage_addons;
                             existing.avatar = new_profile.avatar;
+                            existing.gravatar = new_profile.gravatar.clone();
                             existing.is_master = new_profile.is_master;
                             existing.selected = new_profile.selected;
                         } else {
@@ -602,6 +614,7 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                 has_pin: profile_data.has_pin.unwrap_or(false),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                 avatar: profile_data.avatar.clone(),
+                gravatar: profile_data.gravatar.clone(),
                 is_master: Some(is_master),
                 selected: Some(is_selected),
                 addons: None,
@@ -664,28 +677,16 @@ fn build_content_settings_items(
         .collect()
 }
 
-fn create_profile_api<E: Env + 'static>(
+fn profile_modification_api<E: Env + 'static>(
     auth_key: &AuthKey,
-    name: Option<String>,
-    clone_addons: bool,
-    pin: Option<String>,
-    can_manage_addons: Option<bool>,
-    avatar: Option<i32>,
+    first_request: APIRequest,
 ) -> Effect {
-    let create_request = APIRequest::CreateProfile {
-        auth_key: auth_key.to_owned(),
-        name,
-        clone_addons,
-        pin,
-        can_manage_addons,
-        avatar,
-    };
     let get_user_request = APIRequest::GetUser {
         auth_key: auth_key.to_owned(),
     };
     let get_user_request_for_fetch = get_user_request.clone();
     EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&create_request)
+        fetch_api::<E, _, _, SuccessResponse>(&first_request)
             .map_err(CtxError::from)
             .and_then(|result| match result {
                 APIResult::Ok(result) => futures::future::ok(result),
@@ -708,6 +709,29 @@ fn create_profile_api<E: Env + 'static>(
             .boxed_env(),
     )
     .into()
+}
+
+fn create_profile_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    name: Option<String>,
+    clone_addons: bool,
+    pin: Option<String>,
+    can_manage_addons: Option<bool>,
+    avatar: Option<i32>,
+    gravatar_hash: Option<String>,
+) -> Effect {
+    profile_modification_api::<E>(
+        auth_key,
+        APIRequest::CreateProfile {
+            auth_key: auth_key.to_owned(),
+            name,
+            clone_addons,
+            pin,
+            can_manage_addons,
+            avatar,
+            gravatar_hash,
+        },
+    )
 }
 
 fn update_profile_api<E: Env + 'static>(
@@ -717,78 +741,30 @@ fn update_profile_api<E: Env + 'static>(
     pin: Option<String>,
     can_manage_addons: Option<bool>,
     avatar: Option<i32>,
+    gravatar_hash: Option<String>,
 ) -> Effect {
-    let update_request = APIRequest::UpdateProfile {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-        name,
-        pin,
-        can_manage_addons,
-        avatar,
-    };
-    let get_user_request = APIRequest::GetUser {
-        auth_key: auth_key.to_owned(),
-    };
-    let get_user_request_for_fetch = get_user_request.clone();
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&update_request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => futures::future::ok(result),
-                APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-            })
-            .and_then(move |_| {
-                fetch_api::<E, _, _, _>(&get_user_request_for_fetch)
-                    .map_err(CtxError::from)
-                    .and_then(|result| match result {
-                        APIResult::Ok(result) => futures::future::ok(result),
-                        APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-                    })
-            })
-            .map(move |result| {
-                Msg::Internal(Internal::ProfileModificationResult {
-                    request: get_user_request,
-                    result,
-                })
-            })
-            .boxed_env(),
+    profile_modification_api::<E>(
+        auth_key,
+        APIRequest::UpdateProfile {
+            auth_key: auth_key.to_owned(),
+            profile_id,
+            name,
+            pin,
+            can_manage_addons,
+            avatar,
+            gravatar_hash,
+        },
     )
-    .into()
 }
 
 fn delete_profile_api<E: Env + 'static>(auth_key: &AuthKey, profile_id: UserId) -> Effect {
-    let delete_request = APIRequest::DeleteProfile {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-    };
-    let get_user_request = APIRequest::GetUser {
-        auth_key: auth_key.to_owned(),
-    };
-    let get_user_request_for_fetch = get_user_request.clone();
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&delete_request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => futures::future::ok(result),
-                APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-            })
-            .and_then(move |_| {
-                fetch_api::<E, _, _, _>(&get_user_request_for_fetch)
-                    .map_err(CtxError::from)
-                    .and_then(|result| match result {
-                        APIResult::Ok(result) => futures::future::ok(result),
-                        APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-                    })
-            })
-            .map(move |result| {
-                Msg::Internal(Internal::ProfileModificationResult {
-                    request: get_user_request,
-                    result,
-                })
-            })
-            .boxed_env(),
+    profile_modification_api::<E>(
+        auth_key,
+        APIRequest::DeleteProfile {
+            auth_key: auth_key.to_owned(),
+            profile_id,
+        },
     )
-    .into()
 }
 
 fn fetch_all_profiles_data<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
@@ -865,7 +841,7 @@ fn generate_content_settings_for_addons(
             !manifest_catalog.any_extra_names_supported([
                 LAST_VIDEOS_IDS_EXTRA_NAME,
                 CALENDAR_VIDEOS_IDS_EXTRA_NAME,
-            ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+            ]) && !manifest_catalog.has_required_extra()
         })
         .enumerate();
 
@@ -938,17 +914,16 @@ fn generate_content_settings_for_addons(
 
     new_catalogs
 }
-fn install_addon_for_profile<E: Env + 'static>(
+fn set_profile_addons<E: Env + 'static>(
     auth_key: &AuthKey,
     profile_id: UserId,
     addon: Descriptor,
+    action: AddonAction,
 ) -> Effect {
     let request = APIRequest::SetProfileAddons {
         auth_key: auth_key.to_owned(),
         profile_id,
-        action: AddonAction::AddAddon {
-            add_addon: Box::new(addon.clone()),
-        },
+        action,
     };
 
     EffectFuture::Concurrent(
@@ -974,38 +949,24 @@ fn install_addon_for_profile<E: Env + 'static>(
     .into()
 }
 
+fn install_addon_for_profile<E: Env + 'static>(
+    auth_key: &AuthKey,
+    profile_id: UserId,
+    addon: Descriptor,
+) -> Effect {
+    let action = AddonAction::AddAddon {
+        add_addon: Box::new(addon.clone()),
+    };
+    set_profile_addons::<E>(auth_key, profile_id, addon, action)
+}
+
 fn uninstall_addon_for_profile<E: Env + 'static>(
     auth_key: &AuthKey,
     profile_id: UserId,
     addon: Descriptor,
 ) -> Effect {
-    let request = APIRequest::SetProfileAddons {
-        auth_key: auth_key.to_owned(),
-        profile_id,
-        action: AddonAction::RemoveAddon {
-            remove_addon: addon.transport_url.clone(),
-        },
+    let action = AddonAction::RemoveAddon {
+        remove_addon: addon.transport_url.clone(),
     };
-
-    EffectFuture::Concurrent(
-        fetch_api::<E, _, _, SuccessResponse>(&request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => futures::future::ok(result),
-                APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-            })
-            .map(move |result| match result {
-                Ok(_) => Msg::Event(Event::AddonsPushedToAPI {
-                    transport_urls: vec![addon.transport_url.to_owned()],
-                }),
-                Err(error) => Msg::Event(Event::Error {
-                    error,
-                    source: Box::new(Event::AddonsPushedToAPI {
-                        transport_urls: vec![addon.transport_url.to_owned()],
-                    }),
-                }),
-            })
-            .boxed_env(),
-    )
-    .into()
+    set_profile_addons::<E>(auth_key, profile_id, addon, action)
 }
