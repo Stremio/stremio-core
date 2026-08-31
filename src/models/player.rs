@@ -1478,7 +1478,7 @@ fn subtitles_update<E: Env + 'static>(
 }
 
 const OPEN_SUBTITLES_ADDON_ID: &str = "org.stremio.opensubtitlesv3";
-const SUPPORTER_SUBTITLES_POPULATE_GROUPS_SECONDS: &str = "7.5";
+const SUPPORTER_SUBTITLES_POPULATE_GROUPS_SECONDS: &str = "5";
 const SUPPORTER_SUBTITLES_MAX_OFFSET_MS: i64 = 30_000;
 const SUPPORTER_SUBTITLES_OFFSET_STEP_MS: i64 = 250;
 const SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE: usize = 3;
@@ -2560,7 +2560,7 @@ mod tests {
             request
                 .path
                 .get_extra_first_value("populateGroupsUpToSeconds"),
-            Some(&"7.5".to_owned())
+            Some(&"5".to_owned())
         );
         assert_eq!(
             request.path.get_extra_first_value("videoFpsMilli"),
