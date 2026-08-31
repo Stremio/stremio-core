@@ -380,12 +380,14 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 40,
+                len: 41,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
             Token::Str("interfaceScale"),
             Token::U8(100),
+            Token::Str("interfaceTheme"),
+            Token::None,
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),
