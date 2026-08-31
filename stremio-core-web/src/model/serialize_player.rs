@@ -92,6 +92,7 @@ mod model {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct SupporterSubtitles<'a> {
+        pub ready: bool,
         pub auto_sync: Option<SupporterSubtitlesAutoSync<'a>>,
     }
 
@@ -346,6 +347,7 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
         stream_state: player.stream_state.as_ref(),
         intro_outro: player.intro_outro.as_ref(),
         supporter_subtitles: model::SupporterSubtitles {
+            ready: player.auto_sync_ready(&ctx.profile),
             auto_sync: player
                 .supporter_subtitles
                 .auto_sync
