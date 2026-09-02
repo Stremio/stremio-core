@@ -1,6 +1,6 @@
 [package]
 name = "stremio-core-web-premium"
-version = "0.61.1-premium02"
+version = "0.62.0-premium01"
 authors = ["Smart Code OOD"]
 edition = "2021"
 
