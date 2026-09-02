@@ -380,7 +380,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 41,
+                len: 42,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -477,6 +477,8 @@ impl DefaultTokens for Settings {
             Token::StructEnd,
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::U32(0),
             Token::StructEnd,
         ]
     }
