@@ -211,6 +211,33 @@ pub struct PlayOnDeviceArgs {
 }
 
 #[derive(Clone, Deserialize, Debug)]
+#[serde(untagged)]
+pub enum AddDownloadArgs {
+    Url(String),
+    Detailed {
+        url: String,
+        #[serde(default, alias = "playerUrl")]
+        player_url: Option<String>,
+    },
+}
+
+impl AddDownloadArgs {
+    pub fn url(&self) -> &str {
+        match self {
+            AddDownloadArgs::Url(url) => url,
+            AddDownloadArgs::Detailed { url, .. } => url,
+        }
+    }
+
+    pub fn player_url(&self) -> Option<&str> {
+        match self {
+            AddDownloadArgs::Url(_) => None,
+            AddDownloadArgs::Detailed { player_url, .. } => player_url.as_deref(),
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Debug)]
 #[serde(tag = "action", content = "args")]
 pub enum ActionStreamingServer {
     Reload,
@@ -222,7 +249,7 @@ pub enum ActionStreamingServer {
     PlayOnDevice(PlayOnDeviceArgs),
     GetDownloads,
     GetDownloadById(String),
-    AddDownload(String),
+    AddDownload(AddDownloadArgs),
     PauseDownload(String),
     ResumeDownload(String),
     RemoveDownload(String),

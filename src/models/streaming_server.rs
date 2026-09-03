@@ -255,11 +255,16 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     _ => Effects::none().unchanged(),
                 }
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(url)))
+            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(args)))
                 if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(add_download::<E>(&self.selected.transport_url, url, key))
+                Effects::one(add_download::<E>(
+                    &self.selected.transport_url,
+                    args.url(),
+                    args.player_url(),
+                    key,
+                ))
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads))
                 if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
@@ -939,8 +944,18 @@ where
     EffectFuture::Concurrent(E::fetch::<_, OUT>(request).map(map).boxed_env()).into()
 }
 
-fn add_download<E: Env + 'static>(url: &Url, download_url: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/add?url={}", ipc_key, download_url);
+fn add_download<E: Env + 'static>(
+    url: &Url,
+    download_url: &str,
+    player_url: Option<&str>,
+    ipc_key: &str,
+) -> Effect {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("url", download_url);
+    if let Some(player_url) = player_url {
+        query.append_pair("playerUrl", player_url);
+    }
+    let path = format!("/{}/downloader/add?{}", ipc_key, query.finish());
     let download_url = download_url.to_string();
     download_request::<E, DownloadInfo, _>(url, path, move |result| {
         Msg::Internal(Internal::StreamingServerAddDownloadResult(
