@@ -54,11 +54,12 @@ fn settings() {
             },
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(1),
+            profile_lock_last_activity: None,
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 42,
+                len: 43,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -164,6 +165,8 @@ fn settings() {
             Token::Str("profileLockTimeout"),
             Token::Some,
             Token::U32(1),
+            Token::Str("profileLockLastActivity"),
+            Token::None,
             Token::StructEnd,
         ],
     );
