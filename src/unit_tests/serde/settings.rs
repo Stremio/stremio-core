@@ -53,7 +53,7 @@ fn settings() {
                 continue_watching_style: "standard".to_owned(),
             },
             discord_rpc_enabled: false,
-            profile_lock_timeout: 1,
+            profile_lock_timeout: Some(1),
         },
         &[
             Token::Struct {
@@ -162,6 +162,7 @@ fn settings() {
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
             Token::Str("profileLockTimeout"),
+            Token::Some,
             Token::U32(1),
             Token::StructEnd,
         ],
@@ -257,6 +258,7 @@ fn settings_de() {
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
             Token::Str("profileLockTimeout"),
+            Token::Some,
             Token::U32(0),
             Token::StructEnd,
         ],

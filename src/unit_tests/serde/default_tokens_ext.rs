@@ -478,6 +478,7 @@ impl DefaultTokens for Settings {
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
             Token::Str("profileLockTimeout"),
+            Token::Some,
             Token::U32(0),
             Token::StructEnd,
         ]
