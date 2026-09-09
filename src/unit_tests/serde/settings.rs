@@ -53,11 +53,13 @@ fn settings() {
                 continue_watching_style: "standard".to_owned(),
             },
             discord_rpc_enabled: false,
+            profile_lock_timeout: Some(1),
+            profile_lock_last_activity: None,
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 41,
+                len: 43,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -160,6 +162,11 @@ fn settings() {
             Token::StructEnd,
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(1),
+            Token::Str("profileLockLastActivity"),
+            Token::None,
             Token::StructEnd,
         ],
     );
@@ -172,7 +179,7 @@ fn settings_de() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 39,
+                len: 40,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -253,6 +260,9 @@ fn settings_de() {
             Token::Bool(true),
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(0),
             Token::StructEnd,
         ],
     );

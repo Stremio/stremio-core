@@ -55,6 +55,9 @@ pub struct Settings {
     #[serde(default)]
     pub appearance: AppearanceSettings,
     pub discord_rpc_enabled: bool,
+    pub profile_lock_timeout: Option<u32>,
+    #[serde(default)]
+    pub profile_lock_last_activity: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +132,8 @@ impl Default for Settings {
             supporters_welcome_dismissed: None,
             appearance: AppearanceSettings::default(),
             discord_rpc_enabled: false,
+            profile_lock_timeout: Some(0),
+            profile_lock_last_activity: None,
         }
     }
 }
