@@ -41,6 +41,7 @@ pub enum OtherError {
     UserAddonsAreLocked,
     UserLibraryIsMissing,
     PremiumAccessRequired,
+    InvalidStreamingServerUrl,
 }
 
 impl OtherError {
@@ -55,6 +56,7 @@ impl OtherError {
             OtherError::UserAddonsAreLocked => "Fetching Addons from the API failed and we have defaulted the addons to the officials ones until the request succeeds".to_owned(),
             OtherError::UserLibraryIsMissing => "Fetching Library from the API failed and we have defaulted to empty library until the request succeeds".to_owned(),
             OtherError::PremiumAccessRequired => "Premium access is required for this feature".to_owned(),
+            OtherError::InvalidStreamingServerUrl => "Streaming server URL must be http or https".to_owned(),
         }
     }
     pub fn code(&self) -> u64 {
@@ -68,6 +70,7 @@ impl OtherError {
             OtherError::UserAddonsAreLocked => 7,
             OtherError::UserLibraryIsMissing => 8,
             OtherError::PremiumAccessRequired => 9,
+            OtherError::InvalidStreamingServerUrl => 10,
         }
     }
 }
