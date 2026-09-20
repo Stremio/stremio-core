@@ -184,7 +184,7 @@ impl DefaultTokens for ManifestBehaviorHints {
         vec![
             Token::Struct {
                 name: "ManifestBehaviorHints",
-                len: 4,
+                len: 5,
             },
             Token::Str("adult"),
             Token::Bool(false),
@@ -193,6 +193,8 @@ impl DefaultTokens for ManifestBehaviorHints {
             Token::Str("configurable"),
             Token::Bool(false),
             Token::Str("configurationRequired"),
+            Token::Bool(false),
+            Token::Str("epgProvider"),
             Token::Bool(false),
             Token::StructEnd,
         ]
@@ -380,12 +382,14 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 40,
+                len: 43,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
             Token::Str("interfaceScale"),
             Token::U8(100),
+            Token::Str("interfaceTheme"),
+            Token::None,
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),
@@ -475,6 +479,11 @@ impl DefaultTokens for Settings {
             Token::StructEnd,
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(0),
+            Token::Str("profileLockLastActivity"),
+            Token::None,
             Token::StructEnd,
         ]
     }

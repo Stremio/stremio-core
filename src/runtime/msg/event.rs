@@ -159,6 +159,12 @@ pub enum Event {
     DownloadAdded {
         download_url: String,
     },
+    StoppedCasting {
+        device: String,
+    },
+    CastingSubtitlesChanged {
+        device: String,
+    },
     StreamingServerUrlsBucketChanged {
         uid: UID,
     },
