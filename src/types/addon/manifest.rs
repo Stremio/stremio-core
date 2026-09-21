@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_with::{serde_as, DefaultOnError, DefaultOnNull, DeserializeAs, NoneAsEmptyString};
 use url::Url;
 
-use crate::constants::SKIP_EXTRA_PROP;
+use crate::constants::{EPG_DATE_EXTRA_PROP, SKIP_EXTRA_PROP};
 use crate::types::addon::{ExtraValue, ResourcePath};
 use crate::types::{UniqueVec, UniqueVecAdapter};
 
@@ -336,6 +336,22 @@ impl ManifestCatalog {
             .any(|extra| extra_name.as_ref() == extra.name && extra.is_required)
     }
 
+    pub fn has_required_extra(&self) -> bool {
+        match &self.extra {
+            ManifestExtra::Full { props } => props.iter().any(|extra| extra.is_required),
+            ManifestExtra::Short { required, .. } => !required.is_empty(),
+        }
+    }
+
+    /// Whether this catalog is an EPG guide catalog - one that declares the
+    /// `date` extra; only meaningful on addons with the `epgProvider`
+    /// behavior hint
+    pub fn is_epg_guide(&self) -> bool {
+        self.extra
+            .iter()
+            .any(|extra_prop| extra_prop.name == EPG_DATE_EXTRA_PROP.name)
+    }
+
     pub fn default_required_extra(&self) -> Option<Vec<ExtraValue>> {
         self.extra
             .iter()
@@ -472,4 +488,6 @@ pub struct ManifestBehaviorHints {
     pub configurable: bool,
     #[serde(default)]
     pub configuration_required: bool,
+    #[serde(default)]
+    pub epg_provider: bool,
 }

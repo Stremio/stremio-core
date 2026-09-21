@@ -1,5 +1,8 @@
+mod audio_preference;
 mod mark_video_as_watched;
 mod next_stream;
+mod subtitle_preference;
+mod video_scale;
 
 use crate::{
     models::{

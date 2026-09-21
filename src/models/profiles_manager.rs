@@ -180,6 +180,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 pin,
                 can_manage_addons,
                 avatar,
+                gravatar_hash,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(create_profile_api::<E>(
                     auth_key,
@@ -188,6 +189,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     pin.to_owned(),
                     *can_manage_addons,
                     *avatar,
+                    gravatar_hash.to_owned(),
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -203,6 +205,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                 pin,
                 can_manage_addons,
                 avatar,
+                gravatar_hash,
             })) => match ctx.profile.auth_key() {
                 Some(auth_key) => Effects::one(update_profile_api::<E>(
                     auth_key,
@@ -211,6 +214,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     pin.to_owned(),
                     *can_manage_addons,
                     *avatar,
+                    gravatar_hash.to_owned(),
                 )),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
@@ -310,7 +314,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     catalog_weights,
                 },
             )) => {
+                let mut catalog_weights = catalog_weights.clone();
                 if let Some(target) = self.profiles.iter_mut().find(|p| &p.id == profile_id) {
+                    if let Some(addons) = &target.addons {
+                        catalog_weights.migrate_board_required_extra_catalogs(addons);
+                    }
                     if let Some(content_settings) = &mut target.content_settings {
                         content_settings.update_from_catalog_weights(catalog_weights.clone());
                     }
@@ -424,6 +432,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                                 existing.has_pin = new_profile.has_pin;
                                 existing.can_manage_addons = new_profile.can_manage_addons;
                                 existing.avatar = new_profile.avatar;
+                                existing.gravatar = new_profile.gravatar.clone();
                                 existing.is_master = new_profile.is_master;
                                 existing.selected = new_profile.selected;
                             }
@@ -466,8 +475,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             content_settings.add_new_catalogs_with_weights(new_catalogs);
 
                             if let Some(ref catalog_weights) = profile_data.catalog_weights {
-                                content_settings
-                                    .update_from_catalog_weights(catalog_weights.clone());
+                                let mut catalog_weights = catalog_weights.clone();
+                                catalog_weights
+                                    .migrate_board_required_extra_catalogs(&profile_data.addons);
+                                content_settings.update_from_catalog_weights(catalog_weights);
                             }
 
                             profile.content_settings = Some(content_settings);
@@ -499,6 +510,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             existing.has_pin = new_profile.has_pin;
                             existing.can_manage_addons = new_profile.can_manage_addons;
                             existing.avatar = new_profile.avatar;
+                            existing.gravatar = new_profile.gravatar.clone();
                             existing.is_master = new_profile.is_master;
                             existing.selected = new_profile.selected;
                         } else {
@@ -602,6 +614,7 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                 has_pin: profile_data.has_pin.unwrap_or(false),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                 avatar: profile_data.avatar.clone(),
+                gravatar: profile_data.gravatar.clone(),
                 is_master: Some(is_master),
                 selected: Some(is_selected),
                 addons: None,
@@ -705,6 +718,7 @@ fn create_profile_api<E: Env + 'static>(
     pin: Option<String>,
     can_manage_addons: Option<bool>,
     avatar: Option<i32>,
+    gravatar_hash: Option<String>,
 ) -> Effect {
     profile_modification_api::<E>(
         auth_key,
@@ -715,6 +729,7 @@ fn create_profile_api<E: Env + 'static>(
             pin,
             can_manage_addons,
             avatar,
+            gravatar_hash,
         },
     )
 }
@@ -726,6 +741,7 @@ fn update_profile_api<E: Env + 'static>(
     pin: Option<String>,
     can_manage_addons: Option<bool>,
     avatar: Option<i32>,
+    gravatar_hash: Option<String>,
 ) -> Effect {
     profile_modification_api::<E>(
         auth_key,
@@ -736,6 +752,7 @@ fn update_profile_api<E: Env + 'static>(
             pin,
             can_manage_addons,
             avatar,
+            gravatar_hash,
         },
     )
 }
@@ -824,7 +841,7 @@ fn generate_content_settings_for_addons(
             !manifest_catalog.any_extra_names_supported([
                 LAST_VIDEOS_IDS_EXTRA_NAME,
                 CALENDAR_VIDEOS_IDS_EXTRA_NAME,
-            ]) && !manifest_catalog.extra_name_required(SEARCH_EXTRA_NAME)
+            ]) && !manifest_catalog.has_required_extra()
         })
         .enumerate();
 
