@@ -35,7 +35,11 @@ pub fn update_library<E: Env + 'static>(
     match msg {
         Msg::Internal(Internal::Logout(_)) => reset_library(library, None, vec![]),
         Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            let reset_effects = reset_library(library, Some(auth.user.id.to_owned()), vec![]);
+            let reset_effects = if library.uid.as_ref() == Some(&auth.user.id) {
+                Effects::none().unchanged()
+            } else {
+                reset_library(library, Some(auth.user.id.to_owned()), vec![])
+            };
             let sync_effects =
                 Effects::one(plan_sync_with_api::<E>(library, &auth.key)).unchanged();
             reset_effects.join(sync_effects)

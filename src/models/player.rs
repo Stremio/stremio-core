@@ -25,7 +25,9 @@ use crate::types::api::{
     SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::player::{IntroData, IntroOutro, SubtitlePreference, VideoScale};
+use crate::types::player::{
+    AudioPreference, IntroData, IntroOutro, SubtitlePreference, VideoScale,
+};
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::rating::{Rating, RatingSendRequest, RatingSendResponse};
 use crate::types::resource::{
@@ -92,6 +94,13 @@ pub struct Selected {
     pub subtitles_path: Option<ResourcePath>,
 }
 
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveChannel {
+    pub current_program: Option<Video>,
+    pub next_program: Option<Video>,
+}
+
 #[derive(Clone, Derivative, Serialize, Debug)]
 #[derivative(Default)]
 #[serde(rename_all = "camelCase")]
@@ -101,12 +110,17 @@ pub struct Player {
     pub meta_item: Option<ResourceLoadable<MetaItem>>,
     pub subtitles: Vec<ResourceLoadable<Vec<Subtitles>>>,
     pub next_video: Option<Video>,
+    /// Broadcast metadata; programme boundaries never select another stream.
+    pub live: Option<LiveChannel>,
+    #[serde(skip)]
+    pub live_schedule_requested_at: Option<(ResourceRequest, DateTime<Utc>)>,
     pub next_streams: Option<ResourceLoadable<Vec<Stream>>>,
     pub next_stream: Option<Stream>,
     pub stream: Option<Loadable<(StreamUrls, Stream<ConvertedStreamSource>), EnvError>>,
     pub series_info: Option<SeriesInfo>,
     pub library_item: Option<LibraryItem>,
     pub stream_state: Option<StreamItemState>,
+    pub audio_preference: Option<AudioPreference>,
     pub subtitle_preference: Option<SubtitlePreference>,
     pub video_scale: Option<VideoScale>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,6 +141,9 @@ pub struct Player {
     /// Whether the selected video has been manually marked as watched
     #[serde(skip_serializing)]
     pub marked_video_as_watched: bool,
+    /// The selected video's season to reconcile when its playback ends.
+    #[serde(skip_serializing)]
+    pub marked_season_as_watched: Option<u32>,
     #[serde(skip_serializing)]
     pub paused: Option<bool>,
     #[serde(skip_serializing)]
@@ -142,8 +159,27 @@ pub struct Player {
 
 impl<E: Env + 'static> UpdateWithCtx<E> for Player {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
-        match msg {
+        let effects = match msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) => {
+                let same_video = self.selected.as_ref().is_some_and(|previous| {
+                    previous
+                        .meta_request
+                        .as_ref()
+                        .map(|request| (&request.path.r#type, &request.path.id))
+                        == selected
+                            .meta_request
+                            .as_ref()
+                            .map(|request| (&request.path.r#type, &request.path.id))
+                        && previous
+                            .stream_request
+                            .as_ref()
+                            .map(|request| &request.path.id)
+                            == selected
+                                .stream_request
+                                .as_ref()
+                                .map(|request| &request.path.id)
+                });
+                let reconcile_season = self.marked_season_as_watched.is_some() && !same_video;
                 // make sure we send the correct Trakt event if the model hasn't been unloaded
                 let trakt_event_effects = if self.selected.is_some() {
                     Effects::msg(Msg::Event(Event::TraktPaused {
@@ -162,12 +198,21 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .meta_request
                         .as_ref()
                         .map(|meta_request| &meta_request.path.id)
+                    || reconcile_season
                 {
-                    item_state_update(
+                    let effects = item_state_update::<E>(
                         &mut self.library_item,
                         self.next_video.as_ref(),
                         self.marked_video_as_watched,
-                    )
+                        self.marked_season_as_watched,
+                        &self.meta_item,
+                    );
+                    match &self.library_item {
+                        Some(library_item) if reconcile_season => effects.join(Effects::msg(
+                            Msg::Internal(Internal::UpdateLibraryItem(library_item.to_owned())),
+                        )),
+                        _ => effects,
+                    }
                 } else {
                     Effects::none().unchanged()
                 };
@@ -251,11 +296,16 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.library,
                 );
 
-                let library_item_state_effects = library_item_state_update(
-                    &mut self.library_item,
-                    self.next_video.as_ref(),
-                    &self.selected,
-                );
+                let library_item_state_effects = if reconcile_season {
+                    // Wait for the reconciled item instead of publishing the old ctx snapshot.
+                    Effects::none().unchanged()
+                } else {
+                    library_item_state_update(
+                        &mut self.library_item,
+                        self.next_video.as_ref(),
+                        &self.selected,
+                    )
+                };
 
                 let watched_effects =
                     watched_update(&mut self.watched, &self.meta_item, &self.library_item);
@@ -308,6 +358,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.ended = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
+                if !same_video {
+                    self.marked_season_as_watched = None;
+                }
                 trakt_event_effects
                     .join(item_state_update_effects)
                     .join(selected_effects)
@@ -358,10 +411,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.profile,
                 );
 
-                let item_state_update_effects = item_state_update(
+                let item_state_update_effects = item_state_update::<E>(
                     &mut self.library_item,
                     self.next_video.as_ref(),
                     self.marked_video_as_watched,
+                    self.marked_season_as_watched,
+                    &self.meta_item,
                 );
                 let push_to_library_effects = match &self.library_item {
                     Some(library_item) => Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
@@ -374,6 +429,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 let video_params_effects = eq_update(&mut self.video_params, None);
                 let meta_item_effects = eq_update(&mut self.meta_item, None);
                 let stream_state_effects = eq_update(&mut self.stream_state, None);
+                let audio_preference_effects = eq_update(&mut self.audio_preference, None);
                 let subtitle_preference_effects = eq_update(&mut self.subtitle_preference, None);
                 let video_scale_effects = eq_update(&mut self.video_scale, None);
                 let stream_effects = eq_update(&mut self.stream, None);
@@ -391,6 +447,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.ended = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
+                self.marked_season_as_watched = None;
 
                 trakt_event_effects
                     .join(seek_history_effects)
@@ -401,6 +458,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(stream_effects)
                     .join(meta_item_effects)
                     .join(stream_state_effects)
+                    .join(audio_preference_effects)
                     .join(subtitle_preference_effects)
                     .join(video_scale_effects)
                     .join(subtitles_effects)
@@ -450,6 +508,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .and_then(|selected| selected.meta_request.to_owned()),
                 }))
                 .unchanged()
+            }
+            Msg::Action(Action::Player(ActionPlayer::AudioPreferenceChanged { preference })) => {
+                if self.selected.is_some() {
+                    eq_update(&mut self.audio_preference, Some(preference.to_owned()))
+                } else {
+                    Effects::none().unchanged()
+                }
             }
             Msg::Action(Action::Player(ActionPlayer::SubtitlePreferenceChanged { preference })) => {
                 if self.selected.is_some() {
@@ -559,6 +624,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     }),
                     Some(library_item),
                 ) => {
+                    let channel_id = library_item.id.clone();
+                    let video_id = if library_item.is_live() {
+                        &channel_id
+                    } else {
+                        video_id
+                    };
                     // if we've selected a new video (like the next episode)
                     library_item.state.last_watched = Some(E::now());
                     if library_item.state.video_id != Some(video_id.to_owned()) {
@@ -590,8 +661,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         duration.clone_into(&mut library_item.state.duration);
                     }
 
-                    // Watched threshold for marking an episode/movie as watched
-                    let should_send_watched = if library_item.state.flagged_watched == 0
+                    // Watched threshold for marking an episode/movie as watched;
+                    // live streams report no duration - without the guard any
+                    // time watched would instantly cross the threshold
+                    let should_send_watched = if !library_item.is_live()
+                        && library_item.state.flagged_watched == 0
+                        && library_item.state.duration > 0
                         && library_item.state.time_watched as f64
                             > library_item.state.duration as f64 * WATCHED_THRESHOLD_COEF
                     {
@@ -768,6 +843,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                             .map(|stream_request| &stream_request.path.id);
                         if selected_video_id == Some(&video.id) {
                             self.marked_video_as_watched = *is_watched;
+                            if !is_watched {
+                                self.marked_season_as_watched = None;
+                            }
                         }
                         let mut library_item = library_item.to_owned();
                         library_item.mark_video_as_watched::<E>(watched, video, *is_watched);
@@ -780,16 +858,29 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
             Msg::Action(Action::Player(ActionPlayer::MarkSeasonAsWatched(season, is_watched))) => {
                 match (&self.library_item, &self.watched) {
                     (Some(library_item), Some(watched)) => {
-                        // Find videos of given season from the meta item loadable
-                        let videos = self
+                        let meta_item = self
                             .meta_item
                             .as_ref()
                             .and_then(|meta_item| meta_item.content.as_ref())
-                            .and_then(|meta_item| meta_item.ready())
-                            .map(|meta_item| meta_item.videos_by_season(*season));
+                            .and_then(|meta_item| meta_item.ready());
 
-                        match videos {
-                            Some(videos) => {
+                        match meta_item {
+                            Some(meta_item) => {
+                                let videos = meta_item.videos_by_season(*season);
+                                let selected_video_id = self
+                                    .selected
+                                    .as_ref()
+                                    .and_then(|selected| selected.stream_request.as_ref())
+                                    .map(|request| &request.path.id);
+                                if videos
+                                    .iter()
+                                    .any(|video| Some(&video.id) == selected_video_id)
+                                {
+                                    self.marked_season_as_watched = is_watched.then_some(*season);
+                                    if !is_watched {
+                                        self.marked_video_as_watched = false;
+                                    }
+                                }
                                 let mut library_item = library_item.to_owned();
                                 library_item.mark_videos_as_watched::<E>(
                                     watched,
@@ -997,7 +1088,105 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 Effects::none().unchanged()
             }
             _ => Effects::none().unchanged(),
+        };
+        if matches!(
+            msg,
+            Msg::Action(Action::Load(ActionLoad::Player(_)))
+                | Msg::Action(Action::Unload)
+                | Msg::Action(Action::Player(
+                    ActionPlayer::TimeChanged { .. } | ActionPlayer::RefreshLive
+                ))
+                | Msg::Internal(Internal::ResourceRequestResult(_, _))
+        ) {
+            effects.join(live_update::<E>(self))
+        } else {
+            effects
         }
+    }
+}
+
+fn live_update<E: Env + 'static>(player: &mut Player) -> Effects {
+    let now = E::now();
+    let meta = player
+        .meta_item
+        .as_ref()
+        .and_then(|resource| resource.content.as_ref()?.ready());
+    let next_live = if player.selected.is_none() {
+        None
+    } else if let Some(meta) = meta {
+        meta.is_live().then(|| {
+            let (current, next) = meta.programs_at(now);
+            LiveChannel {
+                current_program: current.cloned(),
+                next_program: next.cloned(),
+            }
+        })
+    } else {
+        player
+            .library_item
+            .as_ref()
+            .filter(|item| item.is_live())
+            .map(|_| {
+                let mut live = player.live.clone().unwrap_or_default();
+                live.current_program = live.current_program.filter(|program| {
+                    program
+                        .epg_info
+                        .as_ref()
+                        .is_some_and(|info| info.is_live(now))
+                });
+                live.next_program = live.next_program.filter(|program| {
+                    program
+                        .epg_info
+                        .as_ref()
+                        .is_some_and(|info| info.start_time > now)
+                });
+                live
+            })
+    };
+    let effects = eq_update(&mut player.live, next_live);
+    if player.live.is_none() {
+        player.live_schedule_requested_at = None;
+        return effects;
+    }
+    let Some(resource) = player.meta_item.as_mut() else {
+        return effects;
+    };
+    let requested_at = player
+        .live_schedule_requested_at
+        .get_or_insert_with(|| (resource.request.clone(), now));
+    if requested_at.0 != resource.request {
+        *requested_at = (resource.request.clone(), now);
+    }
+    let elapsed = now - requested_at.1;
+    let refresh_after = match resource.content.as_ref() {
+        Some(Loadable::Ready(meta)) => {
+            let coverage_expired = meta
+                .videos
+                .iter()
+                .filter_map(|video| video.epg_info.as_ref())
+                .filter(|info| info.start_time < info.end_time)
+                .map(|info| info.end_time)
+                .max()
+                .is_some_and(|end| end <= now);
+            if coverage_expired {
+                Duration::minutes(1)
+            } else {
+                Duration::minutes(15)
+            }
+        }
+        Some(Loadable::Err(_)) => Duration::minutes(1),
+        _ => return effects,
+    };
+    if elapsed >= refresh_after {
+        requested_at.1 = now;
+        resource.content = None;
+        let request = resource.request.clone();
+        effects.join(resource_update::<E, MetaItem>(
+            resource,
+            ResourceAction::ResourceRequested { request: &request },
+        ))
+    } else {
+        effects
     }
 }
 
@@ -1019,13 +1208,32 @@ fn push_to_library<E: Env + 'static>(
     }
 }
 
-fn item_state_update(
+fn item_state_update<E: Env>(
     library_item: &mut Option<LibraryItem>,
     next_video: Option<&Video>,
     marked_video_as_watched: bool,
+    marked_season_as_watched: Option<u32>,
+    meta_item: &Option<ResourceLoadable<MetaItem>>,
 ) -> Effects {
-    match library_item {
-        Some(library_item)
+    let meta_item = meta_item
+        .as_ref()
+        .and_then(|meta_item| meta_item.content.as_ref())
+        .and_then(|content| content.ready());
+    match (library_item, marked_season_as_watched, meta_item) {
+        (Some(library_item), _, _) if library_item.is_live() => {
+            library_item.state.time_offset = 0;
+            library_item.state.video_id = Some(library_item.id.clone());
+        }
+        (Some(library_item), Some(season), Some(meta_item)) => {
+            let watched = library_item.state.watched_bitfield(&meta_item.videos);
+            library_item.reconcile_series_resume_after_watched_change(
+                season,
+                &watched,
+                meta_item,
+                &E::now(),
+            );
+        }
+        (Some(library_item), _, _)
             if marked_video_as_watched
                 || library_item.state.time_offset as f64
                     > library_item.state.duration as f64 * CREDITS_THRESHOLD_COEF =>
