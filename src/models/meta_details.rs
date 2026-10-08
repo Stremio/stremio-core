@@ -14,7 +14,8 @@ use crate::{
     },
     models::{
         common::{
-            eq_update, resource_update, resources_update, resources_update_with_vector_content,
+            addon_events_effects, eq_update, item_watched_event_path, resource_update,
+            resources_update, resources_update_with_vector_content, videos_watched_event_paths,
             Loadable, ResourceAction, ResourceLoadable, ResourcesAction,
         },
         ctx::{Ctx, CtxError},
@@ -152,8 +153,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     Some(library_item) => {
                         let mut library_item = library_item.to_owned();
                         library_item.mark_as_watched::<E>(*is_watched);
+                        let addon_events = addon_events_effects::<E>(
+                            &ctx.profile.addons,
+                            vec![item_watched_event_path(&library_item, *is_watched)],
+                        );
                         Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                             .unchanged()
+                            .join(addon_events)
                     }
                     _ => Effects::none().unchanged(),
                 }
@@ -180,8 +186,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                             library_item.state.time_offset = 0;
                         }
                     }
+                    let addon_events = addon_events_effects::<E>(
+                        &ctx.profile.addons,
+                        videos_watched_event_paths(&library_item, watched, &[video], *is_watched),
+                    );
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                         .unchanged()
+                        .join(addon_events)
                 }
                 _ => Effects::none().unchanged(),
             },
@@ -201,6 +212,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     match meta_item {
                         Some(meta_item) => {
                             let videos = meta_item.videos_by_season(*season);
+                            let addon_events = addon_events_effects::<E>(
+                                &ctx.profile.addons,
+                                videos_watched_event_paths(
+                                    library_item,
+                                    watched,
+                                    &videos,
+                                    *is_watched,
+                                ),
+                            );
                             let mut library_item = library_item.to_owned();
                             let watched = library_item.mark_videos_as_watched::<E>(
                                 watched,
@@ -218,6 +238,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
 
                             Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                                 .unchanged()
+                                .join(addon_events)
                         }
                         None => Effects::none().unchanged(),
                     }
@@ -232,6 +253,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 &self.library_item,
                 &self.watched,
                 *time,
+            ),
+            Msg::Action(Action::MetaDetails(ActionMetaDetails::ExternalPlayerStreamOpened(
+                stream,
+            ))) => external_player_stream_opened(
+                stream,
+                &self.meta_items,
+                &self.meta_streams,
+                &self.streams,
             ),
             Msg::Action(Action::MetaDetails(ActionMetaDetails::Rate(rating)))
                 if self.rating_info.is_some() =>
@@ -545,6 +574,36 @@ fn external_player_progress_update<E: Env + 'static>(
     }
 
     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item))).unchanged()
+}
+
+fn external_player_stream_opened(
+    stream: &Stream,
+    meta_items: &[ResourceLoadable<MetaItem>],
+    meta_streams: &[ResourceLoadable<Vec<Stream>>],
+    streams: &[ResourceLoadable<Vec<Stream>>],
+) -> Effects {
+    let meta_item = meta_items
+        .iter()
+        .find(|meta_item| matches!(meta_item.content, Some(Loadable::Ready(_))));
+    let stream_request = meta_streams
+        .iter()
+        .chain(streams)
+        .find(|resource| match &resource.content {
+            Some(Loadable::Ready(streams)) => streams.contains(stream),
+            _ => false,
+        })
+        .map(|resource| resource.request.to_owned());
+    match (meta_item, stream_request) {
+        (Some(meta_item), Some(stream_request)) => {
+            Effects::msg(Msg::Internal(Internal::StreamLoaded {
+                stream: stream.to_owned(),
+                stream_request: Some(stream_request),
+                meta_item: meta_item.to_owned(),
+            }))
+            .unchanged()
+        }
+        _ => Effects::none().unchanged(),
+    }
 }
 
 fn library_item_sync(library_item: &Option<LibraryItem>, profile: &Profile) -> Effects {
