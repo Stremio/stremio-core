@@ -1,9 +1,7 @@
 use std::marker::PhantomData;
-use std::ops::Div;
 
 use base64::Engine;
 use futures::{future, FutureExt, TryFutureExt};
-use num::rational::Ratio;
 use url::Url;
 
 use crate::constants::{
@@ -26,9 +24,7 @@ use crate::types::api::{
     SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::player::{
-    AudioPreference, IntroData, IntroOutro, SubtitlePreference, VideoScale,
-};
+use crate::types::player::{IntroData, IntroOutro};
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::rating::{Rating, RatingSendRequest, RatingSendResponse};
 use crate::types::resource::{
@@ -48,8 +44,6 @@ use once_cell::sync::Lazy;
 
 /// The duration that must have passed in order for a library item to be updated.
 pub static PUSH_TO_LIBRARY_EVERY: Lazy<Duration> = Lazy::new(|| Duration::seconds(180));
-
-const SKIP_GAPS_MAX_DURATION_DIFF_PERCENT: u64 = 20;
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -121,9 +115,6 @@ pub struct Player {
     pub series_info: Option<SeriesInfo>,
     pub library_item: Option<LibraryItem>,
     pub stream_state: Option<StreamItemState>,
-    pub audio_preference: Option<AudioPreference>,
-    pub subtitle_preference: Option<SubtitlePreference>,
-    pub video_scale: Option<VideoScale>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intro_outro: Option<IntroOutro>,
     #[serde(skip_serializing)]
@@ -325,6 +316,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
 
@@ -443,9 +435,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 let video_params_effects = eq_update(&mut self.video_params, None);
                 let meta_item_effects = eq_update(&mut self.meta_item, None);
                 let stream_state_effects = eq_update(&mut self.stream_state, None);
-                let audio_preference_effects = eq_update(&mut self.audio_preference, None);
-                let subtitle_preference_effects = eq_update(&mut self.subtitle_preference, None);
-                let video_scale_effects = eq_update(&mut self.video_scale, None);
                 let stream_effects = eq_update(&mut self.stream, None);
                 let subtitles_effects = eq_update(&mut self.subtitles, vec![]);
                 let next_video_effects = eq_update(&mut self.next_video, None);
@@ -473,9 +462,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(stream_effects)
                     .join(meta_item_effects)
                     .join(stream_state_effects)
-                    .join(audio_preference_effects)
-                    .join(subtitle_preference_effects)
-                    .join(video_scale_effects)
                     .join(subtitles_effects)
                     .join(next_video_effects)
                     .join(next_streams_effects)
@@ -503,6 +489,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
 
@@ -523,27 +510,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .and_then(|selected| selected.meta_request.to_owned()),
                 }))
                 .unchanged()
-            }
-            Msg::Action(Action::Player(ActionPlayer::AudioPreferenceChanged { preference })) => {
-                if self.selected.is_some() {
-                    eq_update(&mut self.audio_preference, Some(preference.to_owned()))
-                } else {
-                    Effects::none().unchanged()
-                }
-            }
-            Msg::Action(Action::Player(ActionPlayer::SubtitlePreferenceChanged { preference })) => {
-                if self.selected.is_some() {
-                    eq_update(&mut self.subtitle_preference, Some(preference.to_owned()))
-                } else {
-                    Effects::none().unchanged()
-                }
-            }
-            Msg::Action(Action::Player(ActionPlayer::VideoScaleChanged { video_scale })) => {
-                if self.selected.is_some() {
-                    eq_update(&mut self.video_scale, Some(*video_scale))
-                } else {
-                    Effects::none().unchanged()
-                }
             }
             Msg::Action(Action::Player(ActionPlayer::Seek {
                 time,
@@ -625,6 +591,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         self.video_params.as_ref(),
                         self.series_info.as_ref(),
                         Some(library_item),
+                        self.analytics_context.as_ref(),
                         &mut self.skip_gaps,
                     );
 
@@ -762,6 +729,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         self.video_params.as_ref(),
                         self.series_info.as_ref(),
                         Some(library_item),
+                        self.analytics_context.as_ref(),
                         &mut self.skip_gaps,
                     );
 
@@ -990,19 +958,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(watched_effects)
             }
             Msg::Internal(Internal::StreamsChanged(_)) => {
-                let stream_state_effects =
-                    stream_state_update(&mut self.stream_state, &self.selected, &ctx.streams);
-                let video_scale_effects = if self.video_scale.is_none() {
-                    eq_update(
-                        &mut self.video_scale,
-                        self.stream_state
-                            .as_ref()
-                            .and_then(|state| state.video_scale),
-                    )
-                } else {
-                    Effects::none().unchanged()
-                };
-                stream_state_effects.join(video_scale_effects)
+                stream_state_update(&mut self.stream_state, &self.selected, &ctx.streams)
             }
             Msg::Internal(Internal::ResourceRequestResult(request, result))
                 if self.selected.is_some() =>
@@ -1090,6 +1046,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
 
@@ -1145,6 +1102,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
 
@@ -1742,32 +1700,6 @@ fn push_seek_to_api<E: Env + 'static>(seek_log_req: SeekLogRequest) -> Effect {
     .into()
 }
 
-fn calculate_outro(
-    library_item: &LibraryItem,
-    closest_duration: u64,
-    closest_outro: u64,
-) -> Option<u64> {
-    if closest_outro == 0 {
-        return None;
-    }
-
-    // will floor the result before dividing by 10 again
-    let duration_diff_in_secs =
-        (library_item.state.duration.abs_diff(closest_duration)).div(1000 * 10) / 10;
-    tracing::debug!(
-        closest_duration,
-        closest_outro,
-        "Player: Outro match by duration with difference of {duration_diff_in_secs} seconds"
-    );
-
-    let outro = library_item
-        .state
-        .duration
-        .abs_diff(closest_duration.abs_diff(closest_outro));
-
-    (outro > 0 && outro <= library_item.state.duration).then_some(outro)
-}
-
 fn intro_outro_update<E: Env + 'static>(
     intro_outro: &mut Option<IntroOutro>,
     profile: &Profile,
@@ -1775,6 +1707,7 @@ fn intro_outro_update<E: Env + 'static>(
     video_params: Option<&VideoParams>,
     series_info: Option<&SeriesInfo>,
     library_item: Option<&LibraryItem>,
+    analytics_context: Option<&AnalyticsContext>,
     skip_gaps: &mut Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
 ) -> Effects {
     let skip_gaps_effects = skip_gaps_update::<E>(
@@ -1783,79 +1716,21 @@ fn intro_outro_update<E: Env + 'static>(
         video_params,
         series_info,
         library_item,
+        analytics_context,
         skip_gaps,
     );
 
     let intro_outro_effects = match (skip_gaps, library_item) {
-        (Some((_, Loadable::Ready(response))), Some(library_item))
-            if library_item.state.duration > 0 =>
-        {
-            // gaps reported for a duration too far off the stream duration
-            // are for a different cut or are invalid data
-            let duration_matches = |duration: &&u64| {
-                duration.abs_diff(library_item.state.duration)
-                    <= library_item.state.duration / 100 * SKIP_GAPS_MAX_DURATION_DIFF_PERCENT
-            };
-            let outro_time = {
-                let outro_durations = response
-                    .gaps
-                    .iter()
-                    .filter(|(duration, _skip_gaps)| duration_matches(duration))
-                    .filter_map(|(duration, skip_gaps)| {
-                        skip_gaps.outro.map(|outro| (duration, outro))
-                    });
-
-                let closest_duration = outro_durations.reduce(
-                    |(previous_duration, previous_outro), (current_duration, current_outro)| {
-                        if current_duration.abs_diff(library_item.state.duration)
-                            < previous_duration.abs_diff(library_item.state.duration)
-                        {
-                            (current_duration, current_outro)
-                        } else {
-                            (previous_duration, previous_outro)
-                        }
-                    },
-                );
-                closest_duration.and_then(|(closest_duration, closest_outro)| {
-                    calculate_outro(library_item, *closest_duration, closest_outro)
-                })
-            };
-
-            let intro_time = {
-                let intro_durations = response.gaps.iter().filter(|(duration, skip_gaps)| {
-                    duration_matches(duration) && !skip_gaps.seek_history.is_empty()
+        (Some((request, Loadable::Ready(response))), Some(_)) if request.duration > 0 => {
+            let gaps = response.gaps.get(&request.duration);
+            let outro_time = gaps.and_then(|gaps| gaps.outro);
+            let intro_time = gaps
+                .and_then(|gaps| gaps.seek_history.first())
+                .map(|seek_event| IntroData {
+                    from: seek_event.from,
+                    to: seek_event.to,
+                    duration: None,
                 });
-                let closest_duration = intro_durations.reduce(
-                    |(previous_duration, previous_skip_gaps),
-                     (current_duration, current_skip_gaps)| {
-                        if current_duration.abs_diff(library_item.state.duration)
-                            < previous_duration.abs_diff(library_item.state.duration)
-                        {
-                            (current_duration, current_skip_gaps)
-                        } else {
-                            (previous_duration, previous_skip_gaps)
-                        }
-                    },
-                );
-
-                closest_duration.and_then(|(closest_duration, skip_gaps)| {
-                let duration_diff_in_secs = (library_item.state.duration.abs_diff(*closest_duration)).div(1000 * 10) / 10;
-                let duration_ration = Ratio::new(library_item.state.duration, *closest_duration);
-                // even though we checked for len() > 0 make sure we don't panic if somebody decides to remove that check!
-                let matched_intro = skip_gaps.seek_history.first().map(|seek_event| {
-                    let intro_data = IntroData {
-                        from: (duration_ration * seek_event.from).to_integer(),
-                        to: (duration_ration * seek_event.to).to_integer(),
-                        duration: if duration_diff_in_secs > 0 { Some(seek_event.to.abs_diff(seek_event.from)) } else { None }
-                    };
-                    tracing::debug!(?seek_event, ?intro_data, "Player: Intro match for event by duration with difference of {duration_diff_in_secs} seconds",);
-                    intro_data
-                })?;
-
-
-                Some(matched_intro)
-              })
-            };
 
             eq_update(
                 intro_outro,
@@ -1877,6 +1752,7 @@ fn skip_gaps_update<E: Env + 'static>(
     video_params: Option<&VideoParams>,
     series_info: Option<&SeriesInfo>,
     library_item: Option<&LibraryItem>,
+    analytics_context: Option<&AnalyticsContext>,
     skip_gaps: &mut Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
 ) -> Effects {
     let active_premium = profile.auth.as_ref().and_then(|auth| {
@@ -1904,34 +1780,41 @@ fn skip_gaps_update<E: Env + 'static>(
                 &selected.stream.source,
                 StreamSource::Url { .. } | StreamSource::Torrent { .. }
             );
+            let duration = skip_gaps
+                .as_ref()
+                .map(|(request, _)| request.duration)
+                .or_else(|| analytics_context.and_then(|context| context.player_duration));
             // even without an opensubtitles hash or a file name the API
             // can still match the skip gaps by item id, season and episode.
-            if stream_source_supported {
-                let skip_gaps_request = SkipGapsRequest {
-                    auth_key,
-                    os_hash: video_params.hash.clone().unwrap_or_default(),
-                    item_id: library_item.id.to_owned(),
-                    series_info: series_info.to_owned(),
-                    stream_name_hash: file_name_hash(video_params).unwrap_or_default(),
-                };
+            match duration {
+                Some(duration) if stream_source_supported && duration > 0 => {
+                    let skip_gaps_request = SkipGapsRequest {
+                        auth_key,
+                        os_hash: video_params.hash.clone().unwrap_or_default(),
+                        item_id: library_item.id.to_owned(),
+                        series_info: series_info.to_owned(),
+                        stream_name_hash: file_name_hash(video_params).unwrap_or_default(),
+                        duration,
+                    };
 
-                // no previous request, error, or different request
-                if skip_gaps.is_none()
-                    || matches!(skip_gaps, Some((request, Loadable::Err(_))) | Some((request, _)) if request != &skip_gaps_request)
-                {
-                    let skip_gaps_request_effects = get_skip_gaps::<E>(skip_gaps_request.clone());
+                    // no previous request, error, or different request
+                    if skip_gaps.is_none()
+                        || matches!(skip_gaps, Some((request, Loadable::Err(_))) | Some((request, _)) if request != &skip_gaps_request)
+                    {
+                        let skip_gaps_request_effects =
+                            get_skip_gaps::<E>(skip_gaps_request.clone());
 
-                    let skip_gaps_effects =
-                        eq_update(skip_gaps, Some((skip_gaps_request, Loadable::Loading)));
+                        let skip_gaps_effects =
+                            eq_update(skip_gaps, Some((skip_gaps_request, Loadable::Loading)));
 
-                    Effects::one(skip_gaps_request_effects)
-                        .unchanged()
-                        .join(skip_gaps_effects)
-                } else {
-                    Effects::none().unchanged()
+                        Effects::one(skip_gaps_request_effects)
+                            .unchanged()
+                            .join(skip_gaps_effects)
+                    } else {
+                        Effects::none().unchanged()
+                    }
                 }
-            } else {
-                Effects::none().unchanged()
+                _ => Effects::none().unchanged(),
             }
         }
         _ => Effects::none().unchanged(),
@@ -2007,64 +1890,4 @@ fn send_watched<E: Env + 'static>(auth_key: AuthKey, meta_path: &ResourcePath) -
             .boxed_env(),
     )
     .into()
-}
-
-#[cfg(test)]
-mod tests {
-    use chrono::Utc;
-
-    use crate::{
-        models::player::calculate_outro,
-        types::{
-            library::{LibraryItem, LibraryItemState},
-            resource::PosterShape,
-        },
-    };
-
-    #[test]
-    fn test_calculate_outro() {
-        let library_item = LibraryItem {
-            id: "tt13622776".to_string(),
-            name: "Ahsoka".to_string(),
-            r#type: "series".to_string(),
-            poster: None,
-            poster_shape: PosterShape::Poster,
-            removed: false,
-            temp: true,
-            ctime: None,
-            mtime: Utc::now(),
-            state: LibraryItemState {
-                last_watched: None,
-                time_watched: 999,
-                time_offset: 0,
-                overall_time_watched: 999,
-                times_watched: 999,
-                flagged_watched: 1,
-                duration: 10_000,
-                video_id: None,
-                watched: None,
-                no_notif: true,
-            },
-            behavior_hints: Default::default(),
-        };
-        {
-            let closest_duration = 11000;
-            let closest_outro = 1;
-            assert_eq!(
-                calculate_outro(&library_item, closest_duration, closest_outro),
-                Some(999)
-            );
-        }
-        {
-            let closest_duration = 11000;
-            let closest_outro = 12000;
-            assert_eq!(
-                calculate_outro(&library_item, closest_duration, closest_outro),
-                Some(9000)
-            );
-        }
-        assert_eq!(calculate_outro(&library_item, 11000, 0), None);
-        assert_eq!(calculate_outro(&library_item, 11000, 1000), None);
-        assert_eq!(calculate_outro(&library_item, 11000, 32000), None);
-    }
 }
