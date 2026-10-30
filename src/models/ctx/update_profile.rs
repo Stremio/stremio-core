@@ -336,12 +336,7 @@ pub fn update_profile<E: Env + 'static>(
                             None => {
                                 return Effects::msg(Msg::Event(Event::Error {
                                     error: CtxError::from(OtherError::UserNotLoggedIn),
-                                    source: Box::new(Event::Error {
-                                        error: CtxError::from(OtherError::UserNotLoggedIn),
-                                        source: Box::new(Event::UserPushedToAPI {
-                                            uid: profile.uid(),
-                                        }),
-                                    }),
+                                    source: Box::new(Event::ProfileSwitched { uid: None }),
                                 }))
                                 .unchanged();
                             }
@@ -364,10 +359,7 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged(),
                 _ => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::UserNotLoggedIn),
-                    source: Box::new(Event::Error {
-                        error: CtxError::from(OtherError::UserNotLoggedIn),
-                        source: Box::new(Event::UserPushedToAPI { uid: profile.uid() }),
-                    }),
+                    source: Box::new(Event::ProfileSwitched { uid: None }),
                 }))
                 .unchanged(),
             }
@@ -825,10 +817,7 @@ fn authenticate_profile<E: Env + 'static>(
                     }),
                     Err(error) => Msg::Event(Event::Error {
                         error,
-                        source: Box::new(Event::Error {
-                            error: CtxError::from(OtherError::UserNotLoggedIn),
-                            source: Box::new(Event::UserPushedToAPI { uid: None }),
-                        }),
+                        source: Box::new(Event::ProfileSwitched { uid: None }),
                     }),
                 },
             )
@@ -878,10 +867,7 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
                 }),
                 Err(error) => Msg::Event(Event::Error {
                     error,
-                    source: Box::new(Event::Error {
-                        error: CtxError::from(OtherError::UserNotLoggedIn),
-                        source: Box::new(Event::UserPushedToAPI { uid: None }),
-                    }),
+                    source: Box::new(Event::ProfileSwitched { uid: None }),
                 }),
             })
             .boxed_env(),
