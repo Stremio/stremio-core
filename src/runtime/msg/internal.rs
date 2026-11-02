@@ -9,8 +9,9 @@ use crate::runtime::EnvError;
 use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
 use crate::types::api::{
     APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GetModalResponse,
-    GetNotificationResponse, LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse,
-    SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
+    GetNotificationResponse, GetVideoInfoRequest, GetVideoInfoResponse, LinkCodeResponse,
+    LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest,
+    SkipGapsResponse, SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
 use crate::types::profile::{Auth, AuthKey, Profile, User};
@@ -188,6 +189,10 @@ pub enum Internal {
     SeekLogsResult(SeekLogRequest, Result<SuccessResponse, CtxError>),
     /// Retrieve the skip gaps for skipping intro and outro.
     SkipGapsResult(SkipGapsRequest, Result<SkipGapsResponse, CtxError>),
+    /// Result for PutVideoInfo request
+    PutVideoInfoResult(PutVideoInfoRequest, Result<SuccessResponse, EnvError>),
+    /// Result for GetVideoInfo request
+    GetVideoInfoResult(GetVideoInfoRequest, Result<GetVideoInfoResponse, EnvError>),
     /// The result of querying the data for LocalSearch
     LoadLocalSearchResult(Url, Result<Vec<Searchable>, EnvError>),
     /// Result for getModal request

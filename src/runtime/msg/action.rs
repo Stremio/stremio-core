@@ -5,16 +5,14 @@ use url::Url;
 
 use crate::{
     models::{
-        addon_details::Selected as AddonDetailsSelected,
-        calendar::Selected as CalendarSelected,
+        addon_details::Selected as AddonDetailsSelected, calendar::Selected as CalendarSelected,
         catalog_with_filters::Selected as CatalogWithFiltersSelected,
         catalogs_with_extra::Selected as CatalogsWithExtraSelected,
         installed_addons_with_filters::Selected as InstalledAddonsWithFiltersSelected,
         library_by_type::Selected as LibraryByTypeSelected,
         library_with_filters::Selected as LibraryWithFiltersSelected,
         live_tv_guide::Selected as LiveTvGuideSelected,
-        meta_details::Selected as MetaDetailsSelected,
-        player::{Selected as PlayerSelected, VideoParams},
+        meta_details::Selected as MetaDetailsSelected, player::Selected as PlayerSelected,
         profiles_manager::Selected as ProfilesManagerSelected,
     },
     types::{
@@ -22,6 +20,7 @@ use crate::{
         api::AuthRequest,
         content_settings::{CatalogWeights, ContentSettingsKey},
         library::LibraryItemId,
+        player::{VideoInfo, VideoParams},
         profile::{AuthKey, Password, Settings as ProfileSettings, UserId},
         rating::Rating,
         resource::{MetaItemId, MetaItemPreview, Stream, Video},
@@ -330,6 +329,16 @@ pub enum ActionPlayer {
     MarkVideoAsWatched(Video, bool),
     /// Mark all videos from given season as watched
     MarkSeasonAsWatched(u32, bool),
+    PutVideoInfo {
+        #[serde(flatten)]
+        params: Option<VideoParams>,
+        #[serde(flatten)]
+        info: VideoInfo,
+    },
+    GetVideoInfo {
+        #[serde(flatten)]
+        params: Option<VideoParams>,
+    },
 }
 
 #[derive(Clone, Deserialize, Debug)]
