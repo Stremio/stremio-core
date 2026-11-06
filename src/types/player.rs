@@ -37,7 +37,7 @@ pub struct VideoParams {
     pub filename: Option<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoInfo {
     pub height: Option<u64>,
