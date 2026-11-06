@@ -12,6 +12,7 @@ use crate::types::{
     addon::Descriptor,
     content_settings::CatalogWeights,
     library::LibraryItem,
+    player::VideoInfo,
     profile::{AuthKey, User},
     True,
 };
@@ -210,6 +211,8 @@ pub struct ProfileDataEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_weights: Option<CatalogWeights>,
 }
+
+pub type GetVideoInfoResponse = VideoInfo;
 
 #[cfg(test)]
 mod test {
