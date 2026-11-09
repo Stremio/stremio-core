@@ -20,7 +20,11 @@ pub fn update_streams<E: Env + 'static>(
     match msg {
         Msg::Internal(Internal::Logout(_)) => reset_streams(streams, None),
         Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            reset_streams(streams, Some(auth.user.id.to_owned()))
+            if streams.uid.as_ref() == Some(&auth.user.id) {
+                Effects::none().unchanged()
+            } else {
+                reset_streams(streams, Some(auth.user.id.to_owned()))
+            }
         }
         Msg::Internal(Internal::StreamLoaded {
             stream,
