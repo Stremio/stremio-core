@@ -552,6 +552,12 @@ fn targeting_rules() {
             false,
         ),
         (
+            json!({ "marketingConsent": true }),
+            logged_in(child_of("user_a", "user_c")),
+            None,
+            false,
+        ),
+        (
             json!({ "languages": ["en"] }),
             with_language("eng"),
             None,
