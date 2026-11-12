@@ -1,7 +1,7 @@
 use crate::constants::OFFICIAL_ADDONS;
 use crate::runtime::Env;
 use crate::types::addon::Descriptor;
-use crate::types::profile::{Auth, AuthKey, Settings};
+use crate::types::profile::{Auth, AuthKey, Settings, UserFeatures};
 use crate::types::{UniqueVec, UniqueVecAdapter};
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
@@ -72,6 +72,15 @@ impl Profile {
                     .map(|premium_expire| premium_expire > E::now())
             })
             .unwrap_or_default()
+    }
+
+    pub fn has_feature<E: Env>(&self, feature: impl Fn(&UserFeatures) -> bool) -> bool {
+        self.has_premium::<E>()
+            || self
+                .auth
+                .as_ref()
+                .and_then(|auth| auth.user.features.as_ref())
+                .is_some_and(feature)
     }
 
     pub fn find_addon(&self, transport_url: &Url) -> Option<&Descriptor> {

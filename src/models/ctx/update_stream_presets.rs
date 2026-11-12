@@ -73,7 +73,7 @@ pub fn update_stream_presets<E: Env + 'static>(
             Effects::one(push_stream_presets_to_storage::<E>(stream_presets)).unchanged()
         }
         Msg::Internal(Internal::ProfileChanged) => profile
-            .has_premium::<E>()
+            .has_feature::<E>(|features| features.stream_presets)
             .then(|| {
                 if stream_presets.uid.is_none() {
                     stream_presets.uid = profile.uid();
@@ -106,7 +106,7 @@ fn stream_presets_mutated_effects<E: Env + 'static>(
     if mutated {
         let api_sync_effects = profile
             .auth_key()
-            .filter(|_| profile.has_premium::<E>())
+            .filter(|_| profile.has_feature::<E>(|features| features.stream_presets))
             .map(|auth_key| {
                 Effects::one(push_stream_presets_to_api::<E>(
                     stream_presets.presets.clone(),

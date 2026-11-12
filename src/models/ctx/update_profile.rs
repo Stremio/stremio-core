@@ -210,7 +210,7 @@ pub fn update_profile<E: Env + 'static>(
                 return addon_uninstall_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
-            if *update_all_profiles && !profile.has_premium::<E>() {
+            if *update_all_profiles && !profile.has_feature::<E>(|features| features.profiles > 1) {
                 return Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonUninstalled {
@@ -409,7 +409,7 @@ pub fn update_profile<E: Env + 'static>(
                 return addon_install_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
-            if *update_all_profiles && !profile.has_premium::<E>() {
+            if *update_all_profiles && !profile.has_feature::<E>(|features| features.profiles > 1) {
                 return Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonInstalled {

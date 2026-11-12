@@ -1070,19 +1070,21 @@ fn format_sorting_update<E: Env + 'static>(
     streams: &mut [ResourceLoadable<Vec<Stream>>],
     ctx: &Ctx,
 ) -> Effects {
-    let has_premium = ctx.profile.has_premium::<E>();
+    let presets_enabled = ctx
+        .profile
+        .has_feature::<E>(|features| features.stream_presets);
 
     for meta_stream in meta_streams.iter_mut() {
         if let Some(Loadable::Ready(streams)) = &mut meta_stream.content {
-            filter_streams_by_preset(streams, &ctx.stream_presets, has_premium);
-            sort_streams_by_preset(streams, &ctx.stream_presets, has_premium);
+            filter_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
         }
     }
 
     for stream in streams.iter_mut() {
         if let Some(Loadable::Ready(streams)) = &mut stream.content {
-            filter_streams_by_preset(streams, &ctx.stream_presets, has_premium);
-            sort_streams_by_preset(streams, &ctx.stream_presets, has_premium);
+            filter_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
         }
     }
 
