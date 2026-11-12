@@ -35,7 +35,14 @@ pub fn account_hash(salt: &str, account_id: &str) -> String {
 }
 
 pub fn account_id(profile: &Profile) -> Option<String> {
-    profile.auth.as_ref().map(|auth| auth.user.id.0.to_owned())
+    profile.auth.as_ref().map(|auth| {
+        auth.user
+            .parent_id
+            .as_ref()
+            .unwrap_or(&auth.user.id)
+            .0
+            .to_owned()
+    })
 }
 
 pub fn account_key(client: &ClientInfo, profile: &Profile) -> String {

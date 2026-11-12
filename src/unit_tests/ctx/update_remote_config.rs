@@ -18,7 +18,7 @@ use crate::{
         Env, EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
     },
     types::{
-        api::{APIResult, GeoResponse, SuccessResponse},
+        api::{APIResult, AuthenticateProfileResponse, GeoResponse, SuccessResponse},
         profile::{Auth, AuthKey, GDPRConsent, Profile, Settings, User},
         remote_config::{
             account_hash, pick_variant, point, Assignment, ConfigEvent, ConfigEventKind, Geo,
@@ -213,6 +213,13 @@ fn user(id: &str) -> User {
             from: None,
         },
         ..Default::default()
+    }
+}
+
+fn child_of(parent_id: &str, id: &str) -> User {
+    User {
+        parent_id: Some(parent_id.into()),
+        ..user(id)
     }
 }
 
@@ -641,6 +648,18 @@ fn targeting_rules() {
             false,
         ),
         (
+            json!({ "accounts": { "salt": "s3cr3tsalt", "hashes": [user_a_hash] } }),
+            logged_in(child_of("user_a", "child_1")),
+            None,
+            true,
+        ),
+        (
+            json!({ "accounts": { "salt": "s3cr3tsalt", "hashes": [user_a_hash] } }),
+            logged_in(child_of("user_b", "user_a")),
+            None,
+            false,
+        ),
+        (
             json!({ "countries": { "include": ["BG"] } }),
             Profile::default(),
             Some("BG"),
@@ -921,6 +940,69 @@ fn dismissal_is_per_account_and_revision() {
 }
 
 #[test]
+fn profile_switch_keeps_the_account_dismissal() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    set_now(now());
+    *FETCH_HANDLER.write().unwrap() = Box::new(|request: Request| match request.url.as_str() {
+        "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
+            future::ok(Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                auth_key: AuthKey("child_auth_key".to_owned()),
+                user: child_of("user_a", "child_1"),
+            })) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        CONFIG_URL | GEO_URL | EVENTS_URL => handler(None, None, true)(request),
+        _ => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
+    });
+    let served = config(vec![notification("ntf_spotl1ght", json!({}))], vec![]);
+    let (runtime, _rx) = new_runtime(logged_in(user("user_a")), Some(stored_bucket(served)));
+    dispatch(
+        &runtime,
+        ActionRemoteConfig::DismissNotification("ntf_spotl1ght".to_owned()),
+    );
+    assert!(shown_ids(&runtime).is_empty());
+
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::SwitchProfile {
+                profile_id: Some("child_1".into()),
+                pin: None,
+            }),
+        })
+    });
+
+    let user_id = runtime
+        .model()
+        .unwrap()
+        .ctx
+        .profile
+        .auth
+        .as_ref()
+        .map(|auth| auth.user.id.to_owned());
+    assert_eq!(
+        user_id,
+        Some("child_1".into()),
+        "Switched to the child profile"
+    );
+    assert!(
+        shown_ids(&runtime).is_empty(),
+        "A child profile shares the master account's dismissal"
+    );
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .remote_config_bucket
+            .dismissed
+            .len(),
+        1,
+        "The switch resets nothing in the bucket"
+    );
+}
+
+#[test]
 fn storage_push_keeps_dismissals_from_another_tab() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     set_now(now());
@@ -1045,6 +1127,12 @@ fn unsafe_settings_patches_hide_the_prompt() {
         (json!({ "sendCrashReports": false }), false),
         (
             json!({ "streamingServerWarningDismissed": "2026-11-20T00:00:00Z" }),
+            false,
+        ),
+        (json!({ "profileLockTimeout": null }), false),
+        (json!({ "profileLockTimeout": 3600000 }), false),
+        (
+            json!({ "profileLockLastActivity": "2026-11-20T00:00:00Z" }),
             false,
         ),
         (json!({}), false),

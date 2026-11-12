@@ -180,7 +180,8 @@ pub fn update_remote_config<E: Env + 'static>(
         Msg::Internal(Internal::ProfileChanged)
         | Msg::Internal(Internal::CtxAuthResult(..))
         | Msg::Internal(Internal::Logout(_))
-        | Msg::Internal(Internal::UserAPIResult { .. }) => {
+        | Msg::Internal(Internal::UserAPIResult { .. })
+        | Msg::Internal(Internal::ProfileSwitched { .. }) => {
             evaluate_remote_config::<E>(remote_config, bucket, profile)
         }
         _ => Effects::none().unchanged(),
