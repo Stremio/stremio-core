@@ -424,6 +424,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 };
                 let selected_effects = eq_update(&mut self.selected, None);
                 let video_params_effects = eq_update(&mut self.video_params, None);
+                let video_info_effects = eq_update(&mut self.video_info, None);
                 let meta_item_effects = eq_update(&mut self.meta_item, None);
                 let stream_state_effects = eq_update(&mut self.stream_state, None);
                 let stream_effects = eq_update(&mut self.stream, None);
@@ -450,6 +451,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(push_to_library_effects)
                     .join(selected_effects)
                     .join(video_params_effects)
+                    .join(video_info_effects)
                     .join(stream_effects)
                     .join(meta_item_effects)
                     .join(stream_state_effects)
