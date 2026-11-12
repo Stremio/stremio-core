@@ -19,7 +19,8 @@ mod model {
     use stremio_core::types::content_settings::{ContentSettings, ContentSettingsKey};
     use stremio_core::types::profile::UserId;
     use stremio_core::types::{
-        events::Events, notifications::NotificationItem, resource::MetaItemId,
+        events::Events, notifications::NotificationItem, remote_config::RemoteConfig,
+        resource::MetaItemId,
     };
 
     use crate::env::WebEnv;
@@ -44,6 +45,7 @@ mod model {
         pub events: &'a Events,
         pub streaming_server_urls: Vec<StreamingServerUrlItem>,
         pub user_profiles: Vec<SerializedUserProfile>,
+        pub remote_config: &'a RemoteConfig,
     }
 
     #[derive(Serialize)]
@@ -217,6 +219,7 @@ mod model {
                     .sorted_by(|a, b| Ord::cmp(&a.mtime, &b.mtime))
                     .collect(),
                 user_profiles: derive_user_profiles_from_ctx(ctx),
+                remote_config: &ctx.remote_config,
             }
         }
     }
