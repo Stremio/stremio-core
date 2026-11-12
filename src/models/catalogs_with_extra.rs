@@ -11,7 +11,6 @@ use crate::runtime::msg::{Action, ActionCatalogsWithExtra, ActionLoad, Internal,
 use crate::runtime::{EffectFuture, Effects, Env, EnvFutureExt, UpdateWithCtx};
 use crate::types::addon::{AggrRequest, ExtraExt, ExtraValue, ResourcePath, ResourceRequest};
 use crate::types::content_settings::ContentSettingsGroup;
-use crate::types::profile::Profile;
 use crate::types::resource::MetaItemPreview;
 use futures::FutureExt;
 use itertools::Itertools;
@@ -208,10 +207,10 @@ fn is_board(selected: &Selected) -> bool {
     selected.r#type.is_none() && selected.extra.is_empty()
 }
 
-fn spotlight_requests(selected: &Option<Selected>, profile: &Profile) -> Vec<ResourceRequest> {
+fn spotlight_requests(selected: &Option<Selected>, ctx: &Ctx) -> Vec<ResourceRequest> {
     match selected {
-        Some(selected) if is_board(selected) && profile.settings.board_spotlight.enabled => {
-            board_spotlight_requests(profile)
+        Some(selected) if is_board(selected) && ctx.profile.settings.board_spotlight.enabled => {
+            board_spotlight_requests(&ctx.profile, &ctx.content_settings)
         }
         _ => vec![],
     }
@@ -224,8 +223,7 @@ fn catalogs_update<E: Env + 'static>(
     range: Option<&Range<usize>>,
     ctx: &Ctx,
 ) -> Effects {
-    let profile = &ctx.profile;
-    let (next_spotlight, spotlight_effects) = spotlight_requests(selected, profile)
+    let (next_spotlight, spotlight_effects) = spotlight_requests(selected, ctx)
         .into_iter()
         .map(|request| {
             spotlight
@@ -252,7 +250,7 @@ fn catalogs_update<E: Env + 'static>(
         .unzip::<_, _, Vec<_>, Vec<_>>();
     let hidden_requests = next_spotlight
         .iter()
-        .filter(|_| !profile.settings.board_spotlight.show_catalog_rows)
+        .filter(|_| !ctx.profile.settings.board_spotlight.show_catalog_rows)
         .filter(|page| spotlight_hides_row(page, &next_spotlight))
         .map(|page| &page.request)
         .collect::<Vec<_>>();

@@ -1,14 +1,16 @@
 use crate::constants::CATALOG_RESOURCE_NAME;
 use crate::models::catalogs_with_extra::{CatalogsWithExtra, Selected};
 use crate::models::common::{
-    board_spotlight_requests, spotlight_items, CatalogPage, Loadable, ResourceError,
+    board_plan, board_spotlight_requests, spotlight_items, CatalogPage, Loadable, ResourceError,
     ResourceLoadable,
 };
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCatalogsWithExtra, ActionLoad};
 use crate::runtime::{EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture};
 use crate::types::addon::{ResourcePath, ResourceRequest, ResourceResponse};
-use crate::types::content_settings::ContentSettingsBucket;
+use crate::types::content_settings::{
+    ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
+};
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -246,7 +248,7 @@ fn spotlight_default_without_movies_or_series() {
     profile
         .addons
         .retain(|addon| addon.transport_url.as_str().contains("v3-channels"));
-    let requests = board_spotlight_requests(&profile);
+    let requests = board_spotlight_requests(&profile, &ContentSettingsBucket::default());
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].path.r#type, "channel");
 }
@@ -361,6 +363,80 @@ fn spotlight_falls_back_to_the_default() {
     );
 }
 
+fn board_content_settings(
+    profile: &Profile,
+    catalogs: &[(&str, &str, usize, bool)],
+) -> ContentSettingsBucket {
+    let addon = profile
+        .addons
+        .iter()
+        .find(|addon| addon.transport_url.as_str().contains("v3-cinemeta"))
+        .unwrap();
+    let mut content_settings = ContentSettingsBucket::default();
+    for (r#type, id, position, hidden) in catalogs {
+        let catalog = addon
+            .manifest
+            .catalogs
+            .iter()
+            .find(|catalog| catalog.r#type == *r#type && catalog.id == *id)
+            .unwrap();
+        content_settings.add(
+            ContentSettingsKey::from((&ContentSettingsGroup::Board, addon, catalog)),
+            ContentSettings {
+                group: ContentSettingsGroup::Board,
+                position: *position,
+                hidden: *hidden,
+                title: None,
+            },
+        );
+    }
+    content_settings
+}
+
+fn plan_requests(
+    profile: &Profile,
+    content_settings: &ContentSettingsBucket,
+) -> Vec<ResourceRequest> {
+    board_plan(profile, content_settings)
+        .into_iter()
+        .map(|(_, _, request)| request)
+        .collect()
+}
+
+#[test]
+fn spotlight_follows_board_content_settings() {
+    let mut profile = Profile::default();
+    profile.settings.board_spotlight.catalogs = vec![
+        cinemeta_request("movie", "top"),
+        cinemeta_request("series", "top"),
+    ];
+    let hidden = board_content_settings(&profile, &[("movie", "top", 0, true)]);
+    assert!(
+        !plan_requests(&profile, &hidden).contains(&cinemeta_request("movie", "top")),
+        "The picker does not offer a catalog hidden from the Board"
+    );
+    assert_eq!(
+        board_spotlight_requests(&profile, &hidden),
+        vec![cinemeta_request("series", "top")],
+        "A hidden catalog is not a Spotlight pick"
+    );
+    profile.settings.board_spotlight.catalogs = vec![];
+    assert!(
+        !board_spotlight_requests(&profile, &hidden).contains(&cinemeta_request("movie", "top")),
+        "A hidden catalog is not a default pick"
+    );
+
+    let reordered = board_content_settings(
+        &profile,
+        &[("series", "top", 0, false), ("movie", "top", 1, false)],
+    );
+    assert_eq!(
+        plan_requests(&profile, &reordered).last(),
+        Some(&cinemeta_request("movie", "top")),
+        "The picker follows the Board order"
+    );
+}
+
 #[test]
 fn spotlight_limits_the_picks() {
     let mut profile = Profile::default();
@@ -371,7 +447,7 @@ fn spotlight_limits_the_picks() {
         cinemeta_request("series", "imdbRating"),
     ];
     assert_eq!(
-        board_spotlight_requests(&profile),
+        board_spotlight_requests(&profile, &ContentSettingsBucket::default()),
         profile.settings.board_spotlight.catalogs[..3]
     );
 }
