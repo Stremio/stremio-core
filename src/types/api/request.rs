@@ -6,6 +6,7 @@ use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
 use crate::types::player::{VideoInfo, VideoParams};
 use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
+use crate::types::remote_config::ConfigEvent;
 use crate::types::resource::SeriesInfo;
 use crate::types::stream_presets::StreamPresetsMap;
 use chrono::{DateTime, Local};
@@ -124,9 +125,10 @@ pub enum APIRequest {
     GetModal {
         date: DateTime<Local>,
     },
-    #[serde(rename_all = "camelCase")]
-    GetNotification {
-        date: DateTime<Local>,
+    GetGeo {},
+    ConfigEvents {
+        platform: String,
+        events: Vec<ConfigEvent>,
     },
     /// Create a new profile user
     #[serde(rename_all = "camelCase")]
@@ -295,7 +297,8 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::PutVideoInfo { .. } => "putVideoInfo".to_owned(),
             APIRequest::GetVideoInfo { .. } => "getVideoInfo".to_owned(),
             APIRequest::GetModal { .. } => "getModal".to_owned(),
-            APIRequest::GetNotification { .. } => "getNotification".to_owned(),
+            APIRequest::GetGeo { .. } => "getGeo".to_owned(),
+            APIRequest::ConfigEvents { .. } => "configEvents".to_owned(),
             APIRequest::CreateProfile { .. } => "premiumPrefs/createProfile".to_owned(),
             APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
             APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),

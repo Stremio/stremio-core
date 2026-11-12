@@ -5,7 +5,8 @@ use url::Url;
 
 use crate::{
     models::{
-        addon_details::Selected as AddonDetailsSelected, calendar::Selected as CalendarSelected,
+        addon_details::Selected as AddonDetailsSelected,
+        board_catalogs::Selected as BoardCatalogsSelected, calendar::Selected as CalendarSelected,
         catalog_with_filters::Selected as CatalogWithFiltersSelected,
         catalogs_with_extra::Selected as CatalogsWithExtraSelected,
         installed_addons_with_filters::Selected as InstalledAddonsWithFiltersSelected,
@@ -120,7 +121,7 @@ pub enum ActionCtx {
     PullNotifications,
     /// Push content settings to API
     PushContentSettingsToAPI,
-    /// Make request to api to get events modal and notification
+    /// Make request to api to get the events modal
     GetEvents,
     /// Dismiss an event by id, either a Modal or Notification
     DismissEvent(String),
@@ -141,6 +142,18 @@ pub enum ActionCtx {
         profile_id: Option<UserId>,
         pin: Option<String>,
     },
+    RemoteConfig(ActionRemoteConfig),
+}
+
+#[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "action", content = "args")]
+pub enum ActionRemoteConfig {
+    Pull,
+    NotificationShown(String),
+    NotificationAction { id: String, button: String },
+    DismissNotification(String),
+    ExperimentExposed(String),
+    ExperimentEvent { id: String, event: String },
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -346,6 +359,7 @@ pub enum ActionPlayer {
 /// Action to load a specific Model.
 pub enum ActionLoad {
     AddonDetails(AddonDetailsSelected),
+    BoardCatalogs(BoardCatalogsSelected),
     CatalogWithFilters(Option<CatalogWithFiltersSelected>),
     /// Guide-aware clients delegate EPG content to LiveTvGuide while retaining filters.
     CatalogWithFiltersSelection(Option<CatalogWithFiltersSelected>),
