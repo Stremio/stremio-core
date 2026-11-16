@@ -33,7 +33,7 @@ pub fn update_content_settings<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::ContentSettingsChanged))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentPosition { key, position }))
-            if profile.has_premium::<E>() =>
+            if profile.has_feature::<E>(|features| features.catalog_weights) =>
         {
             if let Some(group) = content_settings.items.get(key).map(|item| &item.group) {
                 let mut ordered_keys = content_settings
@@ -57,7 +57,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentVisibility { key, state }))
-            if profile.has_premium::<E>() =>
+            if profile.has_feature::<E>(|features| features.catalog_weights) =>
         {
             content_settings.modify(key, |item| {
                 item.hidden = !state;
@@ -67,7 +67,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 .join(catalog_weights_sync_effects::<E>(content_settings, profile))
         }
         Msg::Action(Action::Ctx(ActionCtx::UpdateContentTitle { key, title }))
-            if profile.has_premium::<E>() =>
+            if profile.has_feature::<E>(|features| features.catalog_weights) =>
         {
             content_settings.modify(key, |item| {
                 item.title = title.to_owned();
@@ -79,11 +79,13 @@ pub fn update_content_settings<E: Env + 'static>(
         Msg::Action(Action::Ctx(ActionCtx::PushContentSettingsToAPI)) => profile
             .auth_key()
             .and_then(|auth_key| {
-                profile.has_premium::<E>().then(|| {
-                    let catalog_weights = content_settings.to_catalog_weights();
-                    Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
-                        .unchanged()
-                })
+                profile
+                    .has_feature::<E>(|features| features.catalog_weights)
+                    .then(|| {
+                        let catalog_weights = content_settings.to_catalog_weights();
+                        Effects::one(push_catalog_weights_to_api::<E>(catalog_weights, auth_key))
+                            .unchanged()
+                    })
             })
             .unwrap_or_else(|| {
                 if profile.auth_key().is_some() {
@@ -102,7 +104,7 @@ pub fn update_content_settings<E: Env + 'static>(
             }),
         Msg::Internal(Internal::ProfileChanged) => {
             profile
-                .has_premium::<E>()
+                .has_feature::<E>(|features| features.catalog_weights)
                 .then(|| {
                     if let Some(prefs) = profile
                         .auth
@@ -148,7 +150,7 @@ pub fn update_content_settings<E: Env + 'static>(
                 *content_settings = next_content_settings;
 
                 profile
-                    .has_premium::<E>()
+                    .has_feature::<E>(|features| features.catalog_weights)
                     .then(|| {
                         // load the catalogs with defaults
                         let new_catalogs =

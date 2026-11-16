@@ -12,6 +12,7 @@ fn profile() {
                 addons: vec![],
                 addons_locked: false,
                 settings: Settings::default(),
+                inactive_settings: Default::default(),
             },
             Profile {
                 auth: None,
@@ -19,6 +20,7 @@ fn profile() {
                 addons: vec![],
                 addons_locked: false,
                 settings: Settings::default(),
+                inactive_settings: Default::default(),
             },
         ]
         .readable(),
@@ -69,6 +71,7 @@ fn profile() {
             addons: vec![],
             addons_locked: false,
             settings: Settings::default(),
+            inactive_settings: Default::default(),
         }
         .readable(),
         &[

@@ -297,7 +297,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 }
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(args)))
-                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+                if ctx.profile.has_feature::<E>(|features| features.downloads)
+                    && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
                 Effects::one(add_download::<E>(
@@ -308,13 +309,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 ))
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads))
-                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+                if ctx.profile.has_feature::<E>(|features| features.downloads)
+                    && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
                 Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloadById(id)))
-                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+                if ctx.profile.has_feature::<E>(|features| features.downloads)
+                    && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
                 Effects::one(get_download_by_id::<E>(
@@ -324,19 +327,22 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 ))
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::PauseDownload(id)))
-                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+                if ctx.profile.has_feature::<E>(|features| features.downloads)
+                    && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
                 Effects::one(pause_download::<E>(&self.selected.transport_url, id, key))
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::ResumeDownload(id)))
-                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+                if ctx.profile.has_feature::<E>(|features| features.downloads)
+                    && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
                 Effects::one(resume_download::<E>(&self.selected.transport_url, id, key))
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::RemoveDownload(id)))
-                if ctx.profile.has_premium::<E>() && self.ipc_key.is_some() =>
+                if ctx.profile.has_feature::<E>(|features| features.downloads)
+                    && self.ipc_key.is_some() =>
             {
                 let key = self.ipc_key.as_ref().unwrap();
                 Effects::one(remove_download::<E>(&self.selected.transport_url, id, key))

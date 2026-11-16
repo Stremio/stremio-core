@@ -19,7 +19,8 @@ mod model {
     use stremio_core::types::content_settings::{ContentSettings, ContentSettingsKey};
     use stremio_core::types::profile::UserId;
     use stremio_core::types::{
-        events::Events, notifications::NotificationItem, resource::MetaItemId,
+        events::Events, notifications::NotificationItem, remote_config::RemoteConfig,
+        resource::MetaItemId,
     };
 
     use crate::env::WebEnv;
@@ -44,6 +45,7 @@ mod model {
         pub events: &'a Events,
         pub streaming_server_urls: Vec<StreamingServerUrlItem>,
         pub user_profiles: Vec<SerializedUserProfile>,
+        pub remote_config: &'a RemoteConfig,
     }
 
     #[derive(Serialize)]
@@ -82,6 +84,7 @@ mod model {
         pub name: String,
         pub has_pin: bool,
         pub can_manage_addons: bool,
+        pub locked: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub is_master: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,8 +117,18 @@ mod model {
         #[serde(flatten)]
         profile: &'a stremio_core::types::profile::Profile,
         has_premium: bool,
+        features: Features,
         #[serde(skip_serializing_if = "Option::is_none")]
         auth: Option<Auth<'a>>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Features {
+        profiles: bool,
+        catalog_weights: bool,
+        stream_presets: bool,
+        downloads: bool,
     }
 
     #[derive(Serialize)]
@@ -138,6 +151,20 @@ mod model {
                 profile: Profile {
                     profile: &ctx.profile,
                     has_premium: ctx.profile.has_premium::<WebEnv>(),
+                    features: Features {
+                        profiles: ctx
+                            .profile
+                            .has_feature::<WebEnv>(|features| features.profiles > 1),
+                        catalog_weights: ctx
+                            .profile
+                            .has_feature::<WebEnv>(|features| features.catalog_weights),
+                        stream_presets: ctx
+                            .profile
+                            .has_feature::<WebEnv>(|features| features.stream_presets),
+                        downloads: ctx
+                            .profile
+                            .has_feature::<WebEnv>(|features| features.downloads),
+                    },
                     auth: ctx.profile.auth.as_ref().map(|auth| Auth {
                         key: auth.key.clone(),
                         user: User {
@@ -217,6 +244,7 @@ mod model {
                     .sorted_by(|a, b| Ord::cmp(&a.mtime, &b.mtime))
                     .collect(),
                 user_profiles: derive_user_profiles_from_ctx(ctx),
+                remote_config: &ctx.remote_config,
             }
         }
     }
@@ -258,6 +286,7 @@ mod model {
                         .unwrap_or_else(|| "Profile".to_string()),
                     has_pin: profile_data.has_pin.unwrap_or(false),
                     can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
+                    locked: profile_data.locked.unwrap_or(false),
                     is_master: Some(is_master),
                     selected: Some(is_selected),
                     avatar: profile_data.avatar,

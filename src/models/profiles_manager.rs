@@ -431,6 +431,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                                 existing.name = new_profile.name.clone();
                                 existing.has_pin = new_profile.has_pin;
                                 existing.can_manage_addons = new_profile.can_manage_addons;
+                                existing.locked = new_profile.locked;
                                 existing.avatar = new_profile.avatar;
                                 existing.gravatar = new_profile.gravatar.clone();
                                 existing.is_master = new_profile.is_master;
@@ -509,6 +510,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                             existing.name = new_profile.name.clone();
                             existing.has_pin = new_profile.has_pin;
                             existing.can_manage_addons = new_profile.can_manage_addons;
+                            existing.locked = new_profile.locked;
                             existing.avatar = new_profile.avatar;
                             existing.gravatar = new_profile.gravatar.clone();
                             existing.is_master = new_profile.is_master;
@@ -613,6 +615,7 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                     .unwrap_or_else(|| "Profile".to_string()),
                 has_pin: profile_data.has_pin.unwrap_or(false),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
+                locked: profile_data.locked.unwrap_or(false),
                 avatar: profile_data.avatar.clone(),
                 gravatar: profile_data.gravatar.clone(),
                 is_master: Some(is_master),

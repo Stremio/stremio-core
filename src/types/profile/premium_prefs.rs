@@ -18,6 +18,8 @@ pub struct ProfileData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_manage_addons: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gravatar: Option<String>,
@@ -31,6 +33,8 @@ pub struct UserProfile {
     pub name: String,
     pub has_pin: bool,
     pub can_manage_addons: bool,
+    #[serde(default)]
+    pub locked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
