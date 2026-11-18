@@ -19,7 +19,7 @@ use crate::{
             CatalogWeight, CatalogWeights, ContentSettings, ContentSettingsBucket,
             ContentSettingsGroup, ContentSettingsKey,
         },
-        profile::{Auth, AuthKey, PremiumPrefs, Profile, User, UserId},
+        profile::{Auth, AuthKey, PremiumPrefs, Profile, User, UserFeatures, UserId},
         True,
     },
     unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, STATES, STORAGE},
@@ -495,6 +495,112 @@ fn test_update_content_visibility_premium_user() {
     );
 
     // Second dispatch removed - can't run TestEnv::run_with_runtime twice in same function
+}
+
+fn board_hidden_after_hide_action(features: Option<UserFeatures>) -> bool {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &create_board_addon(),
+        &create_board_addon().manifest.catalogs[0],
+    ));
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("free_user".to_string())));
+    content_settings.add(
+        board_key.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let profile = Profile {
+        auth: Some(Auth {
+            key: AuthKey("free_auth_key".to_owned()),
+            user: User {
+                id: "free_user".into(),
+                email: "free@example.com".to_owned(),
+                features,
+                ..Default::default()
+            },
+        }),
+        addons: vec![create_board_addon()],
+        ..Default::default()
+    };
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile,
+                content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime, board_key) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::UpdateContentVisibility {
+                    key: board_key.clone(),
+                    state: false,
+                }),
+            })
+        }),
+    );
+
+    let runtime = runtime.read().unwrap();
+    let model = runtime.model().unwrap();
+    model.ctx.content_settings.get(board_key).unwrap().hidden
+}
+
+#[test]
+fn test_update_content_visibility_follows_catalog_weights_feature() {
+    assert!(
+        !board_hidden_after_hide_action(None),
+        "a free account without the feature can't change content settings"
+    );
+    assert!(
+        board_hidden_after_hide_action(Some(UserFeatures {
+            profiles: 1,
+            catalog_weights: true,
+            stream_presets: false,
+            downloads: false,
+        })),
+        "a free account with the feature unlocked by the API can change content settings"
+    );
 }
 
 #[test]

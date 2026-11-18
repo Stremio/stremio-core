@@ -1,4 +1,5 @@
 use crate::constants::STREAMING_SERVER_URL;
+use crate::types::addon::ResourceRequest;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -58,6 +59,8 @@ pub struct Settings {
     pub profile_lock_timeout: Option<u32>,
     #[serde(default)]
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub board_spotlight: BoardSpotlight,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +80,24 @@ impl Default for AppearanceSettings {
         AppearanceSettings {
             navigation_style: "standard".to_owned(),
             continue_watching_style: default_continue_watching_style(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BoardSpotlight {
+    pub enabled: bool,
+    pub catalogs: Vec<ResourceRequest>,
+    pub show_catalog_rows: bool,
+}
+
+impl Default for BoardSpotlight {
+    fn default() -> Self {
+        BoardSpotlight {
+            enabled: false,
+            catalogs: vec![],
+            show_catalog_rows: true,
         }
     }
 }
@@ -134,6 +155,7 @@ impl Default for Settings {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
+            board_spotlight: BoardSpotlight::default(),
         }
     }
 }

@@ -20,11 +20,12 @@ use crate::runtime::msg::{Action, ActionLoad, ActionPlayer, Event, Internal, Msg
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx};
 use crate::types::addon::{AggrRequest, Descriptor, ExtraExt, ResourcePath, ResourceRequest};
 use crate::types::api::{
-    fetch_api, APIRequest, APIResult, SeekLog, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
+    fetch_api, APIRequest, APIResult, GetVideoInfoRequest, GetVideoInfoResponse,
+    PutVideoInfoRequest, SeekLog, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
     SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::player::{IntroData, IntroOutro};
+use crate::types::player::{IntroData, IntroOutro, VideoInfo, VideoParams};
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::rating::{Rating, RatingSendRequest, RatingSendResponse};
 use crate::types::resource::{
@@ -70,17 +71,6 @@ pub struct AnalyticsContext {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct VideoParams {
-    /// Opensubtitles hash usually retrieved from a streaming server endpoint.
-    ///
-    /// It's used for requesting subtitles from Opensubtitles.
-    pub hash: Option<String>,
-    pub size: Option<u64>,
-    pub filename: Option<String>,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
 pub struct Selected {
     pub stream: Stream,
     pub stream_request: Option<ResourceRequest>,
@@ -102,6 +92,7 @@ pub struct LiveChannel {
 pub struct Player {
     pub selected: Option<Selected>,
     pub video_params: Option<VideoParams>,
+    pub video_info: Option<Loadable<VideoInfo, EnvError>>,
     pub meta_item: Option<ResourceLoadable<MetaItem>>,
     pub subtitles: Vec<ResourceLoadable<Vec<Subtitles>>>,
     pub next_video: Option<Video>,
@@ -832,6 +823,32 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     )
                     .join(library_item_effects)
             }
+            Msg::Action(Action::Player(ActionPlayer::PutVideoInfo { params, info })) => {
+                let effects = match ctx.profile.auth_key() {
+                    Some(auth_key) => match params.as_ref().or(self.video_params.as_ref()) {
+                        Some(params) => {
+                            Effects::one(push_video_info_to_api::<E>(auth_key, params, info))
+                        }
+                        None => Effects::none(),
+                    },
+                    None => Effects::none(),
+                };
+
+                effects.unchanged()
+            }
+            Msg::Action(Action::Player(ActionPlayer::GetVideoInfo { params })) => {
+                let effects = match ctx.profile.auth_key() {
+                    Some(auth_key) => match params.as_ref().or(self.video_params.as_ref()) {
+                        Some(params) => {
+                            Effects::one(get_video_info_from_api::<E>(auth_key, params))
+                        }
+                        None => Effects::none(),
+                    },
+                    None => Effects::none(),
+                };
+
+                effects.unchanged()
+            }
             Msg::Action(Action::Player(ActionPlayer::Ended)) if self.selected.is_some() => {
                 let stop_event_effects = player_event_effects::<E>(
                     &ctx.profile.addons,
@@ -1107,6 +1124,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 );
 
                 skip_gaps_effects.join(intro_outro_effects)
+            }
+            Msg::Internal(Internal::GetVideoInfoResult(_request, result)) => {
+                let video_info_next = match result.to_owned() {
+                    Ok(response) => Loadable::Ready(response),
+                    Err(err) => Loadable::Err(err),
+                };
+
+                eq_update(&mut self.video_info, Some(video_info_next))
             }
             Msg::Internal(Internal::ProfileChanged) => {
                 if let Some(analytics_context) = &mut self.analytics_context {
@@ -1836,6 +1861,56 @@ fn get_skip_gaps<E: Env + 'static>(skip_gaps_request: SkipGapsRequest) -> Effect
             .map(move |result: Result<SkipGapsResponse, CtxError>| {
                 Msg::Internal(Internal::SkipGapsResult(skip_gaps_request, result))
             })
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn push_video_info_to_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    video_params: &VideoParams,
+    video_info: &VideoInfo,
+) -> Effect {
+    let request = PutVideoInfoRequest {
+        auth_key: auth_key.clone(),
+        params: video_params.clone(),
+        info: video_info.clone(),
+    };
+
+    let api_request = APIRequest::PutVideoInfo(request.clone());
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, SuccessResponse>(&api_request)
+            .map_err(EnvError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(EnvError::Fetch(error.message)),
+            })
+            .map(move |result| Msg::Internal(Internal::PutVideoInfoResult(request, result)))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn get_video_info_from_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    video_params: &VideoParams,
+) -> Effect {
+    let request = GetVideoInfoRequest {
+        auth_key: auth_key.clone(),
+        params: video_params.clone(),
+    };
+
+    let api_request = APIRequest::GetVideoInfo(request.clone());
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, GetVideoInfoResponse>(&api_request)
+            .map_err(EnvError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(EnvError::Fetch(error.message)),
+            })
+            .map(move |result| Msg::Internal(Internal::GetVideoInfoResult(request, result)))
             .boxed_env(),
     )
     .into()

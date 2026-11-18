@@ -4,7 +4,9 @@ use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
 use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
+use crate::types::player::{VideoInfo, VideoParams};
 use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
+use crate::types::remote_config::ConfigEvent;
 use crate::types::resource::SeriesInfo;
 use crate::types::stream_presets::StreamPresetsMap;
 use chrono::{DateTime, Local};
@@ -113,13 +115,20 @@ pub enum APIRequest {
     /// Retrieve Skip gaps for Intro and Outro in movie series from the API
     #[serde(rename_all = "camelCase")]
     SkipGaps(SkipGapsRequest),
+    /// Put video info
+    #[serde(rename_all = "camelCase")]
+    PutVideoInfo(PutVideoInfoRequest),
+    /// Get video info
+    #[serde(rename_all = "camelCase")]
+    GetVideoInfo(GetVideoInfoRequest),
     #[serde(rename_all = "camelCase")]
     GetModal {
         date: DateTime<Local>,
     },
-    #[serde(rename_all = "camelCase")]
-    GetNotification {
-        date: DateTime<Local>,
+    GetGeo {},
+    ConfigEvents {
+        platform: String,
+        events: Vec<ConfigEvent>,
     },
     /// Create a new profile user
     #[serde(rename_all = "camelCase")]
@@ -227,6 +236,24 @@ pub struct SkipGapsRequest {
     pub duration: u64,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PutVideoInfoRequest {
+    pub auth_key: AuthKey,
+    #[serde(flatten)]
+    pub params: VideoParams,
+    #[serde(flatten)]
+    pub info: VideoInfo,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GetVideoInfoRequest {
+    pub auth_key: AuthKey,
+    #[serde(flatten)]
+    pub params: VideoParams,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveStreamPresetsRequest {
@@ -267,8 +294,11 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),
             APIRequest::SkipGaps { .. } => "getSkipGaps".to_owned(),
+            APIRequest::PutVideoInfo { .. } => "putVideoInfo".to_owned(),
+            APIRequest::GetVideoInfo { .. } => "getVideoInfo".to_owned(),
             APIRequest::GetModal { .. } => "getModal".to_owned(),
-            APIRequest::GetNotification { .. } => "getNotification".to_owned(),
+            APIRequest::GetGeo { .. } => "getGeo".to_owned(),
+            APIRequest::ConfigEvents { .. } => "configEvents".to_owned(),
             APIRequest::CreateProfile { .. } => "premiumPrefs/createProfile".to_owned(),
             APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
             APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),

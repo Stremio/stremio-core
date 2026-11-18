@@ -1,4 +1,6 @@
-use crate::types::profile::{AppearanceSettings, FrameRateMatchingStrategy, Settings};
+use crate::types::profile::{
+    AppearanceSettings, BoardSpotlight, FrameRateMatchingStrategy, Settings,
+};
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
 use url::Url;
@@ -55,11 +57,12 @@ fn settings() {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
+            board_spotlight: BoardSpotlight::default(),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 43,
+                len: 44,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -167,6 +170,19 @@ fn settings() {
             Token::U32(1),
             Token::Str("profileLockLastActivity"),
             Token::None,
+            Token::Str("boardSpotlight"),
+            Token::Struct {
+                name: "BoardSpotlight",
+                len: 3,
+            },
+            Token::Str("enabled"),
+            Token::Bool(false),
+            Token::Str("catalogs"),
+            Token::Seq { len: Some(0) },
+            Token::SeqEnd,
+            Token::Str("showCatalogRows"),
+            Token::Bool(true),
+            Token::StructEnd,
             Token::StructEnd,
         ],
     );
