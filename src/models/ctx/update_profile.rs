@@ -423,6 +423,10 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged()
             }
         }
+        Msg::Internal(Internal::ActiveProfileDataImported) => match profile.auth_key() {
+            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            _ => Effects::none().unchanged(),
+        },
         Msg::Internal(Internal::InstallAddon {
             addon,
             update_all_profiles,
