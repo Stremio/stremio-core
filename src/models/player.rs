@@ -2823,15 +2823,18 @@ mod tests {
     use crate::{
         models::{
             common::{Loadable, ResourceError, ResourceLoadable},
-            ctx::{CtxError, OtherError},
+            ctx::{Ctx, CtxError, OtherError},
         },
-        runtime::{msg::Action, Env, EnvError, EnvFutureExt, TryEnvFuture},
+        runtime::{
+            msg::{Action, ActionLoad, Internal, Msg},
+            Effects, Env, EnvError, EnvFutureExt, TryEnvFuture, UpdateWithCtx,
+        },
         types::{
             addon::{
                 Descriptor, DescriptorFlags, ExtraValue, Manifest, ResourcePath, ResourceRequest,
                 ResourceResponse,
             },
-            api::SupporterTokenResponse,
+            api::{APIError, SupporterTokenResponse},
             profile::{Auth, AuthKey, Profile, User},
             resource::{Stream, Subtitles},
         },
@@ -2842,8 +2845,9 @@ mod tests {
         supporter_subtitles_auto_sync, supporter_subtitles_auto_sync_defer,
         supporter_subtitles_auto_sync_language, supporter_subtitles_auto_sync_request,
         supporter_subtitles_auto_sync_result, supporter_subtitles_auto_sync_resume,
-        supporter_subtitles_clear, supporter_subtitles_replace_extra, Player, Selected,
-        SupporterSubtitles, SupporterSubtitlesAutoSync, VideoParams, OPEN_SUBTITLES_ADDON_ID,
+        supporter_subtitles_clear, supporter_subtitles_replace_extra,
+        supporter_subtitles_token_result, Player, Selected, SupporterSubtitles,
+        SupporterSubtitlesAutoSync, VideoParams, OPEN_SUBTITLES_ADDON_ID,
     };
 
     const VIDEO_DURATION_MS: u64 = 7_200_000;
@@ -2941,6 +2945,73 @@ mod tests {
             )),
             ..Default::default()
         }
+    }
+
+    fn press(profile: &Profile, supporter_subtitles: &mut SupporterSubtitles) -> Effects {
+        let (selected, video_params, subtitles) = playback();
+        supporter_subtitles_auto_sync::<TestEnv>(
+            profile,
+            Some(&selected),
+            Some(&video_params),
+            Some(VIDEO_DURATION_MS),
+            Some("eng".to_owned()),
+            &subtitles,
+            supporter_subtitles,
+        )
+    }
+
+    fn token_result(
+        profile: &Profile,
+        supporter_subtitles: &mut SupporterSubtitles,
+        result: Result<SupporterTokenResponse, CtxError>,
+    ) -> Effects {
+        let auto_sync = supporter_subtitles.auto_sync.clone().unwrap();
+        supporter_subtitles_token_result::<TestEnv>(
+            profile,
+            supporter_subtitles,
+            auto_sync.request_id,
+            &auto_sync.context,
+            profile.auth_key().unwrap(),
+            &result,
+        )
+    }
+
+    fn sync_result(
+        profile: &Profile,
+        supporter_subtitles: &mut SupporterSubtitles,
+        result: Result<ResourceResponse, CtxError>,
+    ) -> Effects {
+        let (_, _, mut subtitles) = playback();
+        let auto_sync = supporter_subtitles.auto_sync.clone().unwrap();
+        supporter_subtitles_auto_sync_result::<TestEnv>(
+            profile,
+            supporter_subtitles,
+            &mut subtitles,
+            auto_sync.request_id,
+            &auto_sync.context,
+            &result,
+        )
+    }
+
+    fn token_response(token: &str) -> Result<SupporterTokenResponse, CtxError> {
+        Ok(SupporterTokenResponse {
+            token: token.to_owned(),
+            expires_in: 600,
+        })
+    }
+
+    fn http_status(status: u16) -> Result<ResourceResponse, CtxError> {
+        Err(CtxError::from(EnvError::Fetch(format!(
+            "Unexpected HTTP status code {status}"
+        ))))
+    }
+
+    fn request(index: usize) -> (String, serde_json::Value) {
+        let requests = REQUESTS.read().unwrap();
+        (
+            requests[index].url.clone(),
+            serde_json::from_str(&requests[index].body).unwrap(),
+        )
     }
 
     fn subtitle(id: &str, url: &str) -> Subtitles {
@@ -3824,5 +3895,223 @@ mod tests {
         assert!(items
             .iter()
             .all(|subtitle| subtitle.sub_group.is_none() && subtitle.sub_group_offset.is_none()));
+    }
+
+    #[test]
+    fn supporter_subtitles_auto_sync_fetches_and_reuses_a_supporter_token() {
+        let _test_env_guard = TestEnv::reset().expect("test env should lock");
+        *FETCH_HANDLER.write().unwrap() = Box::new(pending_fetch);
+        let profile = premium_profile(true);
+        let mut supporter_subtitles = SupporterSubtitles::default();
+
+        assert_eq!(press(&profile, &mut supporter_subtitles).len(), 1);
+        assert_eq!(
+            request(0),
+            (
+                "https://api.strem.io/api/supporterToken".to_owned(),
+                json!({
+                    "type": "SupporterToken",
+                    "authKey": "auth-key",
+                    "audience": "subsync",
+                })
+            )
+        );
+
+        assert_eq!(
+            token_result(
+                &profile,
+                &mut supporter_subtitles,
+                token_response("token-1")
+            )
+            .len(),
+            1
+        );
+        let (url, body) = request(1);
+        assert_eq!(url, "https://opensubtitles.example/subsync");
+        assert_eq!(body["extra"]["supporterToken"], "token-1");
+        assert!(body["extra"].get("authKey").is_none());
+
+        let empty = Ok(ResourceResponse::Subtitles { subtitles: vec![] });
+        sync_result(&profile, &mut supporter_subtitles, empty.clone());
+        supporter_subtitles.token.as_mut().unwrap().2 = TestEnv::now() - Duration::seconds(539);
+        assert_eq!(press(&profile, &mut supporter_subtitles).len(), 1);
+        let (url, body) = request(2);
+        assert_eq!(url, "https://opensubtitles.example/subsync");
+        assert_eq!(body["extra"]["supporterToken"], "token-1");
+
+        sync_result(&profile, &mut supporter_subtitles, empty);
+        supporter_subtitles.token.as_mut().unwrap().2 = TestEnv::now() - Duration::seconds(540);
+        assert_eq!(press(&profile, &mut supporter_subtitles).len(), 1);
+        assert_eq!(request(3).0, "https://api.strem.io/api/supporterToken");
+        assert_eq!(REQUESTS.read().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn supporter_subtitles_auto_sync_refetches_the_token_once_when_rejected() {
+        let _test_env_guard = TestEnv::reset().expect("test env should lock");
+        *FETCH_HANDLER.write().unwrap() = Box::new(pending_fetch);
+        let profile = premium_profile(true);
+        let mut supporter_subtitles = supporter_subtitles_with_token();
+
+        press(&profile, &mut supporter_subtitles);
+        assert_eq!(request(0).1["extra"]["supporterToken"], "supporter-token");
+
+        let refetch = sync_result(&profile, &mut supporter_subtitles, http_status(403));
+        assert_eq!(refetch.len(), 1);
+        assert!(supporter_subtitles.token.is_none());
+        assert!(supporter_subtitles
+            .auto_sync
+            .as_ref()
+            .unwrap()
+            .result
+            .is_loading());
+        assert_eq!(request(1).0, "https://api.strem.io/api/supporterToken");
+
+        token_result(
+            &profile,
+            &mut supporter_subtitles,
+            token_response("token-2"),
+        );
+        let (url, body) = request(2);
+        assert_eq!(url, "https://opensubtitles.example/subsync");
+        assert_eq!(body["extra"]["supporterToken"], "token-2");
+
+        let rejected = sync_result(&profile, &mut supporter_subtitles, http_status(401));
+        assert!(rejected.is_empty());
+        assert!(rejected.has_changed);
+        assert_eq!(
+            supporter_subtitles.auto_sync.as_ref().unwrap().result.err(),
+            http_status(401).err().as_ref()
+        );
+        assert_eq!(REQUESTS.read().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn supporter_subtitles_auto_sync_reports_a_failed_token_fetch() {
+        let _test_env_guard = TestEnv::reset().expect("test env should lock");
+        *FETCH_HANDLER.write().unwrap() = Box::new(pending_fetch);
+        let profile = premium_profile(true);
+        let mut supporter_subtitles = SupporterSubtitles::default();
+        let no_payment = CtxError::from(APIError {
+            message: "NO_PAYMENT".to_owned(),
+            code: 4,
+        });
+
+        press(&profile, &mut supporter_subtitles);
+        let effects = token_result(&profile, &mut supporter_subtitles, Err(no_payment.clone()));
+
+        assert!(effects.is_empty());
+        assert!(effects.has_changed);
+        assert_eq!(
+            supporter_subtitles.auto_sync.as_ref().unwrap().result.err(),
+            Some(&no_payment)
+        );
+        assert!(supporter_subtitles.token.is_none());
+        assert_eq!(REQUESTS.read().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn supporter_subtitles_token_is_only_sent_under_the_auth_key_it_was_fetched_with() {
+        let _test_env_guard = TestEnv::reset().expect("test env should lock");
+        *FETCH_HANDLER.write().unwrap() = Box::new(pending_fetch);
+        let mut other_profile = premium_profile(true);
+        other_profile.auth.as_mut().unwrap().key = AuthKey("other-auth-key".to_owned());
+        let mut player = Player {
+            supporter_subtitles: supporter_subtitles_with_token(),
+            ..Default::default()
+        };
+
+        UpdateWithCtx::<TestEnv>::update(
+            &mut player,
+            &Msg::Internal(Internal::ProfileChanged),
+            &Ctx {
+                profile: other_profile.clone(),
+                ..Default::default()
+            },
+        );
+        press(&other_profile, &mut player.supporter_subtitles);
+        let (url, body) = request(0);
+        assert_eq!(url, "https://api.strem.io/api/supporterToken");
+        assert_eq!(body["authKey"], "other-auth-key");
+
+        let pending = player.supporter_subtitles.auto_sync.clone().unwrap();
+        let previous_account_reply = supporter_subtitles_token_result::<TestEnv>(
+            &other_profile,
+            &mut player.supporter_subtitles,
+            pending.request_id,
+            &pending.context,
+            &AuthKey("auth-key".to_owned()),
+            &token_response("previous-account-token"),
+        );
+        assert!(previous_account_reply.is_empty());
+        assert_eq!(
+            player.supporter_subtitles.token.as_ref().unwrap().1.token,
+            "supporter-token"
+        );
+        let other_request_reply = supporter_subtitles_token_result::<TestEnv>(
+            &other_profile,
+            &mut player.supporter_subtitles,
+            pending.request_id + 1,
+            &pending.context,
+            &AuthKey("other-auth-key".to_owned()),
+            &token_response("other-request-token"),
+        );
+        assert!(other_request_reply.is_empty());
+        assert_eq!(
+            player.supporter_subtitles.token.as_ref().unwrap().1.token,
+            "other-request-token"
+        );
+        assert_eq!(REQUESTS.read().unwrap().len(), 1);
+
+        token_result(
+            &other_profile,
+            &mut player.supporter_subtitles,
+            token_response("other-account-token"),
+        );
+        let (url, body) = request(1);
+        assert_eq!(url, "https://opensubtitles.example/subsync");
+        assert_eq!(body["extra"]["supporterToken"], "other-account-token");
+        assert_eq!(
+            player.supporter_subtitles.token.as_ref().unwrap().0,
+            AuthKey("other-auth-key".to_owned())
+        );
+    }
+
+    #[test]
+    fn supporter_subtitles_token_survives_settings_changes_and_the_next_video() {
+        let _test_env_guard = TestEnv::reset().expect("test env should lock");
+        *FETCH_HANDLER.write().unwrap() = Box::new(pending_fetch);
+        let profile = premium_profile(true);
+        let ctx = Ctx {
+            profile: profile.clone(),
+            ..Default::default()
+        };
+        let mut player = Player {
+            supporter_subtitles: supporter_subtitles_with_token(),
+            ..Default::default()
+        };
+        let (selected, _, _) = playback();
+
+        UpdateWithCtx::<TestEnv>::update(
+            &mut player,
+            &Msg::Internal(Internal::ProfileChanged),
+            &ctx,
+        );
+        UpdateWithCtx::<TestEnv>::update(
+            &mut player,
+            &Msg::Action(Action::Load(ActionLoad::Player(Box::new(selected)))),
+            &ctx,
+        );
+        let requests_before_press = REQUESTS.read().unwrap().len();
+        press(&profile, &mut player.supporter_subtitles);
+
+        let requests = REQUESTS.read().unwrap();
+        assert_eq!(requests.len(), requests_before_press + 1);
+        assert!(requests
+            .iter()
+            .all(|request| !request.url.ends_with("/supporterToken")));
+        let body =
+            serde_json::from_str::<serde_json::Value>(&requests.last().unwrap().body).unwrap();
+        assert_eq!(body["extra"]["supporterToken"], "supporter-token");
     }
 }
