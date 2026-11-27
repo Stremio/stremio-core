@@ -49,6 +49,10 @@ pub fn update_library<E: Env + 'static>(
                 Effects::one(plan_sync_with_api::<E>(library, &auth.key)).unchanged();
             reset_effects.join(sync_effects)
         }
+        Msg::Internal(Internal::ActiveProfileDataImported) => match auth_key {
+            Some(auth_key) => Effects::one(plan_sync_with_api::<E>(library, auth_key)).unchanged(),
+            _ => Effects::none().unchanged(),
+        },
         Msg::Action(Action::Ctx(ActionCtx::AddToLibrary(meta_preview))) => {
             let prev_library_item = library.items.get(&meta_preview.id);
             let addon_events = match prev_library_item {
