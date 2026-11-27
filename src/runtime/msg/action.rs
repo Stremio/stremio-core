@@ -404,6 +404,21 @@ pub enum ActionSearch {
 }
 
 #[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "type")]
+pub enum ImportAccountTarget {
+    Existing {
+        profile_id: UserId,
+    },
+    New {
+        name: Option<String>,
+        pin: Option<String>,
+        avatar: Option<i32>,
+        gravatar_hash: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+}
+
+#[derive(Clone, Deserialize, Debug)]
 #[serde(tag = "action", content = "args")]
 pub enum ActionProfilesManager {
     /// Select a profile to view/edit
@@ -431,6 +446,12 @@ pub enum ActionProfilesManager {
 
     /// Delete a profile
     DeleteProfile { profile_id: UserId },
+
+    /// Import another account into a profile (master only)
+    ImportAccount {
+        source: AuthRequest,
+        target: ImportAccountTarget,
+    },
 
     /// Install addon for a specific profile (master only)
     InstallAddonForProfile {

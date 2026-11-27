@@ -10,9 +10,9 @@ use crate::runtime::EnvError;
 use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
 use crate::types::api::{
     APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse, GetModalResponse,
-    GetVideoInfoRequest, GetVideoInfoResponse, LinkCodeResponse, LinkDataResponse,
-    ProfilesAddonsResponse, PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
-    SuccessResponse, SupporterTokenResponse,
+    GetVideoInfoRequest, GetVideoInfoResponse, ImportAccountResponse, LinkCodeResponse,
+    LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest,
+    SkipGapsResponse, SuccessResponse, SupporterTokenResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
 use crate::types::profile::{Auth, AuthKey, Profile, Settings, User};
@@ -227,6 +227,10 @@ pub enum Internal {
         request: APIRequest,
         result: Result<User, CtxError>,
     },
+    /// Result for importing another account into a profile
+    ImportAccountResult(Result<ImportAccountResponse, CtxError>),
+    /// The active profile received imported data and must pull it
+    ActiveProfileDataImported,
     /// Internal to core, sends the watched update when needed:
     /// Mark video as watched
     /// Mark Season as watched (meta item)

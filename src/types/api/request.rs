@@ -190,6 +190,26 @@ pub enum APIRequest {
     GetProfilesAddons {
         auth_key: AuthKey,
     },
+    /// Import another account into an existing or a new profile (master only)
+    #[serde(rename_all = "camelCase")]
+    ImportAccount {
+        auth_key: AuthKey,
+        source_auth_key: AuthKey,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile_id: Option<UserId>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        new_profile: Option<ImportAccountNewProfile>,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountNewProfile {
+    pub name: Option<String>,
+    pub pin: Option<String>,
+    pub avatar: Option<i32>,
+    pub gravatar_hash: Option<String>,
+    pub can_manage_addons: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -314,6 +334,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
                 "premiumPrefs/saveProfileCatalogWeights".to_owned()
             }
             APIRequest::GetProfilesAddons { .. } => "premiumPrefs/getProfilesAddons".to_owned(),
+            APIRequest::ImportAccount { .. } => "premiumPrefs/importAccount".to_owned(),
         }
     }
     fn query(&self) -> Option<String> {
@@ -491,7 +512,7 @@ mod tests {
     use serde_json::json;
 
     use crate::types::{
-        api::{APIRequest, FetchRequestParams, SkipGapsRequest},
+        api::{APIRequest, FetchRequestParams, ImportAccountNewProfile, SkipGapsRequest},
         profile::{AuthKey, UserId},
         resource::SeriesInfo,
     };
@@ -567,5 +588,36 @@ mod tests {
         })
         .unwrap();
         assert_eq!(update["gravatarHash"], json!(""));
+    }
+
+    #[test]
+    fn import_account_request_serializes_one_target() {
+        let existing = serde_json::to_value(APIRequest::ImportAccount {
+            auth_key: AuthKey("auth".to_owned()),
+            source_auth_key: AuthKey("source".to_owned()),
+            profile_id: Some(UserId("profile".to_owned())),
+            new_profile: None,
+        })
+        .unwrap();
+        assert_eq!(existing["sourceAuthKey"], json!("source"));
+        assert_eq!(existing["profileId"], json!("profile"));
+        assert!(existing.get("newProfile").is_none());
+
+        let new = serde_json::to_value(APIRequest::ImportAccount {
+            auth_key: AuthKey("auth".to_owned()),
+            source_auth_key: AuthKey("source".to_owned()),
+            profile_id: None,
+            new_profile: Some(ImportAccountNewProfile {
+                name: Some("Imported".to_owned()),
+                pin: None,
+                avatar: None,
+                gravatar_hash: Some("hash".to_owned()),
+                can_manage_addons: Some(true),
+            }),
+        })
+        .unwrap();
+        assert!(new.get("profileId").is_none());
+        assert_eq!(new["newProfile"]["gravatarHash"], json!("hash"));
+        assert_eq!(new["newProfile"]["canManageAddons"], json!(true));
     }
 }
