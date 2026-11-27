@@ -382,7 +382,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 43,
+                len: 44,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -484,6 +484,19 @@ impl DefaultTokens for Settings {
             Token::U32(0),
             Token::Str("profileLockLastActivity"),
             Token::None,
+            Token::Str("boardSpotlight"),
+            Token::Struct {
+                name: "BoardSpotlight",
+                len: 3,
+            },
+            Token::Str("enabled"),
+            Token::Bool(false),
+            Token::Str("catalogs"),
+            Token::Seq { len: Some(0) },
+            Token::SeqEnd,
+            Token::Str("showCatalogRows"),
+            Token::Bool(true),
+            Token::StructEnd,
             Token::StructEnd,
         ]
     }

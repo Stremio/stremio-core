@@ -6,15 +6,14 @@ use url::Url;
 use crate::{
     models::{
         addon_details::Selected as AddonDetailsSelected,
-        calendar::Selected as CalendarSelected,
+        board_catalogs::Selected as BoardCatalogsSelected, calendar::Selected as CalendarSelected,
         catalog_with_filters::Selected as CatalogWithFiltersSelected,
         catalogs_with_extra::Selected as CatalogsWithExtraSelected,
         installed_addons_with_filters::Selected as InstalledAddonsWithFiltersSelected,
         library_by_type::Selected as LibraryByTypeSelected,
         library_with_filters::Selected as LibraryWithFiltersSelected,
         live_tv_guide::Selected as LiveTvGuideSelected,
-        meta_details::Selected as MetaDetailsSelected,
-        player::{Selected as PlayerSelected, VideoParams},
+        meta_details::Selected as MetaDetailsSelected, player::Selected as PlayerSelected,
         profiles_manager::Selected as ProfilesManagerSelected,
     },
     types::{
@@ -22,10 +21,10 @@ use crate::{
         api::AuthRequest,
         content_settings::{CatalogWeights, ContentSettingsKey},
         library::LibraryItemId,
-        player::{AudioPreference, SubtitlePreference, VideoScale},
+        player::{VideoInfo, VideoParams},
         profile::{AuthKey, Password, Settings as ProfileSettings, UserId},
         rating::Rating,
-        resource::{MetaItemId, MetaItemPreview, Video},
+        resource::{MetaItemId, MetaItemPreview, Stream, Video},
         streaming_server::{
             Settings as StreamingServerSettings,
             StatisticsRequest as StreamingServerStatisticsRequest,
@@ -122,7 +121,7 @@ pub enum ActionCtx {
     PullNotifications,
     /// Push content settings to API
     PushContentSettingsToAPI,
-    /// Make request to api to get events modal and notification
+    /// Make request to api to get the events modal
     GetEvents,
     /// Dismiss an event by id, either a Modal or Notification
     DismissEvent(String),
@@ -143,6 +142,18 @@ pub enum ActionCtx {
         profile_id: Option<UserId>,
         pin: Option<String>,
     },
+    RemoteConfig(ActionRemoteConfig),
+}
+
+#[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "action", content = "args")]
+pub enum ActionRemoteConfig {
+    Pull,
+    NotificationShown(String),
+    NotificationAction { id: String, button: String },
+    DismissNotification(String),
+    ExperimentExposed(String),
+    ExperimentEvent { id: String, event: String },
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -209,6 +220,8 @@ pub enum ActionMetaDetails {
     /// `time` is in milliseconds.
     #[serde(rename_all = "camelCase")]
     ExternalPlayerProgressChanged { time: u64 },
+    /// Records the given [`Stream`] as the last used one after opening it in an external player.
+    ExternalPlayerStreamOpened(Stream),
     /// Rate the current meta item
     Rate(Option<Rating>),
 }
@@ -286,19 +299,6 @@ pub enum ActionPlayer {
     StreamStateChanged {
         state: StreamItemState,
     },
-    /// Updates the audio preference for the current Player session.
-    AudioPreferenceChanged {
-        preference: AudioPreference,
-    },
-    /// Updates the subtitle preference for the current Player session.
-    SubtitlePreferenceChanged {
-        preference: SubtitlePreference,
-    },
-    /// Updates the video scale for the current Player session.
-    #[serde(rename_all = "camelCase")]
-    VideoScaleChanged {
-        video_scale: VideoScale,
-    },
     /// Seek performed by the user when using the seekbar or
     /// the shortcuts for seeking.
     ///
@@ -343,6 +343,16 @@ pub enum ActionPlayer {
     MarkVideoAsWatched(Video, bool),
     /// Mark all videos from given season as watched
     MarkSeasonAsWatched(u32, bool),
+    PutVideoInfo {
+        #[serde(flatten)]
+        params: Option<VideoParams>,
+        #[serde(flatten)]
+        info: VideoInfo,
+    },
+    GetVideoInfo {
+        #[serde(flatten)]
+        params: Option<VideoParams>,
+    },
 }
 
 #[derive(Clone, Default, Deserialize, Debug)]
@@ -358,6 +368,7 @@ pub struct SupporterSubtitlesAutoSyncArgs {
 /// Action to load a specific Model.
 pub enum ActionLoad {
     AddonDetails(AddonDetailsSelected),
+    BoardCatalogs(BoardCatalogsSelected),
     CatalogWithFilters(Option<CatalogWithFiltersSelected>),
     /// Guide-aware clients delegate EPG content to LiveTvGuide while retaining filters.
     CatalogWithFiltersSelection(Option<CatalogWithFiltersSelected>),

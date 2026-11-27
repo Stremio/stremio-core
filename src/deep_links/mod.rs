@@ -1,4 +1,5 @@
 use chrono::NaiveDate;
+use once_cell::sync::Lazy;
 use percent_encoding::utf8_percent_encode;
 use regex::Regex;
 use serde::Serialize;
@@ -78,13 +79,14 @@ fn magnet_url_from_raw(stream: &Stream) -> Option<String> {
     }
 }
 
-fn infuse_open_player_link(
+fn x_callback_open_player(
+    player_type: &str,
     streaming_url: &str,
     success_url: &str,
     error_url: &str,
     position: Option<u64>,
     filename: Option<&str>,
-) -> String {
+) -> OpenPlayerLink {
     let success_url = utf8_percent_encode(success_url, URI_COMPONENT_ENCODE_SET);
     let error_url = utf8_percent_encode(error_url, URI_COMPONENT_ENCODE_SET);
     let url_encoded = utf8_percent_encode(streaming_url, URI_COMPONENT_ENCODE_SET);
@@ -93,30 +95,19 @@ fn infuse_open_player_link(
         .unwrap_or_default();
 
     let mut url = format!(
-        "infuse://x-callback-url/play?x-success={success_url}&x-error={error_url}&url={url_encoded}{position}"
+        "{player_type}://x-callback-url/play?x-success={success_url}&x-error={error_url}&url={url_encoded}{position}"
     );
 
     if let Some(filename) = filename.filter(|filename| !filename.is_empty()) {
         let filename_encoded = utf8_percent_encode(filename, URI_COMPONENT_ENCODE_SET);
         url.push_str(&format!("&filename={filename_encoded}"));
     }
-    url
-}
-
-fn infuse_open_player(
-    streaming_url: &str,
-    success_url: &str,
-    error_url: &str,
-    position: Option<u64>,
-    filename: Option<&str>,
-) -> OpenPlayerLink {
-    let link = infuse_open_player_link(streaming_url, success_url, error_url, position, filename);
-
+    let is_infuse = player_type == "infuse";
     OpenPlayerLink {
-        ios: Some(link.clone()),
-        macos: Some(link.clone()),
-        visionos: Some(link.clone()),
-        tvos: Some(link),
+        ios: is_infuse.then(|| url.clone()),
+        macos: is_infuse.then(|| url.clone()),
+        visionos: is_infuse.then(|| url.clone()),
+        tvos: Some(url),
         ..Default::default()
     }
 }
@@ -157,13 +148,13 @@ impl From<(&Stream<ConvertedStreamSource>, Option<&Url>, &Settings)> for Externa
             &Settings,
         ),
     ) -> Self {
-        let http_regex = Regex::new(r"https?://").unwrap();
+        static HTTP_SCHEME: Lazy<Regex> = Lazy::new(|| Regex::new(r"https?://").unwrap());
 
         let stream_urls = StreamUrls::new(stream.clone(), streaming_server_url);
         let download = stream_urls.download_url.as_ref().map(ToString::to_string);
         let magnet = stream_urls.magnet_url.as_ref().map(ToString::to_string);
-        let streaming = stream_urls.streaming_url.clone();
-        let playlist = stream_urls.m3u_data_uri.clone();
+        let streaming = stream_urls.streaming_url;
+        let playlist = stream_urls.m3u_data_uri;
         let file_name = playlist.as_ref().map(|_| "playlist.m3u".to_owned());
 
         let open_player = match &streaming {
@@ -175,7 +166,7 @@ impl From<(&Stream<ConvertedStreamSource>, Option<&Url>, &Settings)> for Externa
                     "choose" => Some(OpenPlayerLink {
                         android: Some(format!(
                             "{}#Intent;type=video/any;scheme=https;end",
-                            http_regex.replace(url.as_str(), "intent://"),
+                            HTTP_SCHEME.replace(url.as_str(), "intent://"),
                         )),
                         ..Default::default()
                     }),
@@ -184,7 +175,7 @@ impl From<(&Stream<ConvertedStreamSource>, Option<&Url>, &Settings)> for Externa
                         visionos: Some(format!("vlc-x-callback://x-callback-url/stream?url={url_encoded}")),
                         android: Some(format!(
                             "{}#Intent;package=org.videolan.vlc;type=video;scheme=https;end",
-                            http_regex.replace(url.as_str(), "intent://"),
+                            HTTP_SCHEME.replace(url.as_str(), "intent://"),
                         )),
                         windows: Some(format!("vlc://{url}")),
                         ..Default::default()
@@ -192,23 +183,24 @@ impl From<(&Stream<ConvertedStreamSource>, Option<&Url>, &Settings)> for Externa
                     "mxplayer" => Some(OpenPlayerLink {
                         android: Some(format!(
                             "{}#Intent;package=com.mxtech.videoplayer.ad;type=video;scheme=https;end",
-                            http_regex.replace(url.as_str(), "intent://"),
+                            HTTP_SCHEME.replace(url.as_str(), "intent://"),
                         )),
                         ..Default::default()
                     }),
                     "justplayer" => Some(OpenPlayerLink {
                         android: Some(format!(
                             "{}#Intent;package=com.brouken.player;type=video;scheme=https;end",
-                            http_regex.replace(url.as_str(), "intent://"),
+                            HTTP_SCHEME.replace(url.as_str(), "intent://"),
                         )),
                         ..Default::default()
                     }),
                     "outplayer" => Some(OpenPlayerLink {
-                        ios: Some(http_regex.replace(url.as_str(), "outplayer://").to_string()),
-                        visionos: Some(http_regex.replace(url.as_str(), "outplayer://").to_string()),
+                        ios: Some(HTTP_SCHEME.replace(url.as_str(), "outplayer://").to_string()),
+                        visionos: Some(HTTP_SCHEME.replace(url.as_str(), "outplayer://").to_string()),
                         ..Default::default()
                     }),
-                    "infuse" => Some(infuse_open_player(
+                    "infuse" | "nativeplayer" => Some(x_callback_open_player(
+                        player_type,
                         url.as_str(),
                         "stremio:///player?externalPlayerSuccess=1",
                         "stremio:///player?externalPlayerSuccess=0",
@@ -355,7 +347,9 @@ impl From<(&LibraryItem, Option<&StreamsItem>, Option<&Url>, &Settings)> for Lib
             external_player: streams_item.map(|item| {
                 let mut external_player =
                     ExternalPlayerLink::from((&item.stream, streaming_server_url, settings));
-                if settings.player_type.as_deref() == Some("infuse") {
+                if let Some(player_type @ ("infuse" | "nativeplayer")) =
+                    settings.player_type.as_deref()
+                {
                     if let Some(streaming) = external_player.streaming.as_deref() {
                         let callback_url = format!(
                             "stremio:///detail/{}/{}/{}",
@@ -363,7 +357,8 @@ impl From<(&LibraryItem, Option<&StreamsItem>, Option<&Url>, &Settings)> for Lib
                             utf8_percent_encode(&item.meta_id, URI_COMPONENT_ENCODE_SET),
                             utf8_percent_encode(&item.video_id, URI_COMPONENT_ENCODE_SET)
                         );
-                        external_player.open_player = Some(infuse_open_player(
+                        external_player.open_player = Some(x_callback_open_player(
+                            player_type,
                             streaming,
                             &callback_url,
                             &callback_url,
@@ -645,21 +640,57 @@ impl
             &Settings,
         ),
     ) -> Self {
-        let callback_url = format!(
-            "stremio:///detail/{}/{}/{}",
-            utf8_percent_encode(&meta_request.path.r#type, URI_COMPONENT_ENCODE_SET),
-            utf8_percent_encode(&meta_request.path.id, URI_COMPONENT_ENCODE_SET),
-            utf8_percent_encode(&stream_request.path.id, URI_COMPONENT_ENCODE_SET)
-        );
+        StreamDeepLinks::from((
+            stream,
+            stream_request,
+            meta_request,
+            streaming_server_url,
+            settings,
+            None,
+        ))
+    }
+}
+
+impl
+    From<(
+        &Stream,
+        &ResourceRequest,
+        &ResourceRequest,
+        Option<&Url>,
+        &Settings,
+        Option<&LibraryItem>,
+    )> for StreamDeepLinks
+{
+    fn from(
+        (stream, stream_request, meta_request, streaming_server_url, settings, library_item): (
+            &Stream,
+            &ResourceRequest,
+            &ResourceRequest,
+            Option<&Url>,
+            &Settings,
+            Option<&LibraryItem>,
+        ),
+    ) -> Self {
         let mut external_player =
             ExternalPlayerLink::from((stream, streaming_server_url, settings));
-        if settings.player_type.as_deref() == Some("infuse") {
+        if let Some(player_type @ ("infuse" | "nativeplayer")) = settings.player_type.as_deref() {
             if let Some(streaming) = external_player.streaming.as_deref() {
-                external_player.open_player = Some(infuse_open_player(
+                let position = library_item
+                    .filter(|item| item.state.video_id.as_ref() == Some(&stream_request.path.id))
+                    .and_then(|item| item.state.time_offset.checked_div(1000))
+                    .filter(|position| *position > 0);
+                let callback_url = format!(
+                    "stremio:///detail/{}/{}/{}",
+                    utf8_percent_encode(&meta_request.path.r#type, URI_COMPONENT_ENCODE_SET),
+                    utf8_percent_encode(&meta_request.path.id, URI_COMPONENT_ENCODE_SET),
+                    utf8_percent_encode(&stream_request.path.id, URI_COMPONENT_ENCODE_SET)
+                );
+                external_player.open_player = Some(x_callback_open_player(
+                    player_type,
                     streaming,
                     &callback_url,
                     &callback_url,
-                    None,
+                    position,
                     stream.behavior_hints.filename.as_deref(),
                 ));
             }

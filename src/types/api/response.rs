@@ -12,6 +12,7 @@ use crate::types::{
     addon::Descriptor,
     content_settings::CatalogWeights,
     library::LibraryItem,
+    player::VideoInfo,
     profile::{AuthKey, User},
     True,
 };
@@ -142,6 +143,11 @@ pub struct GetNotificationResponse {
     pub external_url: Option<Url>,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub struct GeoResponse {
+    pub country: Option<String>,
+}
+
 /// API response for the [`LibraryItem`]s which skips invalid items
 /// when deserializing.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -210,6 +216,8 @@ pub struct ProfileDataEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_weights: Option<CatalogWeights>,
 }
+
+pub type GetVideoInfoResponse = VideoInfo;
 
 #[cfg(test)]
 mod test {
