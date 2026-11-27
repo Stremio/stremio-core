@@ -62,21 +62,24 @@ fn subtitles_with_label() {
 }
 
 #[test]
-fn subtitles_with_auto_sync_evidence() {
+fn subtitles_with_fonts() {
     assert_tokens(
         &Subtitles {
             id: "id".into(),
             lang: "eng".to_owned(),
             url: Url::parse("https://url").unwrap(),
             label: None,
-            sub_group: Some(0),
-            sub_group_offset: Some(-250),
-            fonts: vec![],
+            sub_group: None,
+            sub_group_offset: None,
+            fonts: vec![
+                Url::parse("https://example.com/font.ttf").unwrap(),
+                Url::parse("https://example.com/font.otf").unwrap(),
+            ],
         },
         &[
             Token::Struct {
                 name: "Subtitles",
-                len: 5,
+                len: 4,
             },
             Token::Str("id"),
             Token::Str("id"),
@@ -84,12 +87,11 @@ fn subtitles_with_auto_sync_evidence() {
             Token::Str("eng"),
             Token::Str("url"),
             Token::Str("https://url/"),
-            Token::Str("subGroup"),
-            Token::Some,
-            Token::U32(0),
-            Token::Str("subGroupOffset"),
-            Token::Some,
-            Token::I64(-250),
+            Token::Str("fonts"),
+            Token::Seq { len: Some(2) },
+            Token::Str("https://example.com/font.ttf"),
+            Token::Str("https://example.com/font.otf"),
+            Token::SeqEnd,
             Token::StructEnd,
         ],
     );
