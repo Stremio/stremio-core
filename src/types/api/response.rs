@@ -219,6 +219,13 @@ pub struct ProfileDataEntry {
 
 pub type GetVideoInfoResponse = VideoInfo;
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SupporterTokenResponse {
+    pub token: String,
+    pub expires_in: i64,
+}
+
 #[cfg(test)]
 mod test {
     use serde_json::json;

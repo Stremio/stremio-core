@@ -12,7 +12,7 @@ use crate::types::api::{
     APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse, GetModalResponse,
     GetVideoInfoRequest, GetVideoInfoResponse, LinkCodeResponse, LinkDataResponse,
     ProfilesAddonsResponse, PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
-    SuccessResponse,
+    SuccessResponse, SupporterTokenResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
 use crate::types::profile::{Auth, AuthKey, Profile, Settings, User};
@@ -196,6 +196,12 @@ pub enum Internal {
         u64,
         crate::models::player::SupporterSubtitlesAutoSyncContext,
         Result<ResourceResponse, CtxError>,
+    ),
+    SupporterSubtitlesTokenResult(
+        u64,
+        crate::models::player::SupporterSubtitlesAutoSyncContext,
+        AuthKey,
+        Result<SupporterTokenResponse, CtxError>,
     ),
     /// Result for PutVideoInfo request
     PutVideoInfoResult(PutVideoInfoRequest, Result<SuccessResponse, EnvError>),

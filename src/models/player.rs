@@ -25,7 +25,7 @@ use crate::types::addon::{
 use crate::types::api::{
     fetch_api, APIRequest, APIResult, GetVideoInfoRequest, GetVideoInfoResponse,
     PutVideoInfoRequest, SeekLog, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
-    SuccessResponse,
+    SuccessResponse, SupporterTokenResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem};
 use crate::types::player::{IntroData, IntroOutro, VideoInfo, VideoParams};
@@ -116,6 +116,9 @@ pub struct SupporterSubtitles {
     pub auto_sync: Option<SupporterSubtitlesAutoSync>,
     pending_auto_sync: Option<SupporterSubtitlesAutoSyncPending>,
     next_request_id: u64,
+    auto_sync_request: Option<ResourceRequest>,
+    token: Option<(AuthKey, SupporterTokenResponse, DateTime<Utc>)>,
+    token_refetched: bool,
 }
 
 impl SupporterSubtitles {
@@ -1283,11 +1286,25 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 request_id,
                 context,
                 result,
-            )) => supporter_subtitles_auto_sync_result(
+            )) => supporter_subtitles_auto_sync_result::<E>(
+                &ctx.profile,
                 &mut self.supporter_subtitles,
                 &mut self.subtitles,
                 *request_id,
                 context,
+                result,
+            ),
+            Msg::Internal(Internal::SupporterSubtitlesTokenResult(
+                request_id,
+                context,
+                auth_key,
+                result,
+            )) => supporter_subtitles_token_result::<E>(
+                &ctx.profile,
+                &mut self.supporter_subtitles,
+                *request_id,
+                context,
+                auth_key,
                 result,
             ),
             Msg::Internal(Internal::GetVideoInfoResult(_request, result)) => {
@@ -1809,6 +1826,8 @@ const SUPPORTER_SUBTITLES_POPULATE_GROUPS_SECONDS: &str = "5";
 const SUPPORTER_SUBTITLES_MAX_OFFSET_MS: i64 = 30_000;
 const SUPPORTER_SUBTITLES_OFFSET_STEP_MS: i64 = 250;
 const SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE: usize = 3;
+const SUPPORTER_TOKEN_AUDIENCE: &str = "subsync";
+const SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS: i64 = 60;
 
 fn supporter_subtitles_clear(
     supporter_subtitles: &mut SupporterSubtitles,
@@ -2034,7 +2053,7 @@ fn supporter_subtitles_auto_sync<E: Env + 'static>(
 fn supporter_subtitles_auto_sync_start<E: Env + 'static>(
     profile: &Profile,
     context: SupporterSubtitlesAutoSyncContext,
-    mut request: ResourceRequest,
+    request: ResourceRequest,
     supporter_subtitles: &mut SupporterSubtitles,
 ) -> Effects {
     supporter_subtitles.pending_auto_sync = None;
@@ -2042,16 +2061,34 @@ fn supporter_subtitles_auto_sync_start<E: Env + 'static>(
 
     match supporter_subtitles_auth_key::<E>(profile) {
         Ok(auth_key) => {
-            supporter_subtitles_replace_extra(&mut request.path.extra, "authKey", Some(auth_key.0));
             supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
                 request_id,
                 context: context.clone(),
                 result: Loadable::Loading,
             });
+            supporter_subtitles.auto_sync_request = Some(request);
+            supporter_subtitles.token_refetched = false;
 
-            Effects::one(get_supporter_subtitles_auto_sync::<E>(
-                request_id, context, request,
-            ))
+            let fresh_token = supporter_subtitles
+                .token
+                .as_ref()
+                .filter(|(token_auth_key, token, received_at)| {
+                    *token_auth_key == auth_key
+                        && (0..token
+                            .expires_in
+                            .saturating_sub(SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS))
+                            .contains(&(E::now() - *received_at).num_seconds())
+                })
+                .map(|(_, token, _)| token.token.clone());
+            match fresh_token {
+                Some(token) => supporter_subtitles_auto_sync_post::<E>(
+                    supporter_subtitles,
+                    request_id,
+                    context,
+                    token,
+                ),
+                None => Effects::one(get_supporter_token::<E>(auth_key, request_id, context)),
+            }
         }
         Err(error) => {
             supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
@@ -2059,6 +2096,66 @@ fn supporter_subtitles_auto_sync_start<E: Env + 'static>(
                 context,
                 result: Loadable::Err(error),
             });
+            Effects::none()
+        }
+    }
+}
+
+fn supporter_subtitles_auto_sync_post<E: Env + 'static>(
+    supporter_subtitles: &SupporterSubtitles,
+    request_id: u64,
+    context: SupporterSubtitlesAutoSyncContext,
+    token: String,
+) -> Effects {
+    let mut request = supporter_subtitles
+        .auto_sync_request
+        .clone()
+        .expect("validated supporter subtitle auto-sync request");
+    supporter_subtitles_replace_extra(&mut request.path.extra, "supporterToken", Some(token));
+
+    Effects::one(get_supporter_subtitles_auto_sync::<E>(
+        request_id, context, request,
+    ))
+}
+
+fn supporter_subtitles_token_result<E: Env + 'static>(
+    profile: &Profile,
+    supporter_subtitles: &mut SupporterSubtitles,
+    request_id: u64,
+    context: &SupporterSubtitlesAutoSyncContext,
+    auth_key: &AuthKey,
+    result: &Result<SupporterTokenResponse, CtxError>,
+) -> Effects {
+    if profile.auth_key() != Some(auth_key) {
+        return Effects::none().unchanged();
+    }
+    if let Ok(response) = result {
+        supporter_subtitles.token = Some((auth_key.clone(), response.clone(), E::now()));
+    }
+    if !matches!(
+        supporter_subtitles.auto_sync.as_ref(),
+        Some(auto_sync)
+            if auto_sync.request_id == request_id
+                && auto_sync.context == *context
+                && auto_sync.result.is_loading()
+    ) {
+        return Effects::none().unchanged();
+    }
+
+    match result {
+        Ok(response) => supporter_subtitles_auto_sync_post::<E>(
+            supporter_subtitles,
+            request_id,
+            context.clone(),
+            response.token.clone(),
+        )
+        .unchanged(),
+        Err(error) => {
+            let auto_sync = supporter_subtitles
+                .auto_sync
+                .as_mut()
+                .expect("validated supporter subtitle auto-sync request");
+            auto_sync.result = Loadable::Err(error.clone());
             Effects::none()
         }
     }
@@ -2131,7 +2228,8 @@ fn supporter_subtitles_auto_sync_language(
     }
 }
 
-fn supporter_subtitles_auto_sync_result(
+fn supporter_subtitles_auto_sync_result<E: Env + 'static>(
+    profile: &Profile,
     supporter_subtitles: &mut SupporterSubtitles,
     subtitles: &mut [ResourceLoadable<Vec<Subtitles>>],
     request_id: u64,
@@ -2146,6 +2244,26 @@ fn supporter_subtitles_auto_sync_result(
                 && auto_sync.result.is_loading()
     ) {
         return Effects::none().unchanged();
+    }
+
+    if let (Err(CtxError::Env(EnvError::Fetch(message))), false, Ok(auth_key)) = (
+        result,
+        supporter_subtitles.token_refetched,
+        supporter_subtitles_auth_key::<E>(profile),
+    ) {
+        if matches!(
+            message.as_str(),
+            "Unexpected HTTP status code 401" | "Unexpected HTTP status code 403"
+        ) {
+            supporter_subtitles.token = None;
+            supporter_subtitles.token_refetched = true;
+            return Effects::one(get_supporter_token::<E>(
+                auth_key,
+                request_id,
+                context.clone(),
+            ))
+            .unchanged();
+        }
     }
 
     let next = match result {
@@ -2565,6 +2683,33 @@ fn get_supporter_subtitles_auto_sync<E: Env + 'static>(
     .into()
 }
 
+fn get_supporter_token<E: Env + 'static>(
+    auth_key: AuthKey,
+    request_id: u64,
+    context: SupporterSubtitlesAutoSyncContext,
+) -> Effect {
+    let request = APIRequest::SupporterToken {
+        auth_key: auth_key.clone(),
+        audience: SUPPORTER_TOKEN_AUDIENCE.to_owned(),
+    };
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, SupporterTokenResponse>(&request)
+            .map_err(CtxError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
+            })
+            .map(move |result| {
+                Msg::Internal(Internal::SupporterSubtitlesTokenResult(
+                    request_id, context, auth_key, result,
+                ))
+            })
+            .boxed_env(),
+    )
+    .into()
+}
+
 fn push_video_info_to_api<E: Env + 'static>(
     auth_key: &AuthKey,
     video_params: &VideoParams,
@@ -2686,6 +2831,7 @@ mod tests {
                 Descriptor, DescriptorFlags, ExtraValue, Manifest, ResourcePath, ResourceRequest,
                 ResourceResponse,
             },
+            api::SupporterTokenResponse,
             profile::{Auth, AuthKey, Profile, User},
             resource::{Stream, Subtitles},
         },
@@ -2781,6 +2927,20 @@ mod tests {
                 ])),
             }],
         )
+    }
+
+    fn supporter_subtitles_with_token() -> SupporterSubtitles {
+        SupporterSubtitles {
+            token: Some((
+                AuthKey("auth-key".to_owned()),
+                SupporterTokenResponse {
+                    token: "supporter-token".to_owned(),
+                    expires_in: 600,
+                },
+                TestEnv::now(),
+            )),
+            ..Default::default()
+        }
     }
 
     fn subtitle(id: &str, url: &str) -> Subtitles {
@@ -2913,7 +3073,7 @@ mod tests {
         );
         assert!(request.path.get_extra_first_value("authKey").is_none());
 
-        let mut supporter_subtitles = SupporterSubtitles::default();
+        let mut supporter_subtitles = supporter_subtitles_with_token();
         let effects = supporter_subtitles_auto_sync::<TestEnv>(
             &profile,
             Some(&selected),
@@ -2950,7 +3110,8 @@ mod tests {
         );
         assert!(body["extra"].get("subtitlesLanguage").is_none());
         assert_eq!(body["extra"]["embeddedSubtitleSignature"], "v2.Abc_-01");
-        assert_eq!(body["extra"]["authKey"], "auth-key");
+        assert_eq!(body["extra"]["supporterToken"], "supporter-token");
+        assert!(body["extra"].get("authKey").is_none());
         drop(requests);
 
         let duplicate_effects = supporter_subtitles_auto_sync::<TestEnv>(
@@ -3281,7 +3442,7 @@ mod tests {
             .and_then(Loadable::ready)
             .cloned()
             .unwrap();
-        let mut supporter_subtitles = SupporterSubtitles::default();
+        let mut supporter_subtitles = supporter_subtitles_with_token();
 
         let initial_effects = supporter_subtitles_auto_sync::<TestEnv>(
             &profile,
@@ -3325,7 +3486,8 @@ mod tests {
         supporter_subtitles_auto_sync_defer(&mut supporter_subtitles, &mut subtitles);
         assert_eq!(REQUESTS.read().unwrap().len(), 1);
         let stale_result = Ok(ResourceResponse::Subtitles { subtitles: vec![] });
-        let stale_effects = supporter_subtitles_auto_sync_result(
+        let stale_effects = supporter_subtitles_auto_sync_result::<TestEnv>(
+            &profile,
             &mut supporter_subtitles,
             &mut subtitles,
             stale_request.request_id,
@@ -3472,12 +3634,13 @@ mod tests {
     #[test]
     fn supporter_subtitles_auto_sync_merges_valid_evidence_and_ignores_stale_results() {
         let (selected, video_params, mut subtitles) = playback();
+        let profile = premium_profile(true);
         if let Some(Loadable::Ready(items)) = &mut subtitles[0].content {
             items[1].sub_group = Some(9);
             items[1].sub_group_offset = Some(1_000);
         }
         let (context, _) = supporter_subtitles_auto_sync_request(
-            &premium_profile(true),
+            &profile,
             Some(&selected),
             Some(&video_params),
             Some(VIDEO_DURATION_MS),
@@ -3545,7 +3708,8 @@ mod tests {
             ],
         });
 
-        let stale_effects = supporter_subtitles_auto_sync_result(
+        let stale_effects = supporter_subtitles_auto_sync_result::<TestEnv>(
+            &profile,
             &mut supporter_subtitles,
             &mut subtitles,
             1,
@@ -3560,7 +3724,8 @@ mod tests {
             .result
             .is_loading());
 
-        let effects = supporter_subtitles_auto_sync_result(
+        let effects = supporter_subtitles_auto_sync_result::<TestEnv>(
+            &profile,
             &mut supporter_subtitles,
             &mut subtitles,
             2,
