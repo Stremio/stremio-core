@@ -336,6 +336,12 @@ pub trait Env {
                         .await?;
                     schema_version = 25;
                 }
+                if schema_version == 25 {
+                    migrate_storage_schema_to_v26::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 26;
+                }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
                         "Storage schema version must be upgraded from {} to {}",
@@ -887,6 +893,27 @@ fn migrate_storage_schema_to_v25<E: Env>() -> TryEnvFuture<()> {
             }
         })
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&25)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v26<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            let settings = profile
+                .as_mut()
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut());
+
+            if let Some(settings) = settings {
+                if let serde_json::map::Entry::Vacant(entry) = settings.entry("playerLandscapeLock")
+                {
+                    entry.insert(serde_json::Value::Bool(false));
+                    return E::set_storage(PROFILE_STORAGE_KEY, Some(&profile));
+                }
+            }
+            future::ok(()).boxed_env()
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&26)))
         .boxed_env()
 }
 
@@ -1844,6 +1871,35 @@ mod test {
                     .get(PROFILE_STORAGE_KEY)
                     .expect("Should have the profile set"),
                 "Profile should match"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_25_to_26() {
+        for settings in [
+            json!({"bingeWatching": true}),
+            json!({"bingeWatching": true, "playerLandscapeLock": true}),
+        ] {
+            let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+            let profile = json!({"settings": settings});
+            set_profile_and_schema_version(&profile, 25);
+
+            TestEnv::migrate_storage_schema()
+                .await
+                .expect("Should migrate");
+
+            let storage = STORAGE.read().expect("Should lock");
+            assert_eq!(storage[SCHEMA_VERSION_STORAGE_KEY], "26");
+            let migrated: Value = serde_json::from_str(&storage[PROFILE_STORAGE_KEY]).unwrap();
+            assert_eq!(
+                migrated,
+                json!({"settings": {
+                    "bingeWatching": true,
+                    "playerLandscapeLock": profile["settings"]["playerLandscapeLock"]
+                        .as_bool()
+                        .unwrap_or(false),
+                }})
             );
         }
     }
