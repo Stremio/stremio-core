@@ -1,6 +1,7 @@
 use core::fmt;
 
 use http::Request;
+use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -44,7 +45,7 @@ pub struct ArchiveStreamOptions {
 #[serde(rename_all = "camelCase")]
 pub struct StatisticsRequest {
     pub info_hash: String,
-    pub file_idx: u16,
+    pub file_idx: Option<u16>,
 }
 
 pub struct CreateTorrentBlobRequest {
@@ -78,14 +79,22 @@ pub struct CreateMagnetRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateMagnetBody {
-    pub stream: CreateMagnetTorrent,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub peer_search: Option<PeerSearch>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateMagnetTorrent {
-    pub info_hash: InfoHash,
+fn normalize_peer_search_sources(sources: Vec<String>) -> Vec<String> {
+    sources
+        .into_iter()
+        .map(|source| {
+            let decoded = percent_decode_str(&source).decode_utf8_lossy().into_owned();
+            if decoded.starts_with("dht:") || decoded.starts_with("tracker:") {
+                decoded
+            } else {
+                format!("tracker:{decoded}")
+            }
+        })
+        .collect()
 }
 
 impl From<CreateMagnetRequest> for Request<CreateMagnetBody> {
@@ -93,11 +102,13 @@ impl From<CreateMagnetRequest> for Request<CreateMagnetBody> {
         let info_hash = val.info_hash;
 
         let body = CreateMagnetBody {
-            stream: CreateMagnetTorrent {
-                info_hash: val.info_hash.to_owned(),
-            },
             peer_search: if !val.announce.is_empty() {
-                Some(PeerSearch::new(40, 200, info_hash, val.announce))
+                Some(PeerSearch::new(
+                    40,
+                    200,
+                    info_hash,
+                    normalize_peer_search_sources(val.announce),
+                ))
             } else {
                 None
             },
@@ -119,6 +130,7 @@ impl From<CreateMagnetRequest> for Request<CreateMagnetBody> {
 /// Filename request to the server.
 ///
 /// `{streaming_sever_url}/{info_hash_url_encoded}/{file_idx_url_encoded}/stats.json`
+/// or, without a file index, `{streaming_sever_url}/{info_hash_url_encoded}/stats.json`
 ///
 ///
 /// Example: `http://127.0.0.1:11470/6d0cdb871b81477d00f53f78529028994b364877/7/stats.json`
@@ -131,15 +143,14 @@ impl From<TorrentStatisticsRequest> for Request<()> {
         let info_hash_encoded = url::form_urlencoded::Serializer::new(String::new())
             .append_key_only(&val.request.info_hash.to_string())
             .finish();
-        let file_idx_encoded = url::form_urlencoded::Serializer::new(String::new())
-            .append_key_only(&val.request.file_idx.to_string())
-            .finish();
+        let path = match val.request.file_idx {
+            Some(file_idx) => format!("{info_hash_encoded}/{file_idx}/stats.json"),
+            None => format!("{info_hash_encoded}/stats.json"),
+        };
 
         let uri = val
             .server_url
-            .join(&format!(
-                "{info_hash_encoded}/{file_idx_encoded}/stats.json"
-            ))
+            .join(&path)
             .expect("Should always be valid url!");
 
         Request::get(uri.as_str())

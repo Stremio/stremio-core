@@ -1,8 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 
+use crate::constants::{
+    CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
+    META_RESOURCE_NAME, SEARCH_EXTRA_NAME,
+};
 use crate::types::addon::{Descriptor, ManifestCatalog};
 use crate::types::content_settings::{ContentSettings, ContentSettingsGroup, ContentSettingsKey};
 use crate::types::profile::UID;
@@ -44,6 +48,14 @@ impl CatalogWeight {
     pub fn is_hidden(&self) -> bool {
         self.id().is_negative()
     }
+
+    fn with_id(&self, id: i32) -> Self {
+        let id = if self.is_hidden() { -id } else { id };
+        match self {
+            Self::Simple(_) => Self::Simple(id),
+            Self::WithTitle(_, title) => Self::WithTitle(id, title.clone()),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
@@ -72,6 +84,93 @@ impl CatalogWeights {
             ContentSettingsGroup::Streams => &mut self.streams,
         }
     }
+
+    /// Remap complete legacy Board weights before required-extra catalogs are removed.
+    /// Current and incomplete weight sets are left unchanged.
+    pub(crate) fn migrate_board_required_extra_catalogs(&mut self, addons: &[Descriptor]) {
+        let legacy_catalogs = board_catalog_keys(addons, is_legacy_board_catalog);
+        let current_catalogs = board_catalog_keys(addons, is_board_catalog);
+
+        if legacy_catalogs == current_catalogs
+            || self.board.is_empty()
+            || has_catalog_weight_ids(&self.board, current_catalogs.len())
+            || !has_catalog_weight_ids(&self.board, legacy_catalogs.len())
+        {
+            return;
+        }
+
+        let board = self
+            .board
+            .iter()
+            .filter_map(|weight| {
+                let legacy_catalog = &legacy_catalogs[catalog_weight_id(weight)? - 1];
+                let current_id = current_catalogs
+                    .iter()
+                    .position(|catalog| catalog == legacy_catalog)?
+                    + WEIGHT_ID_BASE;
+                Some(weight.with_id(current_id as i32))
+            })
+            .collect::<Vec<_>>();
+
+        if board.len() == current_catalogs.len() {
+            self.board = board;
+        }
+    }
+}
+
+fn is_board_catalog(catalog: &ManifestCatalog) -> bool {
+    !catalog.any_extra_names_supported([LAST_VIDEOS_IDS_EXTRA_NAME, CALENDAR_VIDEOS_IDS_EXTRA_NAME])
+        && !catalog.has_required_extra()
+}
+
+fn is_legacy_board_catalog(catalog: &ManifestCatalog) -> bool {
+    !catalog.any_extra_names_supported([LAST_VIDEOS_IDS_EXTRA_NAME, CALENDAR_VIDEOS_IDS_EXTRA_NAME])
+        && !catalog.extra_name_required(SEARCH_EXTRA_NAME)
+}
+
+fn board_catalog_keys(
+    addons: &[Descriptor],
+    is_catalog: fn(&ManifestCatalog) -> bool,
+) -> Vec<ContentSettingsKey> {
+    addons
+        .iter()
+        .filter(|descriptor| {
+            descriptor.manifest.resources.iter().any(|resource| {
+                [CATALOG_RESOURCE_NAME, META_RESOURCE_NAME].contains(&resource.name())
+            })
+        })
+        .flat_map(|descriptor| {
+            descriptor
+                .manifest
+                .catalogs
+                .iter()
+                .filter(move |catalog| is_catalog(catalog))
+                .map(move |catalog| {
+                    ContentSettingsKey::from((&ContentSettingsGroup::Board, descriptor, catalog))
+                })
+        })
+        .collect()
+}
+
+fn has_catalog_weight_ids(weights: &[CatalogWeight], count: usize) -> bool {
+    if weights.len() != count {
+        return false;
+    }
+
+    let mut seen = vec![false; count + WEIGHT_ID_BASE];
+    weights.iter().all(|weight| {
+        catalog_weight_id(weight).is_some_and(|id| {
+            if id < WEIGHT_ID_BASE || id > count || seen[id] {
+                return false;
+            }
+            seen[id] = true;
+            true
+        })
+    })
+}
+
+fn catalog_weight_id(weight: &CatalogWeight) -> Option<usize> {
+    weight.id().checked_abs()?.try_into().ok()
 }
 
 #[derive(Default, Eq, PartialEq, Debug, Clone, Serialize, Deserialize)]
@@ -215,66 +314,19 @@ impl ContentSettingsBucket {
 
     /// Remove catalogs when addon is uninstalled.
     pub fn remove_catalogs_by_transport_url(&mut self, transport_url: &url::Url) {
-        // Collect keys to remove.
-        let keys_to_remove: Vec<_> = self
-            .items
-            .iter()
-            .filter(|(key, _)| key.transport_url == *transport_url)
-            .map(|(key, _)| key.clone())
-            .collect();
-
-        // remove keys
-        for key in &keys_to_remove {
-            self.items.remove(key);
-            self.weight_ids.remove(key);
-        }
-
-        // reindex weights
-        self.reindex_all_groups();
+        self.remove_catalogs_where(|key| key.transport_url == *transport_url);
     }
 
-    /// When we upgrade an addon and some catalogs are removed from its manifest,
-    /// we should remove corresponding content settings entries to prevent
-    /// orphaned settings that no longer correspond to any real catalog.
-    /// This method checks for such orphaned entries and removes them,
-    /// ensuring that the content settings remain clean
-    /// and relevant to the currently installed addons and their catalogs.
-    pub fn remove_orphaned_catalog_entries(&mut self, addons: &[Descriptor]) {
-        let live_catalogs: HashSet<(url::Url, String, String)> = addons
-            .iter()
-            .flat_map(|addon| {
-                addon.manifest.catalogs.iter().map(move |catalog| {
-                    (
-                        addon.transport_url.to_owned(),
-                        catalog.r#type.to_owned(),
-                        catalog.id.to_owned(),
-                    )
-                })
-            })
-            .collect();
-        let installed_addon_urls: HashSet<&url::Url> =
-            addons.iter().map(|addon| &addon.transport_url).collect();
-
+    pub(crate) fn remove_catalogs_where<F>(&mut self, mut should_remove: F)
+    where
+        F: FnMut(&ContentSettingsKey) -> bool,
+    {
         let keys_to_remove: Vec<_> = self
             .items
             .keys()
-            .filter(|key| {
-                let (Some(catalog_type), Some(catalog_id)) = (key.r#type.as_ref(), key.id.as_ref())
-                else {
-                    return false;
-                };
-                if !installed_addon_urls.contains(&key.transport_url) {
-                    return false;
-                }
-                !live_catalogs.contains(&(
-                    key.transport_url.to_owned(),
-                    catalog_type.to_owned(),
-                    catalog_id.to_owned(),
-                ))
-            })
+            .filter(|key| should_remove(key))
             .cloned()
             .collect();
-
         if keys_to_remove.is_empty() {
             return;
         }
@@ -284,10 +336,6 @@ impl ContentSettingsBucket {
             self.weight_ids.remove(key);
         }
 
-        self.reindex_all_groups();
-    }
-
-    fn reindex_all_groups(&mut self) {
         for group in &[
             ContentSettingsGroup::Board,
             ContentSettingsGroup::Search,
@@ -307,6 +355,24 @@ impl ContentSettingsBucket {
                     .insert(key.clone(), Self::calculate_weight_id(new_position));
             }
         }
+    }
+
+    pub fn remove_orphaned_catalog_entries(&mut self, addons: &[Descriptor]) {
+        self.remove_catalogs_where(|key| {
+            let (Some(catalog_type), Some(catalog_id)) = (key.r#type.as_ref(), key.id.as_ref())
+            else {
+                return false;
+            };
+            addons
+                .iter()
+                .find(|addon| addon.transport_url == key.transport_url)
+                .is_some_and(|addon| {
+                    addon
+                        .manifest
+                        .find_catalog(catalog_id, catalog_type)
+                        .is_none()
+                })
+        });
     }
 
     fn create_weights_for_group(&self, group: &ContentSettingsGroup) -> Vec<CatalogWeight> {

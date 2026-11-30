@@ -6,29 +6,27 @@ on:
 
 env:
   NODE_VERSION: 24
-  WASM_PACK_VERSION: 0.13.1
-  RUST_VERSION: "1.77"
+  WASM_PACK_VERSION: 0.14.0
+  RUST_VERSION: '1.95'
 
 permissions:
   id-token: write
   contents: read
-  packages: write
 
 jobs:
-  publish-stremio-core-web-premium:
-    if: ${{ startsWith(github.ref, 'refs/tags/stremio-core-web-premium-v') }}
+  publish-stremio-core-web:
+    if: ${{ startsWith(github.ref, 'refs/tags/stremio-core-web') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup NodeJS
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
-          registry-url: "https://npm.pkg.github.com"
-          scope: "@stremio"
+          registry-url: https://registry.npmjs.org/
           cache-dependency-path: stremio-core-web/package-lock.json
 
       # For releasing we always use stable
@@ -49,8 +47,8 @@ jobs:
         working-directory: stremio-core-web
         run: npm run build
 
-      - name: Publish to GitHub Package Registry
+      - name: Publish to NPM
         working-directory: stremio-core-web
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
         run: npm publish

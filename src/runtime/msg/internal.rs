@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use url::Url;
 
 use crate::models::common::ResourceLoadable;
@@ -8,13 +9,15 @@ use crate::models::streaming_server::PlaybackDevice;
 use crate::runtime::EnvError;
 use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
 use crate::types::api::{
-    APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GetModalResponse,
-    GetNotificationResponse, LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse,
-    SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
+    APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse, GetModalResponse,
+    GetVideoInfoRequest, GetVideoInfoResponse, ImportAccountResponse, LinkCodeResponse,
+    LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest,
+    SkipGapsResponse, SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
-use crate::types::profile::{Auth, AuthKey, Profile, User};
+use crate::types::profile::{Auth, AuthKey, Profile, Settings, User};
 use crate::types::rating::{RatingGetStatusResponse, RatingSendResponse};
+use crate::types::remote_config::RemoteConfigResponse;
 use crate::types::resource::MetaItemId;
 use crate::types::streaming_server::{
     DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
@@ -138,17 +141,20 @@ pub enum Internal {
     /// Result for loading streaming server base url.
     StreamingServerBaseURLResult(Url, Result<Url, EnvError>),
     // Result for loading streaming server playback devices.
-    StreamingServerPlaybackDevicesResult(Url, Result<Vec<PlaybackDevice>, EnvError>),
+    StreamingServerPlaybackDevicesResult(Url, u64, Result<Vec<PlaybackDevice>, EnvError>),
     // Result for network info.
     StreamingServerNetworkInfoResult(Url, Result<NetworkInfo, EnvError>),
     // Result for device info.
     StreamingServerDeviceInfoResult(Url, Result<DeviceInfo, EnvError>),
     /// Result for updating streaming server settings.
-    StreamingServerUpdateSettingsResult(Url, Result<(), EnvError>),
+    StreamingServerUpdateSettingsResult(Url, u64, Result<(), EnvError>),
+    /// Result for a confirmed cache directory change.
+    StreamingServerUpdateCacheRootResult(Url, u64, Result<String, EnvError>),
     /// Result for creating a torrent.
     StreamingServerCreateTorrentResult(InfoHash, Result<(), EnvError>),
     /// Result for playing on device.
     StreamingServerPlayOnDeviceResult(String, Result<(), EnvError>),
+    StreamingServerCastingResult(u64, Result<(), EnvError>),
     // Result for get https endpoint request
     StreamingServerGetHTTPSResult(Url, Result<GetHTTPSResponse, EnvError>),
     /// Result for streaming server statistics.
@@ -185,15 +191,19 @@ pub enum Internal {
     SeekLogsResult(SeekLogRequest, Result<SuccessResponse, CtxError>),
     /// Retrieve the skip gaps for skipping intro and outro.
     SkipGapsResult(SkipGapsRequest, Result<SkipGapsResponse, CtxError>),
+    /// Result for PutVideoInfo request
+    PutVideoInfoResult(PutVideoInfoRequest, Result<SuccessResponse, EnvError>),
+    /// Result for GetVideoInfo request
+    GetVideoInfoResult(GetVideoInfoRequest, Result<GetVideoInfoResponse, EnvError>),
     /// The result of querying the data for LocalSearch
     LoadLocalSearchResult(Url, Result<Vec<Searchable>, EnvError>),
     /// Result for getModal request
     GetModalResult(APIRequest, Result<Option<GetModalResponse>, CtxError>),
-    /// Result for getNotification request
-    GetNotificationResult(
-        APIRequest,
-        Result<Option<GetNotificationResponse>, CtxError>,
-    ),
+    RemoteConfigResult(DateTime<Utc>, Result<RemoteConfigResponse, EnvError>),
+    GeoResult(DateTime<Utc>, Result<GeoResponse, CtxError>),
+    RemoteConfigEventsResult(DateTime<Utc>, u64, Result<SuccessResponse, CtxError>),
+    RemoteConfigBucketChanged,
+    UpdateSettings(Settings),
     /// When dismissed events changed
     DismissedEventsChanged,
     RatingGetStatusResult(MetaItemId, Result<RatingGetStatusResponse, EnvError>),
@@ -205,9 +215,14 @@ pub enum Internal {
         request: APIRequest,
         result: Result<User, CtxError>,
     },
+    /// Result for importing another account into a profile
+    ImportAccountResult(Result<ImportAccountResponse, CtxError>),
+    /// The active profile received imported data and must pull it
+    ActiveProfileDataImported,
     /// Internal to core, sends the watched update when needed:
     /// Mark video as watched
     /// Mark Season as watched (meta item)
     /// Mark move as watched (meta item)
     WatchedSendResult(MetaItemId, Result<RatingSendResponse, EnvError>),
+    AddonEventResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
 }

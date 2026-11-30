@@ -36,7 +36,8 @@ impl LibraryFilter for ContinueWatchingFilter {
             .get(&library_item.id)
             .filter(|meta_notifs| !meta_notifs.is_empty());
 
-        library_item.is_in_continue_watching() || library_notification.is_some()
+        !library_item.is_live()
+            && (library_item.is_in_continue_watching() || library_notification.is_some())
     }
 }
 
@@ -232,7 +233,7 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryWithFilters
                     _ => Effects::none().unchanged(),
                 }
             }
-            Msg::Internal(Internal::LibraryChanged(_)) => {
+            Msg::Internal(Internal::LibraryChanged(_) | Internal::NotificationsChanged) => {
                 let selectable_effects = selectable_update::<F>(
                     &mut self.selectable,
                     &self.selected,

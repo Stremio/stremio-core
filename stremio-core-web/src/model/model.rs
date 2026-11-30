@@ -9,6 +9,7 @@ use serde::Serialize;
 use stremio_core::{
     models::{
         addon_details::AddonDetails,
+        board_catalogs::BoardCatalogs,
         calendar::Calendar,
         catalog_with_filters::CatalogWithFilters,
         catalogs_with_extra::CatalogsWithExtra,
@@ -18,6 +19,8 @@ use stremio_core::{
         installed_addons_with_filters::InstalledAddonsWithFilters,
         library_with_filters::{ContinueWatchingFilter, LibraryWithFilters, NotRemovedFilter},
         link::Link,
+        live_tv_continue_watching::LiveTvContinueWatching,
+        live_tv_guide::LiveTvGuide,
         local_search::LocalSearch,
         meta_details::MetaDetails,
         player::Player,
@@ -28,8 +31,9 @@ use stremio_core::{
     types::{
         addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
-        profile::Profile, resource::MetaItemPreview, search_history::SearchHistoryBucket,
-        server_urls::ServerUrlsBucket, stream_presets::StreamPresetsBucket, streams::StreamsBucket,
+        profile::Profile, remote_config::RemoteConfigBucket, resource::MetaItemPreview,
+        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket, streams::StreamsBucket,
     },
     Model,
 };
@@ -46,10 +50,13 @@ pub struct WebModel {
     pub data_export: DataExport,
     pub continue_watching_preview: ContinueWatchingPreview,
     pub board: CatalogsWithExtra,
+    pub board_catalogs: BoardCatalogs,
     pub discover: CatalogWithFilters<MetaItemPreview>,
     pub library: LibraryWithFilters<NotRemovedFilter>,
     pub continue_watching: LibraryWithFilters<ContinueWatchingFilter>,
     pub calendar: Calendar,
+    pub live_tv_guide: LiveTvGuide,
+    pub live_tv_continue_watching: LiveTvContinueWatching,
     pub search: CatalogsWithExtra,
     /// Pre-loaded results for local search
     pub local_search: LocalSearch,
@@ -74,6 +81,7 @@ impl WebModel {
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
         dismissed_events: DismissedEventsBucket,
+        remote_config: Option<RemoteConfigBucket>,
     ) -> (WebModel, Effects) {
         let (continue_watching_preview, continue_watching_preview_effects) =
             ContinueWatchingPreview::new(&library, &notifications);
@@ -101,16 +109,20 @@ impl WebModel {
                 notifications,
                 search_history,
                 dismissed_events,
-            ),
+            )
+            .with_remote_config::<WebEnv>(remote_config),
             auth_link: Default::default(),
             data_export: Default::default(),
             local_search,
             continue_watching_preview,
             board: Default::default(),
+            board_catalogs: Default::default(),
             discover,
             library: library_,
             continue_watching,
             calendar: Default::default(),
+            live_tv_guide: Default::default(),
+            live_tv_continue_watching: Default::default(),
             search: Default::default(),
             meta_details: Default::default(),
             remote_addons,
@@ -158,6 +170,9 @@ impl WebModel {
                 .serialize_model()
                 .expect("JsValue from model::CatalogsWithExtra")
             }
+            WebModelField::BoardCatalogs => {
+                serialize_board_catalogs(&self.board_catalogs, &self.ctx)
+            }
             WebModelField::Discover => {
                 serialize_discover(&self.discover, &self.ctx, &self.streaming_server)
             }
@@ -184,6 +199,16 @@ impl WebModel {
                 .expect("JsValue from model::CatalogsWithExtra")
             }
             WebModelField::Calendar => serialize_calendar(&self.calendar),
+            WebModelField::LiveTvGuide => serialize_live_tv_guide(
+                &self.live_tv_guide,
+                self.streaming_server.base_url.as_ref(),
+                &self.ctx.profile.settings,
+            ),
+            WebModelField::LiveTvContinueWatching => serialize_live_tv_continue_watching(
+                &self.live_tv_continue_watching,
+                self.streaming_server.base_url.as_ref(),
+                &self.ctx.profile.settings,
+            ),
             WebModelField::LocalSearch => serialize_local_search(&self.local_search),
             WebModelField::MetaDetails => serialize_meta_details::<WebEnv>(
                 &self.meta_details,

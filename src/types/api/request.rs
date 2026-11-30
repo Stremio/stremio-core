@@ -4,7 +4,9 @@ use crate::constants::{API_URL, LINK_API_URL};
 use crate::types::addon::Descriptor;
 use crate::types::content_settings::CatalogWeights;
 use crate::types::library::LibraryItem;
+use crate::types::player::{VideoInfo, VideoParams};
 use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
+use crate::types::remote_config::ConfigEvent;
 use crate::types::resource::SeriesInfo;
 use crate::types::stream_presets::StreamPresetsMap;
 use chrono::{DateTime, Local};
@@ -113,13 +115,20 @@ pub enum APIRequest {
     /// Retrieve Skip gaps for Intro and Outro in movie series from the API
     #[serde(rename_all = "camelCase")]
     SkipGaps(SkipGapsRequest),
+    /// Put video info
+    #[serde(rename_all = "camelCase")]
+    PutVideoInfo(PutVideoInfoRequest),
+    /// Get video info
+    #[serde(rename_all = "camelCase")]
+    GetVideoInfo(GetVideoInfoRequest),
     #[serde(rename_all = "camelCase")]
     GetModal {
         date: DateTime<Local>,
     },
-    #[serde(rename_all = "camelCase")]
-    GetNotification {
-        date: DateTime<Local>,
+    GetGeo {},
+    ConfigEvents {
+        platform: String,
+        events: Vec<ConfigEvent>,
     },
     /// Create a new profile user
     #[serde(rename_all = "camelCase")]
@@ -130,6 +139,7 @@ pub enum APIRequest {
         pin: Option<String>,
         can_manage_addons: Option<bool>,
         avatar: Option<i32>,
+        gravatar_hash: Option<String>,
     },
     /// Update an existing profile
     #[serde(rename_all = "camelCase")]
@@ -140,6 +150,7 @@ pub enum APIRequest {
         pin: Option<String>,
         can_manage_addons: Option<bool>,
         avatar: Option<i32>,
+        gravatar_hash: Option<String>,
     },
     /// Delete a profile (soft delete)
     #[serde(rename_all = "camelCase")]
@@ -174,6 +185,26 @@ pub enum APIRequest {
     GetProfilesAddons {
         auth_key: AuthKey,
     },
+    /// Import another account into an existing or a new profile (master only)
+    #[serde(rename_all = "camelCase")]
+    ImportAccount {
+        auth_key: AuthKey,
+        source_auth_key: AuthKey,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile_id: Option<UserId>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        new_profile: Option<ImportAccountNewProfile>,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountNewProfile {
+    pub name: Option<String>,
+    pub pin: Option<String>,
+    pub avatar: Option<i32>,
+    pub gravatar_hash: Option<String>,
+    pub can_manage_addons: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -221,6 +252,26 @@ pub struct SkipGapsRequest {
     /// base64 encoded SHA-256 hash of the Stream file name.
     #[serde(rename = "stHash")]
     pub stream_name_hash: String,
+    /// Current playing stream duration in milliseconds.
+    pub duration: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PutVideoInfoRequest {
+    pub auth_key: AuthKey,
+    #[serde(flatten)]
+    pub params: VideoParams,
+    #[serde(flatten)]
+    pub info: VideoInfo,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GetVideoInfoRequest {
+    pub auth_key: AuthKey,
+    #[serde(flatten)]
+    pub params: VideoParams,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
@@ -263,8 +314,11 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),
             APIRequest::SkipGaps { .. } => "getSkipGaps".to_owned(),
+            APIRequest::PutVideoInfo { .. } => "putVideoInfo".to_owned(),
+            APIRequest::GetVideoInfo { .. } => "getVideoInfo".to_owned(),
             APIRequest::GetModal { .. } => "getModal".to_owned(),
-            APIRequest::GetNotification { .. } => "getNotification".to_owned(),
+            APIRequest::GetGeo { .. } => "getGeo".to_owned(),
+            APIRequest::ConfigEvents { .. } => "configEvents".to_owned(),
             APIRequest::CreateProfile { .. } => "premiumPrefs/createProfile".to_owned(),
             APIRequest::UpdateProfile { .. } => "premiumPrefs/updateProfile".to_owned(),
             APIRequest::DeleteProfile { .. } => "premiumPrefs/deleteProfile".to_owned(),
@@ -274,6 +328,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
                 "premiumPrefs/saveProfileCatalogWeights".to_owned()
             }
             APIRequest::GetProfilesAddons { .. } => "premiumPrefs/getProfilesAddons".to_owned(),
+            APIRequest::ImportAccount { .. } => "premiumPrefs/importAccount".to_owned(),
         }
     }
     fn query(&self) -> Option<String> {
@@ -448,8 +503,31 @@ pub enum DatastoreCommand {
 #[cfg(test)]
 mod tests {
     use http::Method;
+    use serde_json::json;
 
-    use crate::types::api::FetchRequestParams;
+    use crate::types::{
+        api::{APIRequest, FetchRequestParams, ImportAccountNewProfile, SkipGapsRequest},
+        profile::{AuthKey, UserId},
+        resource::SeriesInfo,
+    };
+
+    #[test]
+    fn skip_gaps_request_includes_stream_duration() {
+        let request = APIRequest::SkipGaps(SkipGapsRequest {
+            auth_key: AuthKey("auth-key".into()),
+            os_hash: "os-hash".into(),
+            item_id: "tt123:1:2".into(),
+            series_info: SeriesInfo {
+                season: 1,
+                episode: 2,
+            },
+            stream_name_hash: "stream-hash".into(),
+            duration: 1_234_567,
+        });
+
+        let value = serde_json::to_value(request).expect("request should serialize");
+        assert_eq!(value["duration"], json!(1_234_567));
+    }
 
     #[test]
     fn test_versioning_of_api_fetch_request_params() {
@@ -477,5 +555,63 @@ mod tests {
 
         let v2 = V2Request;
         assert_eq!("v2/create", v2.version_path());
+    }
+
+    #[test]
+    fn profile_requests_serialize_gravatar_hash() {
+        let create = serde_json::to_value(APIRequest::CreateProfile {
+            auth_key: AuthKey("auth".to_owned()),
+            name: Some("Profile".to_owned()),
+            clone_addons: false,
+            pin: None,
+            can_manage_addons: None,
+            avatar: Some(3),
+            gravatar_hash: Some("hash".to_owned()),
+        })
+        .unwrap();
+        assert_eq!(create["gravatarHash"], json!("hash"));
+
+        let update = serde_json::to_value(APIRequest::UpdateProfile {
+            auth_key: AuthKey("auth".to_owned()),
+            profile_id: UserId("profile".to_owned()),
+            name: None,
+            pin: None,
+            can_manage_addons: None,
+            avatar: None,
+            gravatar_hash: Some(String::new()),
+        })
+        .unwrap();
+        assert_eq!(update["gravatarHash"], json!(""));
+    }
+
+    #[test]
+    fn import_account_request_serializes_one_target() {
+        let existing = serde_json::to_value(APIRequest::ImportAccount {
+            auth_key: AuthKey("auth".to_owned()),
+            source_auth_key: AuthKey("source".to_owned()),
+            profile_id: Some(UserId("profile".to_owned())),
+            new_profile: None,
+        })
+        .unwrap();
+        assert_eq!(existing["sourceAuthKey"], json!("source"));
+        assert_eq!(existing["profileId"], json!("profile"));
+        assert!(existing.get("newProfile").is_none());
+
+        let new = serde_json::to_value(APIRequest::ImportAccount {
+            auth_key: AuthKey("auth".to_owned()),
+            source_auth_key: AuthKey("source".to_owned()),
+            profile_id: None,
+            new_profile: Some(ImportAccountNewProfile {
+                name: Some("Imported".to_owned()),
+                pin: None,
+                avatar: None,
+                gravatar_hash: Some("hash".to_owned()),
+                can_manage_addons: Some(true),
+            }),
+        })
+        .unwrap();
+        assert!(new.get("profileId").is_none());
+        assert_eq!(new["newProfile"]["gravatarHash"], json!("hash"));
+        assert_eq!(new["newProfile"]["canManageAddons"], json!(true));
     }
 }

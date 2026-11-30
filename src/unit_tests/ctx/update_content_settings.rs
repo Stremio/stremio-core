@@ -8,15 +8,18 @@ use crate::{
         STREAM_RESOURCE_NAME,
     },
     models::ctx::Ctx,
-    runtime::msg::{Action, ActionCtx},
-    runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture},
+    runtime::msg::{Action, ActionCtx, Internal, Msg},
+    runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture, Update},
     types::{
-        addon::{Descriptor, Manifest, ManifestCatalog, ManifestExtra, ManifestResource},
+        addon::{
+            Descriptor, ExtraProp, Manifest, ManifestCatalog, ManifestExtra, ManifestResource,
+        },
         api::{APIResult, SuccessResponse},
         content_settings::{
-            ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
+            CatalogWeight, CatalogWeights, ContentSettings, ContentSettingsBucket,
+            ContentSettingsGroup, ContentSettingsKey,
         },
-        profile::{Auth, AuthKey, Profile, User, UserId},
+        profile::{Auth, AuthKey, PremiumPrefs, Profile, User, UserFeatures, UserId},
         True,
     },
     unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, STATES, STORAGE},
@@ -24,6 +27,7 @@ use crate::{
 use futures::future;
 use std::{
     any::Any,
+    collections::HashMap,
     sync::{Arc, RwLock},
 };
 
@@ -93,6 +97,20 @@ fn create_search_addon() -> Descriptor {
     }
 }
 
+fn create_required_extra_board_addon() -> Descriptor {
+    let mut addon = create_board_addon();
+    addon.manifest.id = "required_extra_board_addon".into();
+    addon.manifest.name = "Required Extra Board Addon".to_owned();
+    addon.manifest.catalogs[0].id = "year".to_owned();
+    addon.manifest.catalogs[0].extra = ManifestExtra::Short {
+        required: vec!["genre".to_owned()],
+        supported: vec!["genre".to_owned()],
+    };
+    addon.transport_url =
+        Url::parse("https://required-extra-board-addon.com/manifest.json").unwrap();
+    addon
+}
+
 fn create_streams_addon() -> Descriptor {
     Descriptor {
         manifest: Manifest {
@@ -144,6 +162,121 @@ fn create_premium_profile() -> Profile {
         ],
         ..Default::default()
     }
+}
+
+fn create_numbered_board_addon(index: usize) -> Descriptor {
+    let mut addon = create_board_addon();
+    addon.manifest.id = format!("board_addon_{index}");
+    addon.manifest.name = format!("Board Addon {index}");
+    addon.manifest.catalogs[0].id = format!("movies_{index}");
+    addon.transport_url =
+        Url::parse(&format!("https://board-addon-{index}.com/manifest.json")).unwrap();
+    addon
+}
+
+fn board_key(addon: &Descriptor) -> ContentSettingsKey {
+    ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        addon,
+        &addon.manifest.catalogs[0],
+    ))
+}
+
+fn create_middle_visible_catalog_weights() -> CatalogWeights {
+    CatalogWeights {
+        board: vec![
+            CatalogWeight::Simple(-1),
+            CatalogWeight::Simple(-2),
+            CatalogWeight::Simple(3),
+            CatalogWeight::Simple(4),
+            CatalogWeight::Simple(-5),
+            CatalogWeight::Simple(-6),
+        ],
+        search: vec![],
+        streams: vec![],
+    }
+}
+
+fn create_premium_user_with_catalog_weights() -> User {
+    let mut user = create_premium_user();
+    user.premium_prefs = Some(PremiumPrefs {
+        catalog_weights: Some(create_middle_visible_catalog_weights()),
+        ..Default::default()
+    });
+    user
+}
+
+#[test]
+fn test_legacy_board_weights_migrate_around_required_extra_catalogs() {
+    let mut addon = create_board_addon();
+    let catalog = |id: &str, r#type: &str| ManifestCatalog {
+        id: id.to_owned(),
+        r#type: r#type.to_owned(),
+        name: None,
+        extra: ManifestExtra::Short {
+            required: vec![],
+            supported: vec!["genre".to_owned()],
+        },
+    };
+    addon.manifest.catalogs = vec![
+        catalog("top", "movie"),
+        catalog("top", "series"),
+        ManifestCatalog {
+            id: "year".to_owned(),
+            r#type: "movie".to_owned(),
+            name: Some("New".to_owned()),
+            extra: ManifestExtra::Short {
+                required: vec!["genre".to_owned()],
+                supported: vec!["genre".to_owned()],
+            },
+        },
+        ManifestCatalog {
+            id: "year".to_owned(),
+            r#type: "series".to_owned(),
+            name: Some("New".to_owned()),
+            extra: ManifestExtra::Full {
+                props: vec![ExtraProp {
+                    name: "genre".to_owned(),
+                    is_required: true,
+                    options: vec![],
+                    options_limit: Default::default(),
+                }],
+            },
+        },
+        catalog("imdbRating", "movie"),
+        catalog("imdbRating", "series"),
+    ];
+
+    let mut catalog_weights = CatalogWeights {
+        board: vec![
+            CatalogWeight::WithTitle(-5, "Featured Movies".to_owned()),
+            CatalogWeight::Simple(6),
+            CatalogWeight::Simple(3),
+            CatalogWeight::Simple(1),
+            CatalogWeight::Simple(-4),
+            CatalogWeight::Simple(2),
+        ],
+        search: vec![CatalogWeight::Simple(-1)],
+        streams: vec![CatalogWeight::Simple(1)],
+    };
+
+    let addons = [addon];
+    catalog_weights.migrate_board_required_extra_catalogs(&addons);
+
+    let expected = CatalogWeights {
+        board: vec![
+            CatalogWeight::WithTitle(-3, "Featured Movies".to_owned()),
+            CatalogWeight::Simple(4),
+            CatalogWeight::Simple(1),
+            CatalogWeight::Simple(2),
+        ],
+        search: vec![CatalogWeight::Simple(-1)],
+        streams: vec![CatalogWeight::Simple(1)],
+    };
+    assert_eq!(catalog_weights, expected);
+
+    catalog_weights.migrate_board_required_extra_catalogs(&addons);
+    assert_eq!(catalog_weights, expected);
 }
 
 #[test]
@@ -362,6 +495,112 @@ fn test_update_content_visibility_premium_user() {
     );
 
     // Second dispatch removed - can't run TestEnv::run_with_runtime twice in same function
+}
+
+fn board_hidden_after_hide_action(features: Option<UserFeatures>) -> bool {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/premiumPrefs/saveCatalogWeights"
+                    && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(SuccessResponse { success: True {} }))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let board_key = ContentSettingsKey::from((
+        &ContentSettingsGroup::Board,
+        &create_board_addon(),
+        &create_board_addon().manifest.catalogs[0],
+    ));
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("free_user".to_string())));
+    content_settings.add(
+        board_key.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let profile = Profile {
+        auth: Some(Auth {
+            key: AuthKey("free_auth_key".to_owned()),
+            user: User {
+                id: "free_user".into(),
+                email: "free@example.com".to_owned(),
+                features,
+                ..Default::default()
+            },
+        }),
+        addons: vec![create_board_addon()],
+        ..Default::default()
+    };
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile,
+                content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime, board_key) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::UpdateContentVisibility {
+                    key: board_key.clone(),
+                    state: false,
+                }),
+            })
+        }),
+    );
+
+    let runtime = runtime.read().unwrap();
+    let model = runtime.model().unwrap();
+    model.ctx.content_settings.get(board_key).unwrap().hidden
+}
+
+#[test]
+fn test_update_content_visibility_follows_catalog_weights_feature() {
+    assert!(
+        !board_hidden_after_hide_action(None),
+        "a free account without the feature can't change content settings"
+    );
+    assert!(
+        board_hidden_after_hide_action(Some(UserFeatures {
+            profiles: 1,
+            catalog_weights: true,
+            stream_presets: false,
+            downloads: false,
+        })),
+        "a free account with the feature unlocked by the API can change content settings"
+    );
 }
 
 #[test]
@@ -649,5 +888,155 @@ fn test_profile_change_updates_content_settings() {
     assert!(
         groups.contains(&ContentSettingsGroup::Streams),
         "Should have Streams group content settings"
+    );
+}
+
+#[test]
+fn test_required_extra_catalog_is_not_available_in_board_content_settings() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    let required_extra_addon = create_required_extra_board_addon();
+    let required_extra_key = board_key(&required_extra_addon);
+    let normal_board_key = board_key(&create_board_addon());
+    let mut profile = create_premium_profile();
+    profile.addons.push(required_extra_addon);
+
+    let mut content_settings = ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+    content_settings.add(
+        required_extra_key.clone(),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: false,
+            title: None,
+        },
+    );
+
+    let mut ctx = Ctx {
+        profile,
+        content_settings,
+        ..Ctx::default()
+    };
+    <Ctx as Update<TestEnv>>::update(&mut ctx, &Msg::Internal(Internal::ProfileChanged));
+
+    assert!(
+        ctx.content_settings.items.contains_key(&normal_board_key),
+        "Normal Board catalog should still be present"
+    );
+    assert!(
+        !ctx.content_settings.items.contains_key(&required_extra_key),
+        "Existing local Board settings for required-extra catalogs should be pruned"
+    );
+}
+
+#[test]
+fn test_pull_user_catalog_weights_rebuilds_stale_local_weight_ids() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    let addons = (1..=6).map(create_numbered_board_addon).collect::<Vec<_>>();
+    let expected_api_user = create_premium_user_with_catalog_weights();
+
+    fn fetch_handler(request: crate::unit_tests::Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            crate::unit_tests::Request { url, method, .. }
+                if url == "https://api.strem.io/api/getUser" && method == "POST" =>
+            {
+                future::ok(
+                    Box::new(APIResult::Ok(create_premium_user_with_catalog_weights()))
+                        as Box<dyn Any + Send>,
+                )
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut stale_items = HashMap::new();
+    for (position, addon_index) in [1, 2, 5, 6, 3, 4].into_iter().enumerate() {
+        stale_items.insert(
+            board_key(&addons[addon_index - 1]),
+            ContentSettings {
+                group: ContentSettingsGroup::Board,
+                position,
+                hidden: false,
+                title: None,
+            },
+        );
+    }
+
+    let mut stale_content_settings =
+        ContentSettingsBucket::new(Some(UserId("premium_user".to_string())));
+    stale_content_settings.add_new_catalogs_with_weights(stale_items);
+
+    let initial_profile = Profile {
+        auth: Some(Auth {
+            key: AuthKey("premium_auth_key".to_owned()),
+            user: create_premium_user(),
+        }),
+        addons: addons.clone(),
+        ..Default::default()
+    };
+
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: initial_profile,
+                content_settings: stale_content_settings,
+                ..Ctx::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    let runtime = Arc::new(RwLock::new(runtime));
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime) move || {
+            let runtime = runtime.read().unwrap();
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::PullUserFromAPI { token: None }),
+            })
+        }),
+    );
+
+    let states = STATES.read().unwrap();
+    let final_state = states
+        .iter()
+        .map(|state| state.downcast_ref::<TestModel>().unwrap())
+        .last()
+        .unwrap();
+    let content_settings = &final_state.ctx.content_settings;
+
+    assert!(
+        !content_settings.get(board_key(&addons[2])).unwrap().hidden,
+        "API-visible catalog weight 3 should map to catalog 3"
+    );
+    assert!(
+        !content_settings.get(board_key(&addons[3])).unwrap().hidden,
+        "API-visible catalog weight 4 should map to catalog 4"
+    );
+    assert!(
+        content_settings.get(board_key(&addons[4])).unwrap().hidden,
+        "Stale local weight ID 3 must not keep catalog 5 visible"
+    );
+    assert!(
+        content_settings.get(board_key(&addons[5])).unwrap().hidden,
+        "Stale local weight ID 4 must not keep catalog 6 visible"
+    );
+
+    assert_eq!(
+        final_state.ctx.profile.auth.as_ref().unwrap().user,
+        expected_api_user,
+        "Test setup should exercise the PullUserFromAPI profile update path"
     );
 }

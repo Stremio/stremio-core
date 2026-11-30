@@ -46,6 +46,7 @@ fn create_video(season: u32, episode: u32) -> Video {
         thumbnail: None,
         streams: vec![],
         series_info: Some(SeriesInfo { season, episode }),
+        epg_info: None,
         trailer_streams: vec![],
     }
 }
@@ -171,6 +172,19 @@ fn next_stream() {
             .binge_group,
         stream.behavior_hints.binge_group,
         "next stream has same binge group"
+    );
+
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .player
+            .next_video
+            .as_ref()
+            .unwrap()
+            .streams,
+        vec![create_stream("binge_group")],
+        "next video has the matched next stream embedded"
     );
 
     TestEnv::run(|| {

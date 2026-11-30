@@ -1,15 +1,18 @@
 use std::any::Any;
 
-use chrono::{TimeZone, Utc};
+use chrono::{FixedOffset, TimeZone, Utc};
 use futures::future;
 use stremio_derive::Model;
 use url::Url;
 
 use crate::{
     constants::{CALENDAR_IDS_EXTRA_PROP, CATALOG_RESOURCE_NAME},
-    models::{calendar::Calendar, ctx::Ctx},
+    models::{
+        calendar::{Calendar, YearMonthDate},
+        ctx::Ctx,
+    },
     runtime::{
-        msg::{Action, ActionLoad},
+        msg::{Action, ActionCtx, ActionLoad},
         Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
     },
     types::{
@@ -18,7 +21,10 @@ use crate::{
         profile::Profile,
         resource::{MetaItem, MetaItemPreview, SeriesInfo, Video},
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, NOW, REQUESTS},
+    unit_tests::{
+        default_fetch_handler, Request, TestEnv, FETCH_HANDLER, LOCAL_TIMEZONE_OFFSET, NOW,
+        REQUESTS,
+    },
 };
 
 fn library_item(id: &str, r#type: &str) -> LibraryItem {
@@ -57,7 +63,7 @@ fn meta_item(id: &str, r#type: &str) -> MetaItem {
 }
 
 #[test]
-fn calendar() {
+fn calendar_load_and_library_changes() {
     #[derive(Model, Clone, Debug)]
     #[model(TestEnv)]
     struct TestModel {
@@ -103,7 +109,8 @@ fn calendar() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2024, 2, 1, 1, 0, 0).unwrap();
+    *LOCAL_TIMEZONE_OFFSET.write().unwrap() = FixedOffset::west_opt(5 * 60 * 60).unwrap();
 
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
@@ -121,12 +128,15 @@ fn calendar() {
         1000,
     );
 
-    TestEnv::run(|| {
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Load(ActionLoad::Calendar(None)),
+    let dispatch = |action| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action,
+            });
         });
-    });
+    };
+    dispatch(Action::Load(ActionLoad::Calendar(None)));
 
     assert_eq!(
         REQUESTS.read().unwrap().len(),
@@ -135,8 +145,39 @@ fn calendar() {
     );
 
     assert_eq!(
+        runtime.model().unwrap().calendar.selected,
+        Some(YearMonthDate {
+            month: 1,
+            year: 2024,
+        }),
+        "should select the local month"
+    );
+
+    assert_eq!(
+        runtime.model().unwrap().calendar.month_info.today,
+        Some(31),
+        "should use the local day"
+    );
+
+    assert_eq!(
         runtime.model().unwrap().calendar.items[0].items.len(),
         1,
         "should have a calendar item"
     );
+
+    dispatch(Action::Ctx(ActionCtx::RemoveFromLibrary("tt1".to_owned())));
+    assert!(
+        runtime.model().unwrap().calendar.items[0].items.is_empty(),
+        "removing a show should clear its episodes from the open calendar"
+    );
+    assert_eq!(REQUESTS.read().unwrap().len(), 1);
+
+    dispatch(Action::Ctx(ActionCtx::AddToLibrary(
+        meta_item("tt1", "series").preview,
+    )));
+    assert_eq!(runtime.model().unwrap().calendar.items[0].items.len(), 1);
+    assert_eq!(REQUESTS.read().unwrap().len(), 2);
+
+    dispatch(Action::Load(ActionLoad::Calendar(None)));
+    assert_eq!(REQUESTS.read().unwrap().len(), 2);
 }
