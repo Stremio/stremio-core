@@ -2,6 +2,8 @@ name: MSRV build
 
 on:
   push:
+    tags-ignore:
+      - '**'
   # will checkout the default branch `development`
   schedule:
     # run every Friday at 17:00
@@ -32,7 +34,7 @@ jobs:
     - uses: Swatinem/rust-cache@v2
 
     - name: Checkout
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
 
     - run: cargo check
     - run: cargo test

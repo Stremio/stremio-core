@@ -21,6 +21,7 @@ pub struct ExternalSubtitle {
 #[serde(rename_all = "camelCase")]
 pub struct DownloadInfo {
     /// Total size of the file in bytes
+    #[serde_as(deserialize_as = "DefaultOnNull")]
     pub total: u64,
     /// Name of the file
     pub file_name: Option<String>,

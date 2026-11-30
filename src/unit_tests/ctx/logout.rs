@@ -8,7 +8,7 @@ use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
-use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
+use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, Settings, User};
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::stream_presets::StreamPresetsBucket;
@@ -111,9 +111,13 @@ fn actionctx_logout() {
             action: Action::Ctx(ActionCtx::Logout),
         })
     });
+    let logged_out_profile = Profile {
+        inactive_settings: [("user_id".to_owned(), Settings::default())].into(),
+        ..Default::default()
+    };
     assert_eq!(
         runtime.model().unwrap().ctx.profile,
-        Default::default(),
+        logged_out_profile,
         "profile updated successfully in memory"
     );
     assert_eq!(
@@ -127,7 +131,7 @@ fn actionctx_logout() {
             .unwrap()
             .get(PROFILE_STORAGE_KEY)
             .is_some_and(|data| {
-                serde_json::from_str::<Profile>(data).unwrap() == Default::default()
+                serde_json::from_str::<Profile>(data).unwrap() == logged_out_profile
             }),
         "profile updated successfully in storage"
     );

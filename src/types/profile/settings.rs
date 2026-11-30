@@ -1,4 +1,5 @@
 use crate::constants::STREAMING_SERVER_URL;
+use crate::types::addon::ResourceRequest;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -7,6 +8,8 @@ use url::Url;
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub interface_language: String,
+    pub interface_scale: u8,
+    pub interface_theme: Option<String>,
     pub hide_spoilers: bool,
     pub gamepad_support: bool,
     pub streaming_server_url: Url,
@@ -14,6 +17,7 @@ pub struct Settings {
     pub binge_watching: bool,
     pub play_in_background: bool,
     pub hardware_decoding: bool,
+    pub gpu_video_processing: bool,
     pub video_mode: Option<String>,
     pub frame_rate_matching_strategy: FrameRateMatchingStrategy,
     pub next_video_notification_duration: u32,
@@ -51,6 +55,12 @@ pub struct Settings {
     pub supporters_welcome_dismissed: Option<DateTime<Utc>>,
     #[serde(default)]
     pub appearance: AppearanceSettings,
+    pub discord_rpc_enabled: bool,
+    pub profile_lock_timeout: Option<u32>,
+    #[serde(default)]
+    pub profile_lock_last_activity: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub board_spotlight: BoardSpotlight,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +85,24 @@ impl Default for AppearanceSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BoardSpotlight {
+    pub enabled: bool,
+    pub catalogs: Vec<ResourceRequest>,
+    pub show_catalog_rows: bool,
+}
+
+impl Default for BoardSpotlight {
+    fn default() -> Self {
+        BoardSpotlight {
+            enabled: false,
+            catalogs: vec![],
+            show_catalog_rows: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FrameRateMatchingStrategy {
     Disabled,
     FrameRateOnly,
@@ -88,14 +116,17 @@ impl Default for Settings {
             binge_watching: true,
             play_in_background: true,
             hardware_decoding: true,
+            gpu_video_processing: false,
             video_mode: None,
             hide_spoilers: false,
             gamepad_support: false,
-            frame_rate_matching_strategy: FrameRateMatchingStrategy::FrameRateOnly,
+            frame_rate_matching_strategy: FrameRateMatchingStrategy::Disabled,
             next_video_notification_duration: 35000,
             audio_passthrough: false,
             streaming_server_url: STREAMING_SERVER_URL.to_owned(),
             interface_language: "eng".to_owned(),
+            interface_scale: 100,
+            interface_theme: None,
             audio_language: Some("eng".to_owned()),
             secondary_audio_language: None,
             subtitles_language: Some("eng".to_owned()),
@@ -121,6 +152,10 @@ impl Default for Settings {
             send_crash_reports: true,
             supporters_welcome_dismissed: None,
             appearance: AppearanceSettings::default(),
+            discord_rpc_enabled: false,
+            profile_lock_timeout: Some(0),
+            profile_lock_last_activity: None,
+            board_spotlight: BoardSpotlight::default(),
         }
     }
 }

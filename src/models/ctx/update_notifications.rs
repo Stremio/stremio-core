@@ -125,11 +125,17 @@ pub fn update_notifications<E: Env + 'static>(
         Msg::Internal(Internal::Logout(_)) => {
             reset_notifications::<E>(notifications, notification_catalogs, None)
         }
-        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => reset_notifications::<E>(
-            notifications,
-            notification_catalogs,
-            Some(auth.user.id.to_owned()),
-        ),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            if notifications.uid.as_ref() == Some(&auth.user.id) {
+                Effects::none().unchanged()
+            } else {
+                reset_notifications::<E>(
+                    notifications,
+                    notification_catalogs,
+                    Some(auth.user.id.to_owned()),
+                )
+            }
+        }
         Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
             (CtxStatus::Loading(loading_auth_request), Ok(_))
                 if loading_auth_request == auth_request =>

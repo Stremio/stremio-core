@@ -19,7 +19,11 @@ pub struct ProfileData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_manage_addons: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gravatar: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -30,8 +34,12 @@ pub struct UserProfile {
     pub name: String,
     pub has_pin: bool,
     pub can_manage_addons: bool,
+    #[serde(default)]
+    pub locked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gravatar: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_master: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,4 +61,24 @@ pub struct PremiumPrefs {
     pub stream_presets: Option<StreamPresetsMap>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_folders: Option<LibraryFoldersMap>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProfileData;
+
+    #[test]
+    fn profile_data_gravatar_is_optional() {
+        let with_gravatar: ProfileData = serde_json::from_str(
+            r#"{"name":"Master Profile","gravatar":"https://gravatar.com/avatar/hash"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            with_gravatar.gravatar.as_deref(),
+            Some("https://gravatar.com/avatar/hash")
+        );
+        let without_gravatar: ProfileData =
+            serde_json::from_str(r#"{"name":"Master Profile"}"#).unwrap();
+        assert_eq!(without_gravatar.gravatar, None);
+    }
 }

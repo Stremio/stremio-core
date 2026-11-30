@@ -1,8 +1,8 @@
 use crate::models::ctx::CtxError;
 use crate::models::player::AnalyticsContext as PlayerAnalyticsContext;
-use crate::types::api::AuthRequest;
+use crate::types::api::{AuthRequest, ImportAccountCounts};
 use crate::types::library::LibraryItemId;
-use crate::types::profile::{AuthKey, Settings, UID};
+use crate::types::profile::{AuthKey, Settings, UserId, UID};
 use crate::types::resource::MetaItemId;
 use serde::Serialize;
 use url::Url;
@@ -61,6 +61,7 @@ pub enum Event {
     DismissedEventsPushedToStorage {
         uid: UID,
     },
+    RemoteConfigPushedToStorage,
     UserPulledFromAPI {
         uid: UID,
     },
@@ -162,6 +163,12 @@ pub enum Event {
     DownloadAdded {
         download_url: String,
     },
+    StoppedCasting {
+        device: String,
+    },
+    CastingSubtitlesChanged {
+        device: String,
+    },
     StreamingServerUrlsBucketChanged {
         uid: UID,
     },
@@ -182,6 +189,12 @@ pub enum Event {
         uid: UID,
     },
     LibraryFoldersPushedToAPI,
+    AccountImported {
+        profile_id: UserId,
+        imported: ImportAccountCounts,
+        skipped: ImportAccountCounts,
+    },
+    AccountImportFailed,
     Error {
         error: CtxError,
         source: Box<Event>,

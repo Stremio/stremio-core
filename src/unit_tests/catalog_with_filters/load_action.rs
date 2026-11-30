@@ -3,8 +3,13 @@ use crate::models::common::{Loadable, ResourceLoadable};
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionLoad};
 use crate::runtime::{EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture};
-use crate::types::addon::{ExtraValue, ResourcePath, ResourceRequest, ResourceResponse};
-use crate::types::content_settings::ContentSettingsBucket;
+use crate::types::addon::{
+    Descriptor, ExtraValue, Manifest, ManifestBehaviorHints, ResourcePath, ResourceRequest,
+    ResourceResponse,
+};
+use crate::types::content_settings::{
+    ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
+};
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::library_folders::LibraryFoldersBucket;
@@ -41,7 +46,7 @@ fn default_catalog() {
                     && method == "GET" =>
             {
                 future::ok(Box::new(ResourceResponse::Metas {
-                    metas: vec![MetaItemPreview::default()],
+                    metas: vec![MetaItemPreview::default(); 50],
                 }) as Box<dyn Any + Send>)
                 .boxed_env()
             }
@@ -109,7 +114,13 @@ fn default_catalog() {
             ..
         })
     );
-    assert!(states[2].discover.selectable.next_page.is_some());
+    assert_matches!(
+        states[2].discover.selectable.next_page.as_ref(),
+        Some(next_page) if next_page.request.path.extra == vec![ExtraValue {
+            name: "skip".to_owned(),
+            value: "50".to_owned(),
+        }]
+    );
     assert_matches!(
         states[2].discover.catalog.first(),
         Some(ResourceLoadable {
@@ -248,4 +259,184 @@ fn search_catalog() {
             body: "null".to_owned()
         }
     )
+}
+
+#[test]
+fn load_epg_guide_delegation_is_explicit() {
+    for delegate in [false, true] {
+        #[derive(Model, Clone, Debug)]
+        #[model(TestEnv)]
+        struct TestModel {
+            ctx: Ctx,
+            discover: CatalogWithFilters<MetaItemPreview>,
+        }
+
+        let addon = Descriptor {
+            transport_url: Url::parse("https://addon/manifest.json").unwrap(),
+            flags: Default::default(),
+            manifest: Manifest {
+                id: "addon".to_owned(),
+                types: vec!["tv".into()],
+                resources: vec!["catalog".into()],
+                catalogs: vec![serde_json::from_value(
+                    // the `date` extra marks the catalog as a guide catalog
+                    serde_json::json!({
+                        "id": "guide", "type": "tv", "name": "PureTV",
+                        "extra": [{ "name": "date" }],
+                    }),
+                )
+                .unwrap()],
+                behavior_hints: ManifestBehaviorHints {
+                    epg_provider: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        };
+
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+        *FETCH_HANDLER.write().unwrap() = Box::new(|_| {
+            future::ok(Box::new(ResourceResponse::Metas {
+                metas: vec![MetaItemPreview {
+                    id: "channel".into(),
+                    r#type: "tv".into(),
+                    ..Default::default()
+                }],
+            }) as Box<dyn Any + Send>)
+            .boxed_env()
+        });
+        let (discover, discover_effects) =
+            CatalogWithFilters::<MetaItemPreview>::new(&Profile::default());
+        assert!(!discover_effects.has_changed);
+        let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+            TestModel {
+                ctx: Ctx {
+                    profile: Profile {
+                        addons: vec![addon],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                discover,
+            },
+            vec![],
+            1000,
+        );
+
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Load({
+                    let selected = Some(Selected {
+                        request: ResourceRequest {
+                            base: Url::parse("https://addon/manifest.json").unwrap(),
+                            path: ResourcePath::without_extra("catalog", "tv", "guide"),
+                        },
+                    });
+                    if delegate {
+                        ActionLoad::CatalogWithFiltersSelection(selected)
+                    } else {
+                        ActionLoad::CatalogWithFilters(selected)
+                    }
+                }),
+            });
+        });
+
+        assert_eq!(
+            REQUESTS.read().unwrap().len(),
+            usize::from(!delegate),
+            "only an explicit guide-aware load delegates content fetching"
+        );
+
+        let discover = &runtime.model().unwrap().discover;
+        assert_eq!(discover.catalog.is_empty(), delegate);
+        assert!(
+            !discover.selectable.catalogs.is_empty(),
+            "the guide catalog should still be selectable"
+        );
+        let selected_catalog = discover
+            .selectable
+            .catalogs
+            .iter()
+            .find(|catalog| catalog.selected)
+            .expect("the guide catalog should be selected");
+        assert!(
+        selected_catalog.is_epg_guide,
+        "the selected guide catalog must be flagged is_epg_guide so the UI renders the EPG layout"
+    );
+        assert!(
+            discover.selectable.next_page.is_none(),
+            "an empty catalog must not offer a next page"
+        );
+    }
+}
+
+#[test]
+fn hidden_board_catalog_is_not_selectable() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+        discover: CatalogWithFilters<MetaItemPreview>,
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(|_| {
+        future::ok(Box::new(ResourceResponse::Metas { metas: vec![] }) as Box<dyn Any + Send>)
+            .boxed_env()
+    });
+    let profile = Profile::default();
+    let (discover, _) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
+    let hidden = discover.selectable.types[0].request.to_owned();
+    let addon = profile
+        .addons
+        .iter()
+        .find(|addon| addon.transport_url == hidden.base)
+        .unwrap();
+    let catalog = addon
+        .manifest
+        .find_catalog(&hidden.path.id, &hidden.path.r#type)
+        .unwrap();
+    let mut content_settings = ContentSettingsBucket::default();
+    content_settings.add(
+        ContentSettingsKey::from((&ContentSettingsGroup::Board, addon, catalog)),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: true,
+            title: None,
+        },
+    );
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile,
+                content_settings,
+                ..Default::default()
+            },
+            discover,
+        },
+        vec![],
+        1000,
+    );
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Load(ActionLoad::CatalogWithFilters(None)),
+        });
+    });
+    let discover = &runtime.model().unwrap().discover;
+    assert_matches!(
+        &discover.selected,
+        Some(Selected { request }) if *request != hidden,
+        "The default selection skips a catalog hidden from the Board"
+    );
+    assert!(
+        discover
+            .selectable
+            .catalogs
+            .iter()
+            .all(|catalog| catalog.request != hidden),
+        "A catalog hidden from the Board is not selectable"
+    );
 }

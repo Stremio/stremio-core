@@ -20,6 +20,7 @@ pub const DISMISSED_EVENTS_STORAGE_KEY: &str = "dismissed_events";
 pub const CONTENT_SETTINGS_STORAGE_KEY: &str = "content_settings";
 pub const STREAM_PRESETS_STORAGE_KEY: &str = "stream_presets";
 pub const LIBRARY_FOLDERS_STORAGE_KEY: &str = "library_folders";
+pub const REMOTE_CONFIG_STORAGE_KEY: &str = "remote_config";
 pub const LIBRARY_COLLECTION_NAME: &str = "libraryItem";
 pub const SEARCH_EXTRA_NAME: &str = "search";
 pub const LAST_VIDEOS_IDS_EXTRA_NAME: &str = "lastVideosIds";
@@ -30,6 +31,8 @@ pub const STREAM_RESOURCE_NAME: &str = "stream";
 /// `https://{ADDON_URL}/catalog/...` resource
 pub const CATALOG_RESOURCE_NAME: &str = "catalog";
 pub const SUBTITLES_RESOURCE_NAME: &str = "subtitles";
+pub const PLAYER_RESOURCE_NAME: &str = "player";
+pub const LIBRARY_RESOURCE_NAME: &str = "library";
 pub const ADDON_MANIFEST_PATH: &str = "/manifest.json";
 pub const ADDON_LEGACY_PATH: &str = "/stremio/v1";
 pub const CATALOG_PAGE_SIZE: usize = 100;
@@ -38,9 +41,25 @@ pub const LIBRARY_RECENT_COUNT: usize = 200;
 pub const NOTIFICATION_ITEMS_COUNT: usize = 100;
 /// Maximum calendar items to fetch from `calendarIds` resource
 pub const CALENDAR_ITEMS_COUNT: usize = 100;
+pub const LIBRARY_EVENT_VIDEOS_COUNT: usize = 100;
 
 /// Account age in days to be considered a new user
 pub const NEW_USER_DAYS: chrono::Duration = chrono::Duration::days(30);
+
+pub const REMOTE_CONFIG_DEFAULT_REFRESH_SECONDS: u64 = 300;
+pub const REMOTE_CONFIG_MIN_REFRESH_SECONDS: u64 = 60;
+pub const REMOTE_CONFIG_MAX_REFRESH_SECONDS: u64 = 86400;
+pub const REMOTE_CONFIG_RETRY_INTERVAL: chrono::Duration = chrono::Duration::seconds(60);
+pub const REMOTE_CONFIG_MAX_AGE: chrono::Duration = chrono::Duration::days(7);
+pub const REMOTE_CONFIG_GEO_MAX_AGE: chrono::Duration = chrono::Duration::hours(24);
+pub const REMOTE_CONFIG_DEFAULT_COOLDOWN_SECONDS: u64 = 86400;
+pub const REMOTE_CONFIG_MAX_COOLDOWN_SECONDS: u64 = 2_592_000;
+pub const REMOTE_CONFIG_OUTBOX_CAPACITY: usize = 50;
+pub const REMOTE_CONFIG_OUTBOX_MAX_AGE: chrono::Duration = chrono::Duration::days(7);
+pub const REMOTE_CONFIG_EVENTS_BATCH_SIZE: usize = 20;
+pub const REMOTE_CONFIG_RECORD_MAX_AGE: chrono::Duration = chrono::Duration::days(365);
+pub const REMOTE_CONFIG_ASSIGNMENT_MAX_ABSENCE: chrono::Duration = chrono::Duration::days(30);
+pub const REMOTE_CONFIG_MAX_ACCOUNT_KEYS: usize = 8;
 
 /// A `LibraryItem` is considered watched once we've watched more than the `duration * threshold`:
 ///
@@ -48,7 +67,7 @@ pub const NEW_USER_DAYS: chrono::Duration = chrono::Duration::days(30);
 pub const WATCHED_THRESHOLD_COEF: f64 = 0.7;
 pub const CREDITS_THRESHOLD_COEF: f64 = 0.9;
 /// The latest migration scheme version
-pub const SCHEMA_VERSION: u32 = 26;
+pub const SCHEMA_VERSION: u32 = 31;
 pub const IMDB_LINK_CATEGORY: &str = "imdb";
 pub const GENRES_LINK_CATEGORY: &str = "Genres";
 pub const CINEMETA_TOP_CATALOG_ID: &str = "top";
@@ -136,6 +155,12 @@ pub static LAST_VIDEOS_IDS_EXTRA_PROP: Lazy<ExtraProp> = Lazy::new(|| ExtraProp 
 });
 pub static CALENDAR_IDS_EXTRA_PROP: Lazy<ExtraProp> = Lazy::new(|| ExtraProp {
     name: "calendarVideosIds".to_owned(),
+    is_required: false,
+    options: vec![],
+    options_limit: OptionsLimit(1),
+});
+pub static EPG_DATE_EXTRA_PROP: Lazy<ExtraProp> = Lazy::new(|| ExtraProp {
+    name: "date".to_owned(),
     is_required: false,
     options: vec![],
     options_limit: OptionsLimit(1),

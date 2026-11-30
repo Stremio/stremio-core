@@ -1,17 +1,26 @@
-use crate::constants::{SKIP_EXTRA_PROP, TYPE_PRIORITIES};
-use crate::models::common::{
-    compare_with_priorities, eq_update, resource_update_with_vector_content, ResourceAction,
-    ResourceLoadable,
+use crate::{
+    constants::{CATALOG_RESOURCE_NAME, SKIP_EXTRA_PROP, TYPE_PRIORITIES},
+    models::{
+        common::{
+            compare_with_priorities, eq_update, resource_update_with_vector_content,
+            ResourceAction, ResourceLoadable,
+        },
+        ctx::Ctx,
+    },
+    runtime::{
+        msg::{Action, ActionCatalogWithFilters, ActionLoad, Internal, Msg},
+        Effects, Env, UpdateWithCtx,
+    },
+    types::{
+        addon::{
+            Descriptor, DescriptorPreview, ExtraExt, Manifest, ManifestCatalog, ResourcePath,
+            ResourceRequest, ResourceResponse,
+        },
+        content_settings::{ContentSettingsBucket, ContentSettingsGroup},
+        profile::Profile,
+        resource::MetaItemPreview,
+    },
 };
-use crate::models::ctx::Ctx;
-use crate::runtime::msg::{Action, ActionCatalogWithFilters, ActionLoad, Internal, Msg};
-use crate::runtime::{Effects, Env, UpdateWithCtx};
-use crate::types::addon::{
-    Descriptor, DescriptorPreview, ExtraExt, Manifest, ManifestCatalog, ResourcePath,
-    ResourceRequest, ResourceResponse,
-};
-use crate::types::profile::Profile;
-use crate::types::resource::MetaItemPreview;
 use boolinator::Boolinator;
 use derivative::Derivative;
 use itertools::Itertools;
@@ -77,6 +86,7 @@ pub struct SelectableCatalog {
     pub catalog: String,
     pub selected: bool,
     pub request: ResourceRequest,
+    pub is_epg_guide: bool,
 }
 
 #[derive(PartialEq, Eq, Serialize, Clone, Debug)]
@@ -140,6 +150,7 @@ impl<T: CatalogResourceAdapter> CatalogWithFilters<T> {
             &model.selected,
             &model.catalog,
             profile,
+            &ContentSettingsBucket::default(),
         )
         .unchanged();
         (model, selectable_effects)
@@ -154,10 +165,26 @@ where
 {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         match msg {
-            Msg::Action(Action::Load(ActionLoad::CatalogWithFilters(selected))) => {
+            Msg::Action(Action::Load(ActionLoad::CatalogWithFilters(selected)))
+            | Msg::Action(Action::Load(ActionLoad::CatalogWithFiltersSelection(selected))) => {
+                let selectable_effects = selectable_update(
+                    &mut self.selectable,
+                    &self.selected,
+                    &self.catalog,
+                    &ctx.profile,
+                    &ctx.content_settings,
+                );
                 let selected_effects =
                     selected_update::<T>(&mut self.selected, &self.selectable, selected);
                 let catalog_effects = match self.selected.as_ref() {
+                    Some(selected)
+                        if matches!(
+                            msg,
+                            Msg::Action(Action::Load(ActionLoad::CatalogWithFiltersSelection(_)))
+                        ) && is_epg_guide_request(&selected.request, &ctx.profile) =>
+                    {
+                        eq_update(&mut self.catalog, vec![])
+                    }
                     Some(selected) => catalog_update::<E, _>(
                         &mut self.catalog,
                         CatalogPageRequest::First,
@@ -165,12 +192,13 @@ where
                     ),
                     _ => Effects::none().unchanged(),
                 };
-                let selectable_effects = selectable_update(
+                let selectable_effects = selectable_effects.join(selectable_update(
                     &mut self.selectable,
                     &self.selected,
                     &self.catalog,
                     &ctx.profile,
-                );
+                    &ctx.content_settings,
+                ));
                 selected_effects
                     .join(catalog_effects)
                     .join(selectable_effects)
@@ -183,6 +211,7 @@ where
                     &self.selected,
                     &self.catalog,
                     &ctx.profile,
+                    &ctx.content_settings,
                 );
                 selected_effects
                     .join(catalog_effects)
@@ -201,6 +230,7 @@ where
                             &self.selected,
                             &self.catalog,
                             &ctx.profile,
+                            &ctx.content_settings,
                         );
                         catalog_effects.join(selectable_effects)
                     }
@@ -223,15 +253,18 @@ where
                         &self.selected,
                         &self.catalog,
                         &ctx.profile,
+                        &ctx.content_settings,
                     );
                     catalog_effects.join(selectable_effects)
                 })
                 .unwrap_or_else(|| Effects::none().unchanged()),
-            Msg::Internal(Internal::ProfileChanged) => selectable_update(
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) => selectable_update(
                 &mut self.selectable,
                 &self.selected,
                 &self.catalog,
                 &ctx.profile,
+                &ctx.content_settings,
             ),
             Msg::Internal(Internal::LibraryChanged(_)) => Effects::none(),
             _ => Effects::none().unchanged(),
@@ -271,6 +304,25 @@ fn selected_update<T: CatalogResourceAdapter>(
     eq_update(selected, next_selected)
 }
 
+/// Whether the request targets a guide catalog of an `epgProvider` addon -
+/// a catalog declaring the `date` extra; their content is EPG data loaded
+/// by the `LiveTvGuide` model instead
+fn is_epg_guide_request(request: &ResourceRequest, profile: &Profile) -> bool {
+    request.path.resource == CATALOG_RESOURCE_NAME
+        && profile
+            .addons
+            .iter()
+            .filter(|addon| {
+                addon.manifest.behavior_hints.epg_provider && addon.transport_url == request.base
+            })
+            .flat_map(|addon| addon.manifest.catalogs.iter())
+            .any(|manifest_catalog| {
+                manifest_catalog.id == request.path.id
+                    && manifest_catalog.r#type == request.path.r#type
+                    && manifest_catalog.is_epg_guide()
+            })
+}
+
 fn catalog_update<E, T>(
     catalog: &mut Catalog<T>,
     page_request: CatalogPageRequest,
@@ -301,6 +353,7 @@ fn selectable_update<T: CatalogResourceAdapter>(
     selected: &Option<Selected>,
     catalog: &Catalog<T>,
     profile: &Profile,
+    content_settings: &ContentSettingsBucket,
 ) -> Effects {
     let selectable_catalogs = profile
         .addons
@@ -309,6 +362,14 @@ fn selectable_update<T: CatalogResourceAdapter>(
             T::catalogs(&addon.manifest)
                 .iter()
                 .map(move |manifest_catalog| (addon, manifest_catalog))
+        })
+        .filter(|(addon, manifest_catalog)| {
+            T::resource() != CATALOG_RESOURCE_NAME
+                || !content_settings.catalog_hidden(
+                    &ContentSettingsGroup::Board,
+                    addon,
+                    manifest_catalog,
+                )
         })
         .filter_map(|(addon, manifest_catalog)| {
             manifest_catalog.default_required_extra().map(|extra| {
@@ -321,25 +382,31 @@ fn selectable_update<T: CatalogResourceAdapter>(
                         extra,
                     },
                 };
-                (manifest_catalog, request)
+                let is_epg_guide = T::resource() == CATALOG_RESOURCE_NAME
+                    && addon.manifest.behavior_hints.epg_provider
+                    && manifest_catalog.is_epg_guide();
+                (manifest_catalog, request, is_epg_guide)
             })
         })
-        .map(|(manifest_catalog, request)| SelectableCatalog {
-            catalog: manifest_catalog
-                .name
-                .as_ref()
-                .unwrap_or(&manifest_catalog.id)
-                .to_owned(),
-            selected: selected
-                .as_ref()
-                .map(|selected| {
-                    selected.request.base == request.base
-                        && selected.request.path.id == request.path.id
-                        && selected.request.path.resource == request.path.resource
-                })
-                .unwrap_or_default(),
-            request,
-        })
+        .map(
+            |(manifest_catalog, request, is_epg_guide)| SelectableCatalog {
+                catalog: manifest_catalog
+                    .name
+                    .as_ref()
+                    .unwrap_or(&manifest_catalog.id)
+                    .to_owned(),
+                selected: selected
+                    .as_ref()
+                    .map(|selected| {
+                        selected.request.base == request.base
+                            && selected.request.path.id == request.path.id
+                            && selected.request.path.resource == request.path.resource
+                    })
+                    .unwrap_or_default(),
+                request,
+                is_epg_guide,
+            },
+        )
         .collect::<Vec<_>>();
     let selectable_types = selectable_catalogs
         .iter()
@@ -478,6 +545,9 @@ fn selectable_update<T: CatalogResourceAdapter>(
                 .extra
                 .iter()
                 .find(|extra_prop| extra_prop.name == SKIP_EXTRA_PROP.name)
+                // no pages have been requested (e.g. an epgProvider guide
+                // catalog) - there is nothing to page through
+                .filter(|_| !catalog.is_empty())
                 .and_then(|_| {
                     catalog
                         .iter()
