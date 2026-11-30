@@ -5,6 +5,7 @@ mod board_catalogs;
 mod calendar;
 mod catalog_with_filters;
 mod catalogs_with_extra;
+mod content_settings_bucket;
 mod continue_watching_preview;
 mod ctx;
 mod data_export;
