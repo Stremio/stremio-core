@@ -373,6 +373,12 @@ pub trait Env {
                         .await?;
                     schema_version = 31;
                 }
+                if schema_version == 31 {
+                    migrate_storage_schema_to_v32::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 32;
+                }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
                         "Storage schema version must be upgraded from {} to {}",
@@ -1028,13 +1034,20 @@ fn migrate_storage_schema_to_v31<E: Env>() -> TryEnvFuture<()> {
         .boxed_env()
 }
 
+fn migrate_storage_schema_to_v32<E: Env>() -> TryEnvFuture<()> {
+    // Library items without a dismissal timestamp already deserialize as None.
+    // The old lastWatched field cannot distinguish playback from dismissal.
+    E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&32))
+}
+
 #[cfg(test)]
 mod test {
     use serde_json::{json, Value};
 
     use crate::{
         constants::{
-            PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY, STREAMS_STORAGE_KEY,
+            LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY, SCHEMA_VERSION,
+            SCHEMA_VERSION_STORAGE_KEY, STREAMS_STORAGE_KEY,
         },
         runtime::{
             env::{
@@ -1100,6 +1113,30 @@ mod test {
                 .expect("Should have the schema set"),
             "Scheme version should be {schema_v}"
         );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_31_to_32_preserves_library() {
+        let _guard = TestEnv::reset().expect("Should lock TestEnv");
+        let library = json!({
+            "uid": null,
+            "items": { "tt1": { "state": { "lastWatched": "2020-01-10T00:00:00Z" } } }
+        })
+        .to_string();
+        {
+            let mut storage = STORAGE.write().expect("Should lock");
+            storage.insert(SCHEMA_VERSION_STORAGE_KEY.into(), "31".into());
+            storage.insert(LIBRARY_STORAGE_KEY.into(), library.clone());
+            storage.insert(LIBRARY_RECENT_STORAGE_KEY.into(), library.clone());
+        }
+
+        TestEnv::migrate_storage_schema()
+            .await
+            .expect("Should migrate");
+        assert_storage_schema_version(32);
+        let storage = STORAGE.read().expect("Should lock");
+        assert_eq!(storage.get(LIBRARY_STORAGE_KEY), Some(&library));
+        assert_eq!(storage.get(LIBRARY_RECENT_STORAGE_KEY), Some(&library));
     }
 
     #[tokio::test]

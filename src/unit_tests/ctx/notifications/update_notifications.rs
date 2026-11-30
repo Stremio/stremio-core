@@ -18,6 +18,7 @@ use stremio_derive::Model;
 use crate::{
     constants::{CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_PROP},
     models::{
+        continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
         player::{Player, Selected as PlayerSelected},
     },
@@ -61,12 +62,13 @@ struct TestData {
 }
 
 #[test]
-fn test_pull_notifications_and_play_in_player() {
+fn test_unwatched_episode_alert_survives_rewatch() {
     #[derive(Model, Clone, Debug)]
     #[model(TestEnv)]
     struct TestModel {
         ctx: Ctx,
         player: Player,
+        continue_watching_preview: ContinueWatchingPreview,
     }
 
     /// Addon 1 with lastVideosIds catalog
@@ -97,7 +99,7 @@ fn test_pull_notifications_and_play_in_player() {
         flags: Default::default(),
     });
 
-    /// Meta item 1 with id `tt1` and 7 episodes from season 1
+    /// Episodes 4 through 8 of season 1.
     pub static META_ITEM_1: Lazy<MetaItem> = Lazy::new(|| MetaItem {
         preview: MetaItemPreview {
             id: "tt1".to_string(),
@@ -172,6 +174,20 @@ fn test_pull_notifications_and_play_in_player() {
                 epg_info: None,
                 trailer_streams: vec![],
             },
+            Video {
+                id: "tt1:1:8".to_owned(),
+                title: "ep8".to_owned(),
+                released: Some(Utc.with_ymd_and_hms(2020, 1, 20, 0, 0, 0).unwrap()),
+                overview: None,
+                thumbnail: None,
+                streams: vec![],
+                series_info: Some(SeriesInfo {
+                    season: 1,
+                    episode: 8,
+                }),
+                epg_info: None,
+                trailer_streams: vec![],
+            },
         ],
     });
 
@@ -196,8 +212,11 @@ fn test_pull_notifications_and_play_in_player() {
                 .boxed_env()
             }
             Request { url, method, .. }
-                if url == "https://addon_1.com/stream/series/tt1%3A1%3A7.json"
-                    && method == "GET" =>
+                if matches!(
+                    url.as_str(),
+                    "https://addon_1.com/stream/series/tt1%3A1%3A5.json"
+                        | "https://addon_1.com/stream/series/tt1%3A1%3A6.json"
+                ) && method == "GET" =>
             {
                 future::ok(
                     Box::new(ResourceResponse::Streams { streams: vec![] }) as Box<dyn Any + Send>
@@ -209,7 +228,7 @@ fn test_pull_notifications_and_play_in_player() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2024, 1, 1, 10, 30, 0).unwrap();
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2020, 1, 10, 10, 30, 0).unwrap();
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
             ctx: Ctx::new(
@@ -227,20 +246,22 @@ fn test_pull_notifications_and_play_in_player() {
                         poster_shape: PosterShape::Poster,
                         removed: false,
                         temp: false,
-                        ctime: Some(TestEnv::now()),
+                        ctime: Some(Utc.with_ymd_and_hms(2019, 12, 21, 0, 0, 0).unwrap()),
                         mtime: TestEnv::now(),
                         state: LibraryItemState {
-                            watched: None,
+                            // Episode 5 is the only watched episode.
+                            watched: Some("tt1:1:5:2:eJxjAgAAAwAD".parse().unwrap()),
                             time_watched: 1000,
                             overall_time_watched: 15 * 60 * 1000 + 1,
-                            // Episode 5 is released on this date and we've watched it the later that day
-                            last_watched: Some(Utc.with_ymd_and_hms(2020, 1, 1, 20, 0, 0).unwrap()),
+                            // Episode 5 was watched after episode 6 came out.
+                            last_watched: Some(Utc.with_ymd_and_hms(2020, 1, 8, 20, 0, 0).unwrap()),
                             times_watched: 5,
                             flagged_watched: 1,
-                            time_offset: 100,
+                            time_offset: 0,
                             duration: 101,
                             video_id: Some("tt1:1:5".to_string()),
                             no_notif: false,
+                            notifications_dismissed_at: None,
                         },
                         behavior_hints: Default::default(),
                     }],
@@ -254,6 +275,7 @@ fn test_pull_notifications_and_play_in_player() {
                 DismissedEventsBucket::default(),
             ),
             player: Default::default(),
+            continue_watching_preview: Default::default(),
         },
         vec![],
         1000,
@@ -286,86 +308,165 @@ fn test_pull_notifications_and_play_in_player() {
         .expect("Should have new notifications for this MetaItem")
         .clone();
 
-    assert_eq!(2, meta_notifs.len(), "Should have 2 video notifications");
-    assert!(
-        meta_notifs.contains_key("tt1:1:6"),
-        "Should have notification for tt1:1:6"
+    assert_eq!(
+        meta_notifs.len(),
+        1,
+        "Count only released, unwatched episodes"
     );
-    assert!(
-        meta_notifs.contains_key("tt1:1:7"),
-        "Should have notification for tt1:1:7"
-    );
-    // Start watching episode 6
-    // This should dismiss all notifications for this MetaItem Id.
-    // libraryItem.state.lastWatched dismisses any unwatched episode notifications
-    TestEnv::run(|| {
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
-                stream: Stream {
-                    source: StreamSource::Url {
-                        url: Url::parse("https://example.com/stream.mp4").unwrap(),
-                    },
-                    name: None,
-                    description: None,
-                    thumbnail: None,
-                    subtitles: vec![],
-                    behavior_hints: Default::default(),
-                },
-                meta_request: Some(ResourceRequest {
-                    base: Url::parse("https://addon_1.com/manifest.json").unwrap(),
-                    path: ResourcePath {
-                        id: "tt1".to_owned(),
-                        resource: "meta".to_owned(),
-                        r#type: "series".to_owned(),
-                        extra: vec![],
-                    },
-                }),
-                stream_request: Some(ResourceRequest {
-                    base: Url::parse("https://addon_1.com/manifest.json").unwrap(),
-                    path: ResourcePath {
-                        resource: "stream".to_owned(),
-                        r#type: "series".to_owned(),
-                        id: "tt1:1:6".to_owned(),
-                        extra: vec![],
-                    },
-                }),
-                subtitles_path: None,
-            }))),
-        });
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Player(ActionPlayer::TimeChanged {
-                time: 95,
-                duration: 100,
-                device: "chromecast".to_owned(),
-            }),
-        });
-    });
+    assert!(meta_notifs.contains_key("tt1:1:6"));
 
-    assert!(
-        !runtime
+    let badge_count = || {
+        runtime
             .model()
             .unwrap()
-            .ctx
-            .notifications
+            .continue_watching_preview
             .items
-            .contains_key("tt1"),
-        "All notifications for this MetaItem should be now dismissed"
+            .iter()
+            .find(|item| item.library_item.id == "tt1")
+            .map(|item| item.notifications)
+            .unwrap_or_default()
+    };
+    assert_eq!(badge_count(), 1);
+
+    let play = |episode: &str| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
+                    stream: Stream {
+                        source: StreamSource::Url {
+                            url: Url::parse("https://example.com/stream.mp4").unwrap(),
+                        },
+                        name: None,
+                        description: None,
+                        thumbnail: None,
+                        subtitles: vec![],
+                        behavior_hints: Default::default(),
+                    },
+                    meta_request: Some(ResourceRequest {
+                        base: Url::parse("https://addon_1.com/manifest.json").unwrap(),
+                        path: ResourcePath {
+                            id: "tt1".to_owned(),
+                            resource: "meta".to_owned(),
+                            r#type: "series".to_owned(),
+                            extra: vec![],
+                        },
+                    }),
+                    stream_request: Some(ResourceRequest {
+                        base: Url::parse("https://addon_1.com/manifest.json").unwrap(),
+                        path: ResourcePath {
+                            resource: "stream".to_owned(),
+                            r#type: "series".to_owned(),
+                            id: episode.to_owned(),
+                            extra: vec![],
+                        },
+                    }),
+                    subtitles_path: None,
+                }))),
+            });
+        });
+    };
+    let finish = || {
+        TestEnv::run(|| {
+            for time in [0, 95] {
+                runtime.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Player(ActionPlayer::TimeChanged {
+                        time,
+                        duration: 100,
+                        device: "chromecast".to_owned(),
+                    }),
+                });
+            }
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Unload,
+            });
+        });
+    };
+
+    play("tt1:1:5");
+    assert_eq!(
+        badge_count(),
+        1,
+        "Opening episode 5 keeps the episode 6 alert"
     );
-    // before pulling notifications, make sure to update the last_updated time
-    *NOW.write().unwrap() = Utc::now();
+    finish();
+    assert_eq!(
+        badge_count(),
+        1,
+        "Rewatching episode 5 keeps the episode 6 alert"
+    );
+    assert_eq!(
+        runtime.model().unwrap().ctx.library.items["tt1"]
+            .state
+            .last_watched,
+        Some(TestEnv::now()),
+        "Rewatch updates the series timestamp without dismissing episode 6"
+    );
+
+    play("tt1:1:6");
+    assert_eq!(badge_count(), 1, "Episode 6 is still unwatched on open");
+    finish();
+    assert_eq!(badge_count(), 0, "Finishing episode 6 clears its alert");
+
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2020, 1, 16, 0, 0, 0).unwrap();
+    let pull_notifications = || {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::PullNotifications),
+            });
+        });
+    };
+    pull_notifications();
+    assert_eq!(badge_count(), 1, "Episode 7 counts after it releases");
+
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
             field: None,
-            action: Action::Ctx(ActionCtx::PullNotifications),
-        })
+            action: Action::Ctx(ActionCtx::DismissNotificationItem("tt1".to_owned())),
+        });
     });
-
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2020, 1, 17, 0, 0, 0).unwrap();
+    pull_notifications();
     assert_eq!(
-        runtime.model().unwrap().ctx.notifications.items.len(),
+        badge_count(),
         0,
-        "MetaItem Id should be removed because it doesn't have any notifications anymore"
+        "A dismissed alert stays dismissed after refresh"
+    );
+
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2020, 1, 21, 0, 0, 0).unwrap();
+    pull_notifications();
+    assert_eq!(badge_count(), 1, "Episode 8 counts after it releases");
+    let set_notifications_disabled = |disabled| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::ToggleLibraryItemNotifications(
+                    "tt1".to_owned(),
+                    disabled,
+                )),
+            });
+        });
+    };
+    set_notifications_disabled(true);
+    assert_eq!(
+        badge_count(),
+        0,
+        "Disabling notifications clears the existing alert"
+    );
+    assert_eq!(
+        runtime.model().unwrap().ctx.library.items["tt1"]
+            .state
+            .notifications_dismissed_at,
+        Some(TestEnv::now())
+    );
+    set_notifications_disabled(false);
+    assert_eq!(
+        badge_count(),
+        0,
+        "Re-enabling notifications keeps the alert dismissed"
     );
 }
 
@@ -466,6 +567,7 @@ fn test_dismiss_notification() {
                                 video_id: Some("tt1:1".into()),
                                 watched: None,
                                 no_notif: false,
+                                notifications_dismissed_at: None,
                             },
                             behavior_hints: Default::default(),
                         },
@@ -492,6 +594,7 @@ fn test_dismiss_notification() {
                                 video_id: Some("tt1:1".into()),
                                 watched: None,
                                 no_notif: false,
+                                notifications_dismissed_at: None,
                             },
                             behavior_hints: Default::default(),
                         },
@@ -525,8 +628,8 @@ fn test_dismiss_notification() {
     );
     let runtime = Arc::new(RwLock::new(runtime));
     // update now to later date than both last_watched
-    let expected_last_watched = Utc.with_ymd_and_hms(2023, 8, 14, 0, 0, 0).unwrap();
-    *NOW.write().unwrap() = expected_last_watched;
+    let dismissed_at = Utc.with_ymd_and_hms(2023, 8, 14, 0, 0, 0).unwrap();
+    *NOW.write().unwrap() = dismissed_at;
 
     TestEnv::run_with_runtime(
         rx,
@@ -615,19 +718,11 @@ fn test_dismiss_notification() {
         );
     }
 
-    // state 2 - `LibraryItem.state.last_watched` of the dismissed item's notifications should be updated too
-    // by the `UpdateLibraryItem`
-    {
-        assert_eq!(
-            Some(expected_last_watched),
-            states[2]
-                .ctx
-                .library
-                .items
-                .get("tt1")
-                .unwrap()
-                .state
-                .last_watched
-        );
-    }
+    let state = &states[2].ctx.library.items.get("tt1").unwrap().state;
+    assert_eq!(state.notifications_dismissed_at, Some(dismissed_at));
+    assert_eq!(
+        state.last_watched,
+        Some(Utc.with_ymd_and_hms(2022, 6, 20, 0, 0, 0).unwrap()),
+        "Dismissing a notification does not change watch history"
+    );
 }

@@ -40,6 +40,14 @@ pub struct WatchedField {
 }
 
 impl WatchedField {
+    /// The last watched video in the original list, if the field has any watched videos.
+    pub fn watched_anchor(&self) -> Option<&str> {
+        let index = self.anchor_length.checked_sub(1)?;
+        self.bitfield
+            .get(index)
+            .then_some(self.anchor_video.as_str())
+    }
+
     fn serialized(&self) -> Result<&str, std::io::Error> {
         if let Some(serialized) = self.serialized.get() {
             return Ok(serialized);
@@ -167,8 +175,7 @@ impl WatchedBitField {
         {
             // TODO: replace with `usize` and `checked_sub` when more tests are added for negative ids
             let offset = watched_field.anchor_length as i32 - anchor_video_idx as i32 - 1;
-            let bitfield =
-                BitField8::new_with_values(watched_field.bitfield.values, Some(video_ids.len()));
+            let bitfield = watched_field.bitfield;
 
             // in case of an previous empty array, this will be 0
             if offset != 0 {
@@ -186,6 +193,7 @@ impl WatchedBitField {
                 }
                 Ok(resized_wbf)
             } else {
+                let bitfield = BitField8::new_with_values(bitfield.values, Some(video_ids.len()));
                 Ok(Self::new(bitfield, video_ids))
             }
         } else {
@@ -359,6 +367,22 @@ mod tests {
             assert_eq!(wb2.get(i), i % 2 == 0);
             assert_eq!(wb2.get_video(val), i % 2 == 0);
         }
+    }
+
+    #[test]
+    fn shorter_catalog_preserves_watch_state_near_the_anchor() {
+        let video_ids: Vec<String> = (1..=10).map(|i| format!("tt0:1:{i}")).collect();
+        let mut watched = WatchedBitField::construct_from_array(vec![], video_ids.clone());
+        watched.set_video("tt0:1:8", true);
+        watched.set_video("tt0:1:9", true);
+
+        let field: WatchedField = watched.into();
+        let latest_videos =
+            WatchedBitField::construct_with_videos(field, video_ids[7..].to_vec()).unwrap();
+
+        assert!(latest_videos.get_video("tt0:1:8"));
+        assert!(latest_videos.get_video("tt0:1:9"));
+        assert!(!latest_videos.get_video("tt0:1:10"));
     }
 
     #[test]

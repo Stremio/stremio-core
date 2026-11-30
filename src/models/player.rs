@@ -315,14 +315,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.skip_gaps,
                 );
 
-                // dismiss LibraryItem notification if we have a LibraryItem to begin with
-                let notification_effects = match &self.library_item {
-                    Some(library_item) => Effects::msg(Msg::Internal(
-                        Internal::DismissNotificationItem(library_item.id.to_owned()),
-                    ))
-                    .unchanged(),
-                    _ => Effects::none().unchanged(),
-                };
                 let (id, r#type, name, video_id, time, duration) = self
                     .library_item
                     .as_ref()
@@ -375,7 +367,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(watched_effects)
                     .join(skip_gaps_effects)
                     .join(intro_outro_update_effects)
-                    .join(notification_effects)
             }
             Msg::Action(Action::Unload) => {
                 let trakt_event_effects = if self.selected.is_some() {
