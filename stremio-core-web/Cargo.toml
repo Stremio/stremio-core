@@ -39,7 +39,6 @@ semver = { version = "1", features = ["serde"] }
 hex = { version = "0.4", optional = true }
 either = "1.6.*"
 itertools = "0.14.*"
-boolinator = "2.4.*"
 
 # WASM
 wasm-bindgen = { version = "0.2", optional = true }
