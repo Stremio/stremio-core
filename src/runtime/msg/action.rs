@@ -286,6 +286,14 @@ pub enum ActionLink {
     ReadData,
 }
 
+#[derive(Clone, Default, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SupporterSubtitlesAutoSyncArgs {
+    pub subtitles_language: Option<String>,
+    #[serde(default)]
+    pub subtitles_disabled: bool,
+}
+
 #[derive(Clone, Deserialize, Debug)]
 #[serde(tag = "action", content = "args")]
 pub enum ActionPlayer {
@@ -353,14 +361,6 @@ pub enum ActionPlayer {
         #[serde(flatten)]
         params: Option<VideoParams>,
     },
-}
-
-#[derive(Clone, Default, Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SupporterSubtitlesAutoSyncArgs {
-    pub subtitles_language: Option<String>,
-    #[serde(default)]
-    pub subtitles_disabled: bool,
 }
 
 #[derive(Clone, Deserialize, Debug)]
