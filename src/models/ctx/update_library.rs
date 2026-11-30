@@ -26,7 +26,7 @@ use crate::{
             LibraryItemsResponse, SuccessResponse,
         },
         library::{LibraryBucket, LibraryBucketRef, LibraryItem},
-        profile::{AuthKey, Profile},
+        profile::{AuthKey, Profile, UserId},
     },
 };
 
@@ -38,15 +38,21 @@ pub fn update_library<E: Env + 'static>(
 ) -> Effects {
     let auth_key = profile.auth_key();
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_library = LibraryBucket::default();
-            if *library != next_library {
-                *library = next_library;
-                Effects::msg(Msg::Internal(Internal::LibraryChanged(false)))
-            } else {
+        Msg::Internal(Internal::Logout(_)) => reset_library(library, None, vec![]),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            let reset_effects = if library.uid.as_ref() == Some(&auth.user.id) {
                 Effects::none().unchanged()
-            }
+            } else {
+                reset_library(library, Some(auth.user.id.to_owned()), vec![])
+            };
+            let sync_effects =
+                Effects::one(plan_sync_with_api::<E>(library, &auth.key)).unchanged();
+            reset_effects.join(sync_effects)
         }
+        Msg::Internal(Internal::ActiveProfileDataImported) => match auth_key {
+            Some(auth_key) => Effects::one(plan_sync_with_api::<E>(library, auth_key)).unchanged(),
+            _ => Effects::none().unchanged(),
+        },
         Msg::Action(Action::Ctx(ActionCtx::AddToLibrary(meta_preview))) => {
             let prev_library_item = library.items.get(&meta_preview.id);
             let addon_events = match prev_library_item {
@@ -251,16 +257,8 @@ pub fn update_library<E: Env + 'static>(
                     ..
                 }),
             ) if loading_auth_request == auth_request => {
-                let next_library = LibraryBucket::new(
-                    Some(auth.user.id.to_owned()),
-                    library_items_result.to_owned().unwrap_or_default(),
-                );
-                if *library != next_library {
-                    *library = next_library;
-                    Effects::msg(Msg::Internal(Internal::LibraryChanged(false)))
-                } else {
-                    Effects::none().unchanged()
-                }
+                let items = library_items_result.to_owned().unwrap_or_default();
+                reset_library(library, Some(auth.user.id.to_owned()), items)
             }
             _ => Effects::none().unchanged(),
         },
@@ -325,12 +323,14 @@ pub fn update_library<E: Env + 'static>(
                 }))
                 .unchanged();
 
-                let pulled_events_effects = pulled_events_effects.join(
-                    Effects::msg(Msg::Event(Event::LibraryItemsPulledFromAPI {
-                        ids: ids.to_owned(),
-                    }))
-                    .unchanged(),
-                );
+                let pulled_events_effects = pulled_events_effects
+                    .join(
+                        Effects::msg(Msg::Event(Event::LibraryItemsPulledFromAPI {
+                            ids: ids.to_owned(),
+                        }))
+                        .unchanged(),
+                    )
+                    .join(Effects::msg(Msg::Internal(Internal::PullNotifications)).unchanged());
 
                 if should_update_library_with_items(library, items) {
                     pulled_events_effects
@@ -352,6 +352,20 @@ pub fn update_library<E: Env + 'static>(
             .unchanged(),
         },
         _ => Effects::none().unchanged(),
+    }
+}
+
+fn reset_library(
+    library: &mut LibraryBucket,
+    uid: Option<UserId>,
+    items: Vec<LibraryItem>,
+) -> Effects {
+    let next_library = LibraryBucket::new(uid, items);
+    if *library != next_library {
+        *library = next_library;
+        Effects::msg(Msg::Internal(Internal::LibraryChanged(false)))
+    } else {
+        Effects::none().unchanged()
     }
 }
 
