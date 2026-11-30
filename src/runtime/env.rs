@@ -929,10 +929,9 @@ fn migrate_storage_schema_to_v27<E: Env>() -> TryEnvFuture<()> {
                 .and_then(|settings| settings.as_object_mut())
             {
                 Some(settings) => {
-                    settings.insert(
-                        "discordRpcEnabled".to_owned(),
-                        serde_json::Value::Bool(false),
-                    );
+                    settings
+                        .entry("discordRpcEnabled")
+                        .or_insert(serde_json::Value::Bool(false));
                     E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
                 }
                 _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
@@ -952,10 +951,9 @@ fn migrate_storage_schema_to_v28<E: Env>() -> TryEnvFuture<()> {
                 .and_then(|settings| settings.as_object_mut())
             {
                 Some(settings) => {
-                    settings.insert(
-                        "interfaceScale".to_owned(),
-                        serde_json::Value::Number(100.into()),
-                    );
+                    settings
+                        .entry("interfaceScale")
+                        .or_insert(serde_json::Value::Number(100.into()));
                     E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
                 }
                 _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
@@ -975,10 +973,9 @@ fn migrate_storage_schema_to_v29<E: Env>() -> TryEnvFuture<()> {
                 .and_then(|settings| settings.as_object_mut())
             {
                 Some(settings) => {
-                    settings.insert(
-                        "gpuVideoProcessing".to_owned(),
-                        serde_json::Value::Bool(false),
-                    );
+                    settings
+                        .entry("gpuVideoProcessing")
+                        .or_insert(serde_json::Value::Bool(false));
                     E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
                 }
                 _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
