@@ -55,7 +55,6 @@ fn settings(group: ContentSettingsGroup, position: usize, hidden: bool) -> Conte
 
 #[test]
 fn remove_orphaned_catalog_entries_drops_dropped_catalogs() {
-    // Addon originally has two catalogs; user hides "trending".
     let original = descriptor_with_catalogs(
         "https://addon.example/manifest.json",
         &["movies", "trending"],
@@ -81,7 +80,6 @@ fn remove_orphaned_catalog_entries_drops_dropped_catalogs() {
         settings(ContentSettingsGroup::Board, 1, true),
     );
 
-    // Addon manifest upgrade drops "trending".
     let upgraded = descriptor_with_catalogs("https://addon.example/manifest.json", &["movies"]);
     bucket.remove_orphaned_catalog_entries(&[upgraded]);
 
@@ -102,8 +100,6 @@ fn remove_orphaned_catalog_entries_drops_dropped_catalogs() {
 
 #[test]
 fn remove_orphaned_catalog_entries_preserves_uninstalled_addons() {
-    // Entries for an addon NOT in the supplied addons slice must be left
-    // alone — that's the job of remove_catalogs_by_transport_url.
     let installed =
         descriptor_with_catalogs("https://installed.example/manifest.json", &["movies"]);
     let mut uninstalled =
@@ -131,7 +127,6 @@ fn remove_orphaned_catalog_entries_preserves_uninstalled_addons() {
         settings(ContentSettingsGroup::Board, 1, true),
     );
 
-    // Only `installed` is in the addons slice.
     bucket.remove_orphaned_catalog_entries(&[installed]);
 
     assert!(bucket.items.contains_key(&installed_key));
@@ -144,8 +139,6 @@ fn remove_orphaned_catalog_entries_preserves_uninstalled_addons() {
 
 #[test]
 fn remove_orphaned_catalog_entries_leaves_streams_group_alone() {
-    // Streams group entries are addon-level (no catalog id) — they
-    // should never be considered orphans by this method.
     let addon = descriptor_with_catalogs("https://addon.example/manifest.json", &["movies"]);
     let streams_key = ContentSettingsKey::from((&ContentSettingsGroup::Streams, &addon));
 
