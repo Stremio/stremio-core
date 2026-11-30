@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["DescriptorUniqueVecAdapter","Profile"],"type":["UID"]};
+window.SIDEBAR_ITEMS = {"fn":["deserialize_inactive_settings"],"struct":["DescriptorUniqueVecAdapter","Profile"],"type":["UID"]};

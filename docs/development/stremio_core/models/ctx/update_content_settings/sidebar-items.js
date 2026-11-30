@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["catalog_weights_sync_effects","collect_new_catalogs_from_profile","push_catalog_weights_to_api","push_content_settings_to_storage","remove_catalogs_unavailable_in_profile","update_content_settings"]};

@@ -69,13 +69,118 @@
 <a href="#68" id="68">68</a>
 <a href="#69" id="69">69</a>
 <a href="#70" id="70">70</a>
-<a href="#71" id="71">71</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::OFFICIAL_ADDONS;
+<a href="#71" id="71">71</a>
+<a href="#72" id="72">72</a>
+<a href="#73" id="73">73</a>
+<a href="#74" id="74">74</a>
+<a href="#75" id="75">75</a>
+<a href="#76" id="76">76</a>
+<a href="#77" id="77">77</a>
+<a href="#78" id="78">78</a>
+<a href="#79" id="79">79</a>
+<a href="#80" id="80">80</a>
+<a href="#81" id="81">81</a>
+<a href="#82" id="82">82</a>
+<a href="#83" id="83">83</a>
+<a href="#84" id="84">84</a>
+<a href="#85" id="85">85</a>
+<a href="#86" id="86">86</a>
+<a href="#87" id="87">87</a>
+<a href="#88" id="88">88</a>
+<a href="#89" id="89">89</a>
+<a href="#90" id="90">90</a>
+<a href="#91" id="91">91</a>
+<a href="#92" id="92">92</a>
+<a href="#93" id="93">93</a>
+<a href="#94" id="94">94</a>
+<a href="#95" id="95">95</a>
+<a href="#96" id="96">96</a>
+<a href="#97" id="97">97</a>
+<a href="#98" id="98">98</a>
+<a href="#99" id="99">99</a>
+<a href="#100" id="100">100</a>
+<a href="#101" id="101">101</a>
+<a href="#102" id="102">102</a>
+<a href="#103" id="103">103</a>
+<a href="#104" id="104">104</a>
+<a href="#105" id="105">105</a>
+<a href="#106" id="106">106</a>
+<a href="#107" id="107">107</a>
+<a href="#108" id="108">108</a>
+<a href="#109" id="109">109</a>
+<a href="#110" id="110">110</a>
+<a href="#111" id="111">111</a>
+<a href="#112" id="112">112</a>
+<a href="#113" id="113">113</a>
+<a href="#114" id="114">114</a>
+<a href="#115" id="115">115</a>
+<a href="#116" id="116">116</a>
+<a href="#117" id="117">117</a>
+<a href="#118" id="118">118</a>
+<a href="#119" id="119">119</a>
+<a href="#120" id="120">120</a>
+<a href="#121" id="121">121</a>
+<a href="#122" id="122">122</a>
+<a href="#123" id="123">123</a>
+<a href="#124" id="124">124</a>
+<a href="#125" id="125">125</a>
+<a href="#126" id="126">126</a>
+<a href="#127" id="127">127</a>
+<a href="#128" id="128">128</a>
+<a href="#129" id="129">129</a>
+<a href="#130" id="130">130</a>
+<a href="#131" id="131">131</a>
+<a href="#132" id="132">132</a>
+<a href="#133" id="133">133</a>
+<a href="#134" id="134">134</a>
+<a href="#135" id="135">135</a>
+<a href="#136" id="136">136</a>
+<a href="#137" id="137">137</a>
+<a href="#138" id="138">138</a>
+<a href="#139" id="139">139</a>
+<a href="#140" id="140">140</a>
+<a href="#141" id="141">141</a>
+<a href="#142" id="142">142</a>
+<a href="#143" id="143">143</a>
+<a href="#144" id="144">144</a>
+<a href="#145" id="145">145</a>
+<a href="#146" id="146">146</a>
+<a href="#147" id="147">147</a>
+<a href="#148" id="148">148</a>
+<a href="#149" id="149">149</a>
+<a href="#150" id="150">150</a>
+<a href="#151" id="151">151</a>
+<a href="#152" id="152">152</a>
+<a href="#153" id="153">153</a>
+<a href="#154" id="154">154</a>
+<a href="#155" id="155">155</a>
+<a href="#156" id="156">156</a>
+<a href="#157" id="157">157</a>
+<a href="#158" id="158">158</a>
+<a href="#159" id="159">159</a>
+<a href="#160" id="160">160</a>
+<a href="#161" id="161">161</a>
+<a href="#162" id="162">162</a>
+<a href="#163" id="163">163</a>
+<a href="#164" id="164">164</a>
+<a href="#165" id="165">165</a>
+<a href="#166" id="166">166</a>
+<a href="#167" id="167">167</a>
+<a href="#168" id="168">168</a>
+<a href="#169" id="169">169</a>
+<a href="#170" id="170">170</a>
+<a href="#171" id="171">171</a>
+<a href="#172" id="172">172</a>
+<a href="#173" id="173">173</a>
+<a href="#174" id="174">174</a>
+<a href="#175" id="175">175</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::OFFICIAL_ADDONS;
 <span class="kw">use </span><span class="kw">crate</span>::runtime::Env;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::Descriptor;
-<span class="kw">use </span><span class="kw">crate</span>::types::profile::{Auth, AuthKey, Settings};
+<span class="kw">use </span><span class="kw">crate</span>::types::profile::{Auth, AuthKey, Settings, UserFeatures};
 <span class="kw">use </span><span class="kw">crate</span>::types::{UniqueVec, UniqueVecAdapter};
-<span class="kw">use </span>serde::{Deserialize, Serialize};
+<span class="kw">use </span>serde::{Deserialize, Deserializer, Serialize};
 <span class="kw">use </span>serde_with::serde_as;
+<span class="kw">use </span>std::collections::BTreeMap;
 <span class="kw">use </span>url::Url;
 
 <span class="kw">use </span><span class="kw">super</span>::UserId;
@@ -91,6 +196,9 @@
 #[serde(rename_all = <span class="string">"camelCase"</span>)]
 </span><span class="kw">pub struct </span>Profile {
     <span class="kw">pub </span>auth: <span class="prelude-ty">Option</span>&lt;Auth&gt;,
+    <span class="doccomment">/// Master account auth key, stored when using a profile user
+    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+    </span><span class="kw">pub </span>master_key: <span class="prelude-ty">Option</span>&lt;AuthKey&gt;,
     <span class="attr">#[serde_as(deserialize_as = <span class="string">"UniqueVec&lt;Vec&lt;_&gt;, DescriptorUniqueVecAdapter&gt;"</span>)]
     </span><span class="kw">pub </span>addons: Vec&lt;Descriptor&gt;,
     <span class="doccomment">/// This locking flag is raised when the API addon fetch request has failed
@@ -99,15 +207,24 @@
     </span><span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>addons_locked: bool,
     <span class="kw">pub </span>settings: Settings,
+    <span class="doccomment">/// Settings of the other users that were active on this device, keyed by user id
+    </span><span class="attr">#[serde(
+        default,
+        skip_serializing_if = <span class="string">"BTreeMap::is_empty"</span>,
+        deserialize_with = <span class="string">"deserialize_inactive_settings"
+    </span>)]
+    </span><span class="kw">pub </span>inactive_settings: BTreeMap&lt;String, Settings&gt;,
 }
 
 <span class="kw">impl </span>Default <span class="kw">for </span>Profile {
     <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
         Profile {
             auth: <span class="prelude-val">None</span>,
+            master_key: <span class="prelude-val">None</span>,
             addons: OFFICIAL_ADDONS.to_owned(),
             addons_locked: <span class="bool-val">false</span>,
             settings: Settings::default(),
+            inactive_settings: BTreeMap::new(),
         }
     }
 }
@@ -129,6 +246,97 @@
             .map(|trakt| E::now() &lt; trakt.created_at + trakt.expires_in)
             .unwrap_or_default()
     }
+
+    <span class="kw">pub fn </span>has_premium&lt;E: Env&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+        <span class="self">self</span>.auth
+            .as_ref()
+            .and_then(|auth| {
+                auth.user
+                    .premium_expire
+                    .map(|premium_expire| premium_expire &gt; E::now())
+            })
+            .unwrap_or_default()
+    }
+
+    <span class="kw">pub fn </span>has_feature&lt;E: Env&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, feature: <span class="kw">impl </span>Fn(<span class="kw-2">&amp;</span>UserFeatures) -&gt; bool) -&gt; bool {
+        <span class="self">self</span>.has_premium::&lt;E&gt;()
+            || <span class="self">self
+                </span>.auth
+                .as_ref()
+                .and_then(|auth| auth.user.features.as_ref())
+                .is_some_and(feature)
+    }
+
+    <span class="doccomment">/// Active settings and inactive slots after `next_uid` becomes the active user.
+    ///
+    /// The outgoing user's settings are archived and the incoming user's slot, or `fallback`
+    /// when there is none, is restored. Device-wide fields keep their current values.
+    </span><span class="kw">pub fn </span>settings_for(
+        <span class="kw-2">&amp;</span><span class="self">self</span>,
+        next_uid: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>UserId&gt;,
+        fallback: Settings,
+    ) -&gt; (Settings, BTreeMap&lt;String, Settings&gt;) {
+        <span class="kw">let </span><span class="kw-2">mut </span>inactive_settings = <span class="self">self</span>.inactive_settings.clone();
+        <span class="kw">let </span>uid = <span class="self">self</span>.uid();
+        <span class="kw">if </span>uid.as_ref() == next_uid {
+            <span class="kw">return </span>(<span class="self">self</span>.settings.clone(), inactive_settings);
+        }
+        <span class="kw">if let </span><span class="prelude-val">Some</span>(uid) = uid {
+            inactive_settings.insert(uid.<span class="number">0</span>, <span class="self">self</span>.settings.clone());
+        }
+        <span class="kw">let </span>settings = next_uid
+            .and_then(|next_uid| inactive_settings.remove(<span class="kw-2">&amp;</span>next_uid.<span class="number">0</span>))
+            .unwrap_or(fallback);
+        <span class="kw">let </span>device = <span class="self">self</span>.settings.to_owned();
+        <span class="kw">let </span>settings = Settings {
+            gamepad_support: device.gamepad_support,
+            streaming_server_url: device.streaming_server_url,
+            server_in_foreground: device.server_in_foreground,
+            hardware_decoding: device.hardware_decoding,
+            gpu_video_processing: device.gpu_video_processing,
+            video_mode: device.video_mode,
+            frame_rate_matching_strategy: device.frame_rate_matching_strategy,
+            audio_passthrough: device.audio_passthrough,
+            surround_sound: device.surround_sound,
+            streaming_server_warning_dismissed: device.streaming_server_warning_dismissed,
+            send_crash_reports: device.send_crash_reports,
+            esc_exit_fullscreen: device.esc_exit_fullscreen,
+            pause_on_minimize: device.pause_on_minimize,
+            quit_on_close: device.quit_on_close,
+            discord_rpc_enabled: device.discord_rpc_enabled,
+            profile_lock_timeout: device.profile_lock_timeout,
+            profile_lock_last_activity: device.profile_lock_last_activity,
+            ..settings
+        };
+        (settings, inactive_settings)
+    }
+
+    <span class="kw">pub fn </span>find_addon(<span class="kw-2">&amp;</span><span class="self">self</span>, transport_url: <span class="kw-2">&amp;</span>Url) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Descriptor&gt; {
+        <span class="self">self</span>.addons
+            .iter()
+            .find(|addon| addon.transport_url == <span class="kw-2">*</span>transport_url)
+    }
+}
+
+<span class="doccomment">/// Fills fields missing from an archived slot with their defaults and drops slots that
+/// cannot be decoded, so settings schema changes never fail loading the profile.
+</span><span class="kw">fn </span>deserialize_inactive_settings&lt;<span class="lifetime">'de</span>, D: Deserializer&lt;<span class="lifetime">'de</span>&gt;&gt;(
+    deserializer: D,
+) -&gt; <span class="prelude-ty">Result</span>&lt;BTreeMap&lt;String, Settings&gt;, D::Error&gt; {
+    <span class="kw">let </span>slots = <span class="prelude-ty">Option</span>::&lt;BTreeMap&lt;String, serde_json::Value&gt;&gt;::deserialize(deserializer)<span class="question-mark">?</span>;
+    <span class="prelude-val">Ok</span>(slots
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(uid, slot)| {
+            <span class="kw">let </span><span class="kw-2">mut </span>settings = serde_json::to_value(Settings::default()).ok()<span class="question-mark">?</span>;
+            settings
+                .as_object_mut()<span class="question-mark">?
+                </span>.extend(slot.as_object()<span class="question-mark">?</span>.to_owned());
+            serde_json::from_value(settings)
+                .ok()
+                .map(|settings| (uid, settings))
+        })
+        .collect())
 }
 
 <span class="kw">struct </span>DescriptorUniqueVecAdapter;

@@ -125,7 +125,41 @@
 <a href="#124" id="124">124</a>
 <a href="#125" id="125">125</a>
 <a href="#126" id="126">126</a>
-<a href="#127" id="127">127</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
+<a href="#127" id="127">127</a>
+<a href="#128" id="128">128</a>
+<a href="#129" id="129">129</a>
+<a href="#130" id="130">130</a>
+<a href="#131" id="131">131</a>
+<a href="#132" id="132">132</a>
+<a href="#133" id="133">133</a>
+<a href="#134" id="134">134</a>
+<a href="#135" id="135">135</a>
+<a href="#136" id="136">136</a>
+<a href="#137" id="137">137</a>
+<a href="#138" id="138">138</a>
+<a href="#139" id="139">139</a>
+<a href="#140" id="140">140</a>
+<a href="#141" id="141">141</a>
+<a href="#142" id="142">142</a>
+<a href="#143" id="143">143</a>
+<a href="#144" id="144">144</a>
+<a href="#145" id="145">145</a>
+<a href="#146" id="146">146</a>
+<a href="#147" id="147">147</a>
+<a href="#148" id="148">148</a>
+<a href="#149" id="149">149</a>
+<a href="#150" id="150">150</a>
+<a href="#151" id="151">151</a>
+<a href="#152" id="152">152</a>
+<a href="#153" id="153">153</a>
+<a href="#154" id="154">154</a>
+<a href="#155" id="155">155</a>
+<a href="#156" id="156">156</a>
+<a href="#157" id="157">157</a>
+<a href="#158" id="158">158</a>
+<a href="#159" id="159">159</a>
+<a href="#160" id="160">160</a>
+<a href="#161" id="161">161</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::ResourceRequest;
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -136,6 +170,7 @@
 </span><span class="kw">pub struct </span>Settings {
     <span class="kw">pub </span>interface_language: String,
     <span class="kw">pub </span>interface_scale: u8,
+    <span class="kw">pub </span>interface_theme: <span class="prelude-ty">Option</span>&lt;String&gt;,
     <span class="kw">pub </span>hide_spoilers: bool,
     <span class="kw">pub </span>gamepad_support: bool,
     <span class="kw">pub </span>streaming_server_url: Url,
@@ -177,9 +212,37 @@
     <span class="kw">pub </span>streaming_server_warning_dismissed: <span class="prelude-ty">Option</span>&lt;DateTime&lt;Utc&gt;&gt;,
     <span class="kw">pub </span>server_in_foreground: bool,
     <span class="kw">pub </span>send_crash_reports: bool,
+    <span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>supporters_welcome_dismissed: <span class="prelude-ty">Option</span>&lt;DateTime&lt;Utc&gt;&gt;,
+    <span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>appearance: AppearanceSettings,
     <span class="kw">pub </span>discord_rpc_enabled: bool,
+    <span class="kw">pub </span>profile_lock_timeout: <span class="prelude-ty">Option</span>&lt;u32&gt;,
+    <span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>profile_lock_last_activity: <span class="prelude-ty">Option</span>&lt;DateTime&lt;Utc&gt;&gt;,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>board_spotlight: BoardSpotlight,
+}
+
+<span class="attr">#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = <span class="string">"camelCase"</span>)]
+</span><span class="kw">pub struct </span>AppearanceSettings {
+    <span class="kw">pub </span>navigation_style: String,
+    <span class="attr">#[serde(default = <span class="string">"default_continue_watching_style"</span>)]
+    </span><span class="kw">pub </span>continue_watching_style: String,
+}
+
+<span class="kw">fn </span>default_continue_watching_style() -&gt; String {
+    <span class="string">"standard"</span>.to_owned()
+}
+
+<span class="kw">impl </span>Default <span class="kw">for </span>AppearanceSettings {
+    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+        AppearanceSettings {
+            navigation_style: <span class="string">"standard"</span>.to_owned(),
+            continue_watching_style: default_continue_watching_style(),
+        }
+    }
 }
 
 <span class="attr">#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,6 +287,7 @@
             streaming_server_url: STREAMING_SERVER_URL.to_owned(),
             interface_language: <span class="string">"eng"</span>.to_owned(),
             interface_scale: <span class="number">100</span>,
+            interface_theme: <span class="prelude-val">None</span>,
             audio_language: <span class="prelude-val">Some</span>(<span class="string">"eng"</span>.to_owned()),
             secondary_audio_language: <span class="prelude-val">None</span>,
             subtitles_language: <span class="prelude-val">Some</span>(<span class="string">"eng"</span>.to_owned()),
@@ -247,7 +311,11 @@
             streaming_server_warning_dismissed: <span class="prelude-val">None</span>,
             server_in_foreground: <span class="bool-val">false</span>,
             send_crash_reports: <span class="bool-val">true</span>,
+            supporters_welcome_dismissed: <span class="prelude-val">None</span>,
+            appearance: AppearanceSettings::default(),
             discord_rpc_enabled: <span class="bool-val">false</span>,
+            profile_lock_timeout: <span class="prelude-val">Some</span>(<span class="number">0</span>),
+            profile_lock_last_activity: <span class="prelude-val">None</span>,
             board_spotlight: BoardSpotlight::default(),
         }
     }

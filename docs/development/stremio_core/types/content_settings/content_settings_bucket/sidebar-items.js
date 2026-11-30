@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["WEIGHT_ID_BASE"],"enum":["CatalogWeight"],"fn":["board_catalog_keys","catalog_weight_id","has_catalog_weight_ids","is_board_catalog","is_legacy_board_catalog"],"struct":["CatalogWeights","ContentSettingsBucket"]};

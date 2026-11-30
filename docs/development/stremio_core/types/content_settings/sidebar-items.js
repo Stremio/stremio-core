@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CatalogWeight","ContentSettingsGroup"],"mod":["content_settings","content_settings_bucket","content_settings_key"],"struct":["CatalogWeights","ContentSettings","ContentSettingsBucket","ContentSettingsKey"]};

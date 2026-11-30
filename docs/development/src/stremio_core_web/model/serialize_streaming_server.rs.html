@@ -70,14 +70,64 @@
 <a href="#69" id="69">69</a>
 <a href="#70" id="70">70</a>
 <a href="#71" id="71">71</a>
-<a href="#72" id="72">72</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
+<a href="#72" id="72">72</a>
+<a href="#73" id="73">73</a>
+<a href="#74" id="74">74</a>
+<a href="#75" id="75">75</a>
+<a href="#76" id="76">76</a>
+<a href="#77" id="77">77</a>
+<a href="#78" id="78">78</a>
+<a href="#79" id="79">79</a>
+<a href="#80" id="80">80</a>
+<a href="#81" id="81">81</a>
+<a href="#82" id="82">82</a>
+<a href="#83" id="83">83</a>
+<a href="#84" id="84">84</a>
+<a href="#85" id="85">85</a>
+<a href="#86" id="86">86</a>
+<a href="#87" id="87">87</a>
+<a href="#88" id="88">88</a>
+<a href="#89" id="89">89</a>
+<a href="#90" id="90">90</a>
+<a href="#91" id="91">91</a>
+<a href="#92" id="92">92</a>
+<a href="#93" id="93">93</a>
+<a href="#94" id="94">94</a>
+<a href="#95" id="95">95</a>
+<a href="#96" id="96">96</a>
+<a href="#97" id="97">97</a>
+<a href="#98" id="98">98</a>
+<a href="#99" id="99">99</a>
+<a href="#100" id="100">100</a>
+<a href="#101" id="101">101</a>
+<a href="#102" id="102">102</a>
+<a href="#103" id="103">103</a>
+<a href="#104" id="104">104</a>
+<a href="#105" id="105">105</a>
+<a href="#106" id="106">106</a>
+<a href="#107" id="107">107</a>
+<a href="#108" id="108">108</a>
+<a href="#109" id="109">109</a>
+<a href="#110" id="110">110</a>
+<a href="#111" id="111">111</a>
+<a href="#112" id="112">112</a>
+<a href="#113" id="113">113</a>
+<a href="#114" id="114">114</a>
+<a href="#115" id="115">115</a>
+<a href="#116" id="116">116</a>
+<a href="#117" id="117">117</a>
+<a href="#118" id="118">118</a>
+<a href="#119" id="119">119</a>
+<a href="#120" id="120">120</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
 </span><span class="kw">use </span>gloo_utils::format::JsValueSerdeExt;
+<span class="kw">use </span>model::DownloadInfoWithDeepLinks;
 <span class="kw">use </span>serde::Serialize;
-<span class="kw">use </span>stremio_core::deep_links::MetaItemDeepLinks;
+<span class="kw">use </span>stremio_core::deep_links::{DownloadDeepLinks, MetaItemDeepLinks};
 <span class="kw">use </span>stremio_core::models::common::Loadable;
 <span class="kw">use </span>stremio_core::models::streaming_server::{CastingSession, PlaybackDevice, Selected};
 <span class="kw">use </span>stremio_core::runtime::EnvError;
 <span class="kw">use </span>stremio_core::types::addon::ResourcePath;
+<span class="kw">use </span>stremio_core::types::resource::Stream;
 <span class="kw">use </span>stremio_core::types::streaming_server::{
     DeviceInfo, NetworkInfo, Settings, SettingsOption, Statistics,
 };
@@ -86,10 +136,22 @@
 </span><span class="kw">use </span>wasm_bindgen::JsValue;
 
 <span class="kw">mod </span>model {
-    <span class="kw">use </span>stremio_core::types::torrent::InfoHash;
+    <span class="kw">use </span>stremio_core::{
+        deep_links::DownloadDeepLinks,
+        types::{streaming_server::DownloadInfo, torrent::InfoHash},
+    };
 
     <span class="kw">use super</span>::<span class="kw-2">*</span>;
     <span class="kw">type </span>TorrentLoadable&lt;<span class="lifetime">'a</span>&gt; = Loadable&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>ResourcePath, MetaItemDeepLinks), <span class="kw-2">&amp;</span><span class="lifetime">'a </span>EnvError&gt;;
+
+    <span class="attr">#[derive(Serialize)]
+    #[serde(rename_all = <span class="string">"camelCase"</span>)]
+    </span><span class="kw">pub struct </span>DownloadInfoWithDeepLinks&lt;<span class="lifetime">'a</span>&gt; {
+        <span class="attr">#[serde(flatten)]
+        </span><span class="kw">pub </span>download_info: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>DownloadInfo,
+        <span class="kw">pub </span>deep_links: DownloadDeepLinks,
+    }
+
     <span class="attr">#[derive(Serialize)]
     #[serde(rename_all = <span class="string">"camelCase"</span>)]
     </span><span class="kw">pub struct </span>StreamingServer&lt;<span class="lifetime">'a</span>&gt; {
@@ -98,6 +160,7 @@
         <span class="kw">pub </span>settings_options: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Vec&lt;SettingsOption&gt;,
         <span class="kw">pub </span>cache_root_update: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;Loadable&lt;String, EnvError&gt;&gt;,
         <span class="kw">pub </span>base_url: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;Url&gt;,
+        <span class="kw">pub </span>ipc_key: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;String&gt;,
         <span class="kw">pub </span>remote_url: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;Url&gt;,
         <span class="kw">pub </span>playback_devices: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Loadable&lt;Vec&lt;PlaybackDevice&gt;, EnvError&gt;,
         <span class="kw">pub </span>casting: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;CastingSession&gt;,
@@ -105,6 +168,7 @@
         <span class="kw">pub </span>device_info: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Loadable&lt;DeviceInfo, EnvError&gt;,
         <span class="kw">pub </span>torrent: <span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>InfoHash, TorrentLoadable&lt;<span class="lifetime">'a</span>&gt;)&gt;,
         <span class="kw">pub </span>statistics: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>Loadable&lt;Statistics, EnvError&gt;&gt;,
+        <span class="kw">pub </span>downloads: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>Loadable&lt;Vec&lt;DownloadInfoWithDeepLinks&lt;<span class="lifetime">'a</span>&gt;&gt;, EnvError&gt;&gt;,
     }
 }
 <span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
@@ -113,10 +177,41 @@
 ) -&gt; JsValue {
     <span class="kw">use </span><span class="kw">crate</span>::model::deep_links_ext::DeepLinksExt;
 
+    <span class="kw">let </span>downloads_loadable_with_deep_links =
+        streaming_server
+            .downloads
+            .as_ref()
+            .map(|downloads_loadable| <span class="kw">match </span>downloads_loadable {
+                Loadable::Ready(downloads) =&gt; {
+                    <span class="kw">let </span>downloads_with_deep_links: Vec&lt;DownloadInfoWithDeepLinks&gt; = downloads
+                        .iter()
+                        .map(|download_info| {
+                            <span class="kw">let </span>stream = streaming_server.ipc_key.as_ref().map(|ipc_key| {
+                                Stream::from((
+                                    download_info,
+                                    <span class="kw-2">&amp;</span>streaming_server.selected.transport_url,
+                                    ipc_key.as_str(),
+                                ))
+                            });
+                            <span class="kw">let </span>deep_links =
+                                DownloadDeepLinks::from(stream.as_ref()).into_web_deep_links();
+                            DownloadInfoWithDeepLinks {
+                                download_info,
+                                deep_links,
+                            }
+                        })
+                        .collect();
+                    Loadable::Ready(downloads_with_deep_links)
+                }
+                Loadable::Loading =&gt; Loadable::Loading,
+                Loadable::Err(err) =&gt; Loadable::Err(err.clone()),
+            });
+
     &lt;JsValue <span class="kw">as </span>JsValueSerdeExt&gt;::from_serde(<span class="kw-2">&amp;</span>model::StreamingServer {
         selected: <span class="kw-2">&amp;</span>streaming_server.selected,
         settings: <span class="kw-2">&amp;</span>streaming_server.settings,
         settings_options: <span class="kw-2">&amp;</span>streaming_server.settings_options,
+        ipc_key: <span class="kw-2">&amp;</span>streaming_server.ipc_key,
         cache_root_update: <span class="kw-2">&amp;</span>streaming_server.cache_root_update,
         base_url: <span class="kw-2">&amp;</span>streaming_server.base_url,
         remote_url: <span class="kw-2">&amp;</span>streaming_server.remote_url,
@@ -139,6 +234,7 @@
                 (info_hash, loadable)
             }),
         statistics: streaming_server.statistics.as_ref(),
+        downloads: downloads_loadable_with_deep_links.as_ref(),
     })
     .expect(<span class="string">"JsValue from model::StreamingServer"</span>)
 }

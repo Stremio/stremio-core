@@ -80,7 +80,10 @@
 <a href="#79" id="79">79</a>
 <a href="#80" id="80">80</a>
 <a href="#81" id="81">81</a>
-<a href="#82" id="82">82</a></pre></div><pre class="rust"><code><span class="attr">#![allow(clippy::module_inception)]
+<a href="#82" id="82">82</a>
+<a href="#83" id="83">83</a>
+<a href="#84" id="84">84</a>
+<a href="#85" id="85">85</a></pre></div><pre class="rust"><code><span class="attr">#![allow(clippy::module_inception)]
 #![allow(deprecated)]
 #![allow(clippy::all)]
 
@@ -98,6 +101,7 @@
         serialize_live_tv_guide::serialize_live_tv_guide,
         serialize_local_search::serialize_local_search,
         serialize_meta_details::serialize_meta_details, serialize_player::serialize_player,
+        serialize_profiles_manager::serialize_profiles_manager,
         serialize_remote_addons::serialize_remote_addons,
         serialize_streaming_server::serialize_streaming_server,
     };
@@ -122,6 +126,7 @@
         <span class="kw">mod </span>addons_deep_links;
         <span class="kw">mod </span>calendar_deep_links;
         <span class="kw">mod </span>discover_deep_links;
+        <span class="kw">mod </span>download_deep_links;
         <span class="kw">mod </span>library_deep_links;
         <span class="kw">mod </span>library_item_deep_links;
         <span class="kw">mod </span>live_tv_guide_deep_links;
@@ -149,6 +154,7 @@
     <span class="kw">pub mod </span>serialize_local_search;
     <span class="kw">pub mod </span>serialize_meta_details;
     <span class="kw">pub mod </span>serialize_player;
+    <span class="kw">pub mod </span>serialize_profiles_manager;
     <span class="kw">pub mod </span>serialize_remote_addons;
     <span class="kw">pub mod </span>serialize_streaming_server;
 }

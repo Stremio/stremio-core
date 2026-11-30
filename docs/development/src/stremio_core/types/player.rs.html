@@ -22,7 +22,30 @@
 <a href="#21" id="21">21</a>
 <a href="#22" id="22">22</a>
 <a href="#23" id="23">23</a>
-<a href="#24" id="24">24</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::{Deserialize, Serialize};
+<a href="#24" id="24">24</a>
+<a href="#25" id="25">25</a>
+<a href="#26" id="26">26</a>
+<a href="#27" id="27">27</a>
+<a href="#28" id="28">28</a>
+<a href="#29" id="29">29</a>
+<a href="#30" id="30">30</a>
+<a href="#31" id="31">31</a>
+<a href="#32" id="32">32</a>
+<a href="#33" id="33">33</a>
+<a href="#34" id="34">34</a>
+<a href="#35" id="35">35</a>
+<a href="#36" id="36">36</a>
+<a href="#37" id="37">37</a>
+<a href="#38" id="38">38</a>
+<a href="#39" id="39">39</a>
+<a href="#40" id="40">40</a>
+<a href="#41" id="41">41</a>
+<a href="#42" id="42">42</a>
+<a href="#43" id="43">43</a>
+<a href="#44" id="44">44</a>
+<a href="#45" id="45">45</a>
+<a href="#46" id="46">46</a>
+<a href="#47" id="47">47</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::{Deserialize, Serialize};
 
 <span class="attr">#[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = <span class="string">"camelCase"</span>)]
@@ -45,5 +68,28 @@
     <span class="kw">pub </span>from: u64,
     <span class="kw">pub </span>to: u64,
     <span class="kw">pub </span>duration: <span class="prelude-ty">Option</span>&lt;u64&gt;,
+}
+
+<span class="attr">#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = <span class="string">"camelCase"</span>)]
+</span><span class="kw">pub struct </span>VideoParams {
+    <span class="doccomment">/// Opensubtitles hash usually retrieved from a streaming server endpoint.
+    ///
+    /// It's used for requesting subtitles from Opensubtitles.
+    </span><span class="attr">#[serde(rename = <span class="string">"osHash"</span>, alias = <span class="string">"hash"</span>)]
+    </span><span class="kw">pub </span>hash: <span class="prelude-ty">Option</span>&lt;String&gt;,
+    <span class="attr">#[serde(rename = <span class="string">"fileSize"</span>, alias = <span class="string">"size"</span>)]
+    </span><span class="kw">pub </span>size: <span class="prelude-ty">Option</span>&lt;u64&gt;,
+    <span class="attr">#[serde(rename = <span class="string">"fileName"</span>, alias = <span class="string">"filename"</span>)]
+    </span><span class="kw">pub </span>filename: <span class="prelude-ty">Option</span>&lt;String&gt;,
+}
+
+<span class="attr">#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = <span class="string">"camelCase"</span>)]
+</span><span class="kw">pub struct </span>VideoInfo {
+    <span class="kw">pub </span>height: <span class="prelude-ty">Option</span>&lt;u64&gt;,
+    <span class="kw">pub </span>width: <span class="prelude-ty">Option</span>&lt;u64&gt;,
+    <span class="comment">// in microseconds
+    </span><span class="kw">pub </span>frame_rate: <span class="prelude-ty">Option</span>&lt;u64&gt;,
 }
 </code></pre></div></section></main></body></html>

@@ -136,7 +136,17 @@
 <a href="#135" id="135">135</a>
 <a href="#136" id="136">136</a>
 <a href="#137" id="137">137</a>
-<a href="#138" id="138">138</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
+<a href="#138" id="138">138</a>
+<a href="#139" id="139">139</a>
+<a href="#140" id="140">140</a>
+<a href="#141" id="141">141</a>
+<a href="#142" id="142">142</a>
+<a href="#143" id="143">143</a>
+<a href="#144" id="144">144</a>
+<a href="#145" id="145">145</a>
+<a href="#146" id="146">146</a>
+<a href="#147" id="147">147</a>
+<a href="#148" id="148">148</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
 </span><span class="kw">use </span>{gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
 
 <span class="kw">pub use </span>model::<span class="kw-2">*</span>;
@@ -178,6 +188,8 @@
         <span class="kw">pub </span>id: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
         <span class="kw">pub </span>name: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
         <span class="kw">pub </span>r#type: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
+        <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+        </span><span class="kw">pub </span>title: <span class="prelude-ty">Option</span>&lt;String&gt;,
         <span class="kw">pub </span>addon: DescriptorPreview&lt;<span class="lifetime">'a</span>&gt;,
         <span class="kw">pub </span>request: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>ResourceRequest,
         <span class="kw">pub </span>selected: <span class="prelude-ty">Option</span>&lt;usize&gt;,
@@ -216,15 +228,18 @@
     board_catalogs: <span class="kw-2">&amp;</span>stremio_core::models::board_catalogs::BoardCatalogs,
     ctx: <span class="kw-2">&amp;</span>stremio_core::models::ctx::Ctx,
 ) -&gt; JsValue {
-    <span class="kw">use </span>stremio_core::models::common::{
-        board_plan, default_spotlight_requests, spotlight_items, spotlight_requests_from_plan,
-        Loadable,
+    <span class="kw">use </span>stremio_core::{
+        models::common::{
+            board_plan, default_spotlight_requests, spotlight_items, spotlight_requests_from_plan,
+            Loadable,
+        },
+        types::content_settings::ContentSettingsGroup,
     };
 
     <span class="kw">let </span>catalogs = <span class="kw">if </span>board_catalogs.catalogs.is_empty() {
         Vec::new()
     } <span class="kw">else </span>{
-        board_plan(<span class="kw-2">&amp;</span>ctx.profile)
+        board_plan(<span class="kw-2">&amp;</span>ctx.profile, <span class="kw-2">&amp;</span>ctx.content_settings)
     };
     <span class="kw">let </span>spotlight_requests = spotlight_requests_from_plan(<span class="kw-2">&amp;</span>ctx.profile, <span class="kw-2">&amp;</span>catalogs);
     <span class="kw">let </span>default_requests = default_spotlight_requests(<span class="kw-2">&amp;</span>catalogs);
@@ -243,6 +258,11 @@
                 id: <span class="kw-2">&amp;</span>catalog.id,
                 name: catalog.name.as_deref().unwrap_or(<span class="kw-2">&amp;</span>addon.manifest.name),
                 r#type: <span class="kw-2">&amp;</span>catalog.r#type,
+                title: ctx.content_settings.catalog_title(
+                    <span class="kw-2">&amp;</span>ContentSettingsGroup::Board,
+                    addon,
+                    catalog,
+                ),
                 addon: model::DescriptorPreview {
                     manifest: model::ManifestPreview {
                         id: <span class="kw-2">&amp;</span>addon.manifest.id,

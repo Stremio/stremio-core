@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["StreamingServer"],"type":["TorrentLoadable"]};
+window.SIDEBAR_ITEMS = {"struct":["DownloadInfoWithDeepLinks","StreamingServer"],"type":["TorrentLoadable"]};

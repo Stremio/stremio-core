@@ -556,20 +556,61 @@
 <a href="#555" id="555">555</a>
 <a href="#556" id="556">556</a>
 <a href="#557" id="557">557</a>
-<a href="#558" id="558">558</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::{CATALOG_RESOURCE_NAME, SKIP_EXTRA_PROP, TYPE_PRIORITIES};
-<span class="kw">use </span><span class="kw">crate</span>::models::common::{
-    compare_with_priorities, eq_update, resource_update_with_vector_content, ResourceAction,
-    ResourceLoadable,
+<a href="#558" id="558">558</a>
+<a href="#559" id="559">559</a>
+<a href="#560" id="560">560</a>
+<a href="#561" id="561">561</a>
+<a href="#562" id="562">562</a>
+<a href="#563" id="563">563</a>
+<a href="#564" id="564">564</a>
+<a href="#565" id="565">565</a>
+<a href="#566" id="566">566</a>
+<a href="#567" id="567">567</a>
+<a href="#568" id="568">568</a>
+<a href="#569" id="569">569</a>
+<a href="#570" id="570">570</a>
+<a href="#571" id="571">571</a>
+<a href="#572" id="572">572</a>
+<a href="#573" id="573">573</a>
+<a href="#574" id="574">574</a>
+<a href="#575" id="575">575</a>
+<a href="#576" id="576">576</a>
+<a href="#577" id="577">577</a>
+<a href="#578" id="578">578</a>
+<a href="#579" id="579">579</a>
+<a href="#580" id="580">580</a>
+<a href="#581" id="581">581</a>
+<a href="#582" id="582">582</a>
+<a href="#583" id="583">583</a>
+<a href="#584" id="584">584</a>
+<a href="#585" id="585">585</a>
+<a href="#586" id="586">586</a>
+<a href="#587" id="587">587</a>
+<a href="#588" id="588">588</a>
+<a href="#589" id="589">589</a>
+<a href="#590" id="590">590</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
+    constants::{CATALOG_RESOURCE_NAME, SKIP_EXTRA_PROP, TYPE_PRIORITIES},
+    models::{
+        common::{
+            compare_with_priorities, eq_update, resource_update_with_vector_content,
+            ResourceAction, ResourceLoadable,
+        },
+        ctx::Ctx,
+    },
+    runtime::{
+        msg::{Action, ActionCatalogWithFilters, ActionLoad, Internal, Msg},
+        Effects, Env, UpdateWithCtx,
+    },
+    types::{
+        addon::{
+            Descriptor, DescriptorPreview, ExtraExt, Manifest, ManifestCatalog, ResourcePath,
+            ResourceRequest, ResourceResponse,
+        },
+        content_settings::{ContentSettingsBucket, ContentSettingsGroup},
+        profile::Profile,
+        resource::MetaItemPreview,
+    },
 };
-<span class="kw">use </span><span class="kw">crate</span>::models::ctx::Ctx;
-<span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCatalogWithFilters, ActionLoad, Internal, Msg};
-<span class="kw">use </span><span class="kw">crate</span>::runtime::{Effects, Env, UpdateWithCtx};
-<span class="kw">use </span><span class="kw">crate</span>::types::addon::{
-    Descriptor, DescriptorPreview, ExtraExt, Manifest, ManifestCatalog, ResourcePath,
-    ResourceRequest, ResourceResponse,
-};
-<span class="kw">use </span><span class="kw">crate</span>::types::profile::Profile;
-<span class="kw">use </span><span class="kw">crate</span>::types::resource::MetaItemPreview;
 <span class="kw">use </span>boolinator::Boolinator;
 <span class="kw">use </span>derivative::Derivative;
 <span class="kw">use </span>itertools::Itertools;
@@ -699,6 +740,7 @@
             <span class="kw-2">&amp;</span>model.selected,
             <span class="kw-2">&amp;</span>model.catalog,
             profile,
+            <span class="kw-2">&amp;</span>ContentSettingsBucket::default(),
         )
         .unchanged();
         (model, selectable_effects)
@@ -715,6 +757,13 @@
         <span class="kw">match </span>msg {
             Msg::Action(Action::Load(ActionLoad::CatalogWithFilters(selected)))
             | Msg::Action(Action::Load(ActionLoad::CatalogWithFiltersSelection(selected))) =&gt; {
+                <span class="kw">let </span>selectable_effects = selectable_update(
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.selectable,
+                    <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
+                    <span class="kw-2">&amp;</span><span class="self">self</span>.catalog,
+                    <span class="kw-2">&amp;</span>ctx.profile,
+                    <span class="kw-2">&amp;</span>ctx.content_settings,
+                );
                 <span class="kw">let </span>selected_effects =
                     selected_update::&lt;T&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.selectable, selected);
                 <span class="kw">let </span>catalog_effects = <span class="kw">match </span><span class="self">self</span>.selected.as_ref() {
@@ -733,12 +782,13 @@
                     ),
                     <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
                 };
-                <span class="kw">let </span>selectable_effects = selectable_update(
+                <span class="kw">let </span>selectable_effects = selectable_effects.join(selectable_update(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.selectable,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.catalog,
                     <span class="kw-2">&amp;</span>ctx.profile,
-                );
+                    <span class="kw-2">&amp;</span>ctx.content_settings,
+                ));
                 selected_effects
                     .join(catalog_effects)
                     .join(selectable_effects)
@@ -751,6 +801,7 @@
                     <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.catalog,
                     <span class="kw-2">&amp;</span>ctx.profile,
+                    <span class="kw-2">&amp;</span>ctx.content_settings,
                 );
                 selected_effects
                     .join(catalog_effects)
@@ -769,6 +820,7 @@
                             <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                             <span class="kw-2">&amp;</span><span class="self">self</span>.catalog,
                             <span class="kw-2">&amp;</span>ctx.profile,
+                            <span class="kw-2">&amp;</span>ctx.content_settings,
                         );
                         catalog_effects.join(selectable_effects)
                     }
@@ -791,15 +843,18 @@
                         <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                         <span class="kw-2">&amp;</span><span class="self">self</span>.catalog,
                         <span class="kw-2">&amp;</span>ctx.profile,
+                        <span class="kw-2">&amp;</span>ctx.content_settings,
                     );
                     catalog_effects.join(selectable_effects)
                 })
                 .unwrap_or_else(|| Effects::none().unchanged()),
-            Msg::Internal(Internal::ProfileChanged) =&gt; selectable_update(
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) =&gt; selectable_update(
                 <span class="kw-2">&amp;mut </span><span class="self">self</span>.selectable,
                 <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                 <span class="kw-2">&amp;</span><span class="self">self</span>.catalog,
                 <span class="kw-2">&amp;</span>ctx.profile,
+                <span class="kw-2">&amp;</span>ctx.content_settings,
             ),
             Msg::Internal(Internal::LibraryChanged(<span class="kw">_</span>)) =&gt; Effects::none(),
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
@@ -888,6 +943,7 @@
     selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
     catalog: <span class="kw-2">&amp;</span>Catalog&lt;T&gt;,
     profile: <span class="kw-2">&amp;</span>Profile,
+    content_settings: <span class="kw-2">&amp;</span>ContentSettingsBucket,
 ) -&gt; Effects {
     <span class="kw">let </span>selectable_catalogs = profile
         .addons
@@ -896,6 +952,14 @@
             T::catalogs(<span class="kw-2">&amp;</span>addon.manifest)
                 .iter()
                 .map(<span class="kw">move </span>|manifest_catalog| (addon, manifest_catalog))
+        })
+        .filter(|(addon, manifest_catalog)| {
+            T::resource() != CATALOG_RESOURCE_NAME
+                || !content_settings.catalog_hidden(
+                    <span class="kw-2">&amp;</span>ContentSettingsGroup::Board,
+                    addon,
+                    manifest_catalog,
+                )
         })
         .filter_map(|(addon, manifest_catalog)| {
             manifest_catalog.default_required_extra().map(|extra| {

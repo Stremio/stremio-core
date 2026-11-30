@@ -58,7 +58,10 @@
 <a href="#57" id="57">57</a>
 <a href="#58" id="58">58</a>
 <a href="#59" id="59">59</a>
-<a href="#60" id="60">60</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::{Deserialize, Serialize};
+<a href="#60" id="60">60</a>
+<a href="#61" id="61">61</a>
+<a href="#62" id="62">62</a>
+<a href="#63" id="63">63</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::{Deserialize, Serialize};
 <span class="kw">use </span>serde_with::serde_as;
 
 <span class="kw">mod </span>device_info;
@@ -78,6 +81,9 @@
 
 <span class="kw">mod </span>statistics;
 <span class="kw">pub use </span>statistics::<span class="kw-2">*</span>;
+
+<span class="kw">mod </span>download_info;
+<span class="kw">pub use </span>download_info::<span class="kw-2">*</span>;
 
 <span class="kw">use </span><span class="kw">super</span>::resource::SeriesInfo;
 <span class="kw">use </span><span class="kw">crate</span>::types::{torrent::InfoHash, DefaultOnBool};

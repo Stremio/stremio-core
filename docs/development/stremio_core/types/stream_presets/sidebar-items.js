@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["filter_streams_by_preset","sort_streams_by_preset"],"mod":["stream_presets_bucket","stream_sorting"],"struct":["StreamPreset","StreamPresetsBucket"],"trait":["StreamFilteringUtils","StreamSortingUtils"],"type":["StreamPresetsMap"]};

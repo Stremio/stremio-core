@@ -99,28 +99,55 @@
 <a href="#98" id="98">98</a>
 <a href="#99" id="99">99</a>
 <a href="#100" id="100">100</a>
-<a href="#101" id="101">101</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::DateTime;
+<a href="#101" id="101">101</a>
+<a href="#102" id="102">102</a>
+<a href="#103" id="103">103</a>
+<a href="#104" id="104">104</a>
+<a href="#105" id="105">105</a>
+<a href="#106" id="106">106</a>
+<a href="#107" id="107">107</a>
+<a href="#108" id="108">108</a>
+<a href="#109" id="109">109</a>
+<a href="#110" id="110">110</a>
+<a href="#111" id="111">111</a>
+<a href="#112" id="112">112</a>
+<a href="#113" id="113">113</a>
+<a href="#114" id="114">114</a>
+<a href="#115" id="115">115</a>
+<a href="#116" id="116">116</a>
+<a href="#117" id="117">117</a>
+<a href="#118" id="118">118</a>
+<a href="#119" id="119">119</a>
+<a href="#120" id="120">120</a>
+<a href="#121" id="121">121</a>
+<a href="#122" id="122">122</a>
+<a href="#123" id="123">123</a>
+<a href="#124" id="124">124</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::DateTime;
 <span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
 
 <span class="kw">use </span><span class="kw">crate</span>::constants::DISMISSED_EVENTS_STORAGE_KEY;
 <span class="kw">use </span><span class="kw">crate</span>::models::common::{eq_update, Loadable};
-<span class="kw">use </span><span class="kw">crate</span>::models::ctx::CtxError;
-<span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCtx, Event, Internal, Msg};
+<span class="kw">use </span><span class="kw">crate</span>::models::ctx::{CtxError, CtxStatus};
+<span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-<span class="kw">use </span><span class="kw">crate</span>::types::api::{fetch_api, APIRequest, APIResult, GetModalResponse};
-<span class="kw">use </span><span class="kw">crate</span>::types::events::{DismissedEventsBucket, Events};
+<span class="kw">use </span><span class="kw">crate</span>::types::{
+    api::{fetch_api, APIRequest, APIResult, GetModalResponse},
+    events::{DismissedEventsBucket, Events},
+    profile::UserId,
+};
 
 <span class="kw">pub fn </span>update_events&lt;E: Env + <span class="lifetime">'static</span>&gt;(
     events: <span class="kw-2">&amp;mut </span>Events,
     dismissed_events: <span class="kw-2">&amp;mut </span>DismissedEventsBucket,
+    status: <span class="kw-2">&amp;</span>CtxStatus,
     msg: <span class="kw-2">&amp;</span>Msg,
 ) -&gt; Effects {
     <span class="kw">match </span>msg {
-        Msg::Internal(Internal::Logout(<span class="kw">_</span>)) =&gt; {
-            <span class="kw">let </span>next_dismissed_events = DismissedEventsBucket::default();
-            <span class="kw-2">*</span>dismissed_events = next_dismissed_events;
-            Effects::msg(Msg::Internal(Internal::DismissedEventsChanged))
+        Msg::Internal(Internal::Logout(<span class="kw">_</span>)) =&gt; reset_events(events, dismissed_events, <span class="prelude-val">None</span>),
+        Msg::Internal(Internal::ProfileSwitched { .. }) =&gt; {
+            <span class="comment">// we dont reset the events on profile switch since the notifs will be reapeatedly shown to the user
+            </span>eq_update(<span class="kw-2">&amp;mut </span>events.modal, Loadable::Loading).join(Effects::one(get_modal::&lt;E&gt;()))
         }
         Msg::Action(Action::Ctx(ActionCtx::GetEvents)) =&gt; {
             eq_update(<span class="kw-2">&amp;mut </span>events.modal, Loadable::Loading).join(Effects::one(get_modal::&lt;E&gt;()))
@@ -160,8 +187,27 @@
         Msg::Internal(Internal::DismissedEventsChanged) =&gt; {
             Effects::one(push_dismissed_events_to_storage::&lt;E&gt;(dismissed_events)).unchanged()
         }
+        Msg::Internal(Internal::CtxAuthResult(auth_request, result)) =&gt; <span class="kw">match </span>(status, result) {
+            (CtxStatus::Loading(loading_auth_request), <span class="prelude-val">Ok</span>(CtxAuthResponse { auth, .. }))
+                <span class="kw">if </span>loading_auth_request == auth_request =&gt;
+            {
+                reset_events(events, dismissed_events, <span class="prelude-val">Some</span>(auth.user.id.to_owned()))
+            }
+            <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
+        },
         <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
     }
+}
+
+<span class="kw">fn </span>reset_events(
+    events: <span class="kw-2">&amp;mut </span>Events,
+    dismissed_events: <span class="kw-2">&amp;mut </span>DismissedEventsBucket,
+    uid: <span class="prelude-ty">Option</span>&lt;UserId&gt;,
+) -&gt; Effects {
+    <span class="kw">let </span>next_dismissed_events = DismissedEventsBucket::new(uid);
+    <span class="kw-2">*</span>dismissed_events = next_dismissed_events;
+    Effects::msg(Msg::Internal(Internal::DismissedEventsChanged))
+        .join(eq_update(<span class="kw-2">&amp;mut </span>events.modal, Loadable::Loading))
 }
 
 <span class="kw">fn </span>get_modal&lt;E: Env + <span class="lifetime">'static</span>&gt;() -&gt; Effect {

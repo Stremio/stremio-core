@@ -111,7 +111,6 @@
 <span class="kw">use </span><span class="kw">crate</span>::models::ctx::Ctx;
 <span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionLoad, Internal, Msg};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::{Effects, Env, UpdateWithCtx};
-<span class="kw">use </span><span class="kw">crate</span>::types::profile::Profile;
 <span class="kw">use </span><span class="kw">crate</span>::types::resource::MetaItemPreview;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
 
@@ -132,7 +131,7 @@
             Msg::Action(Action::Load(ActionLoad::BoardCatalogs(selected))) =&gt; {
                 <span class="kw">let </span>selected_effects = eq_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.selected, <span class="prelude-val">Some</span>(selected.to_owned()));
                 <span class="kw">let </span>catalogs_effects =
-                    catalogs_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.catalogs, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span>ctx.profile, <span class="bool-val">false</span>);
+                    catalogs_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.catalogs, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, ctx, <span class="bool-val">false</span>);
                 selected_effects.join(catalogs_effects)
             }
             Msg::Action(Action::Unload) =&gt; {
@@ -151,8 +150,9 @@
                     )
                 })
                 .unwrap_or_else(|| Effects::none().unchanged()),
-            Msg::Internal(Internal::ProfileChanged) =&gt; {
-                catalogs_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.catalogs, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span>ctx.profile, <span class="bool-val">true</span>)
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) =&gt; {
+                catalogs_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.catalogs, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, ctx, <span class="bool-val">true</span>)
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         }
@@ -162,13 +162,13 @@
 <span class="kw">fn </span>catalogs_update&lt;E: Env + <span class="lifetime">'static</span>&gt;(
     catalogs: <span class="kw-2">&amp;mut </span>Vec&lt;CatalogPage&lt;MetaItemPreview&gt;&gt;,
     selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
-    profile: <span class="kw-2">&amp;</span>Profile,
+    ctx: <span class="kw-2">&amp;</span>Ctx,
     keep_errors: bool,
 ) -&gt; Effects {
     <span class="kw">let </span>(next_catalogs, effects) = <span class="kw">match </span>selected {
         <span class="prelude-val">Some</span>(Selected { all }) =&gt; {
-            <span class="kw">let </span>plan = board_plan(profile);
-            <span class="kw">let </span>spotlight_requests = spotlight_requests_from_plan(profile, <span class="kw-2">&amp;</span>plan);
+            <span class="kw">let </span>plan = board_plan(<span class="kw-2">&amp;</span>ctx.profile, <span class="kw-2">&amp;</span>ctx.content_settings);
+            <span class="kw">let </span>spotlight_requests = spotlight_requests_from_plan(<span class="kw-2">&amp;</span>ctx.profile, <span class="kw-2">&amp;</span>plan);
             plan.into_iter()
                 .map(|(<span class="kw">_</span>, <span class="kw">_</span>, request)| {
                     catalogs

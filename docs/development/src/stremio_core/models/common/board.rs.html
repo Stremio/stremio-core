@@ -159,12 +159,32 @@
 <a href="#158" id="158">158</a>
 <a href="#159" id="159">159</a>
 <a href="#160" id="160">160</a>
-<a href="#161" id="161">161</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
+<a href="#161" id="161">161</a>
+<a href="#162" id="162">162</a>
+<a href="#163" id="163">163</a>
+<a href="#164" id="164">164</a>
+<a href="#165" id="165">165</a>
+<a href="#166" id="166">166</a>
+<a href="#167" id="167">167</a>
+<a href="#168" id="168">168</a>
+<a href="#169" id="169">169</a>
+<a href="#170" id="170">170</a>
+<a href="#171" id="171">171</a>
+<a href="#172" id="172">172</a>
+<a href="#173" id="173">173</a>
+<a href="#174" id="174">174</a>
+<a href="#175" id="175">175</a>
+<a href="#176" id="176">176</a>
+<a href="#177" id="177">177</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
 
 <span class="kw">use </span>futures::FutureExt;
+<span class="kw">use </span>itertools::Itertools;
 
 <span class="kw">use crate</span>::{
-    constants::{CALENDAR_IDS_EXTRA_PROP, LAST_VIDEOS_IDS_EXTRA_PROP},
+    constants::{
+        CALENDAR_IDS_EXTRA_PROP, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_PROP,
+        META_RESOURCE_NAME,
+    },
     models::common::{Loadable, ResourceLoadable},
     runtime::{
         msg::{Internal, Msg},
@@ -172,6 +192,7 @@
     },
     types::{
         addon::{AggrRequest, Descriptor, ManifestCatalog, ResourceRequest},
+        content_settings::{ContentSettingsBucket, ContentSettingsGroup},
         profile::Profile,
         resource::MetaItemPreview,
     },
@@ -183,7 +204,10 @@
 
 <span class="kw">pub type </span>CatalogPage&lt;T&gt; = ResourceLoadable&lt;Vec&lt;T&gt;&gt;;
 
-<span class="kw">pub fn </span>board_plan(profile: <span class="kw-2">&amp;</span>Profile) -&gt; Vec&lt;(<span class="kw-2">&amp;</span>Descriptor, <span class="kw-2">&amp;</span>ManifestCatalog, ResourceRequest)&gt; {
+<span class="kw">pub fn </span>board_plan&lt;<span class="lifetime">'a</span>&gt;(
+    profile: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Profile,
+    content_settings: <span class="kw-2">&amp;</span>ContentSettingsBucket,
+) -&gt; Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>Descriptor, <span class="kw-2">&amp;</span><span class="lifetime">'a </span>ManifestCatalog, ResourceRequest)&gt; {
     <span class="kw">let </span>extra = <span class="macro">vec!</span>[];
     AggrRequest::AllCatalogs {
         extra: <span class="kw-2">&amp;</span>extra,
@@ -199,11 +223,16 @@
             .find(|catalog| catalog.id == request.path.id &amp;&amp; catalog.r#type == request.path.r#type)
             .map(|catalog| (addon, catalog, request))
     })
-    .filter(|(<span class="kw">_</span>, catalog, <span class="kw">_</span>)| {
-        !catalog.extra.iter().any(|extra_prop| {
+    .filter(|(addon, catalog, <span class="kw">_</span>)| {
+        addon.manifest.resources.iter().any(|resource| {
+            resource.name() == CATALOG_RESOURCE_NAME || resource.name() == META_RESOURCE_NAME
+        }) &amp;&amp; !catalog.extra.iter().any(|extra_prop| {
             extra_prop.name == LAST_VIDEOS_IDS_EXTRA_PROP.name
                 || extra_prop.name == CALENDAR_IDS_EXTRA_PROP.name
-        })
+        }) &amp;&amp; !content_settings.catalog_hidden(<span class="kw-2">&amp;</span>ContentSettingsGroup::Board, addon, catalog)
+    })
+    .sorted_by_key(|(addon, catalog, <span class="kw">_</span>)| {
+        content_settings.catalog_position(<span class="kw-2">&amp;</span>ContentSettingsGroup::Board, addon, catalog)
     })
     .collect()
 }
@@ -229,8 +258,11 @@
     }
 }
 
-<span class="kw">pub fn </span>board_spotlight_requests(profile: <span class="kw-2">&amp;</span>Profile) -&gt; Vec&lt;ResourceRequest&gt; {
-    spotlight_requests_from_plan(profile, <span class="kw-2">&amp;</span>board_plan(profile))
+<span class="kw">pub fn </span>board_spotlight_requests(
+    profile: <span class="kw-2">&amp;</span>Profile,
+    content_settings: <span class="kw-2">&amp;</span>ContentSettingsBucket,
+) -&gt; Vec&lt;ResourceRequest&gt; {
+    spotlight_requests_from_plan(profile, <span class="kw-2">&amp;</span>board_plan(profile, content_settings))
 }
 
 <span class="kw">pub fn </span>spotlight_requests_from_plan(

@@ -61,14 +61,27 @@
 <a href="#60" id="60">60</a>
 <a href="#61" id="61">61</a>
 <a href="#62" id="62">62</a>
-<a href="#63" id="63">63</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
+<a href="#63" id="63">63</a>
+<a href="#64" id="64">64</a>
+<a href="#65" id="65">65</a>
+<a href="#66" id="66">66</a>
+<a href="#67" id="67">67</a>
+<a href="#68" id="68">68</a>
+<a href="#69" id="69">69</a>
+<a href="#70" id="70">70</a>
+<a href="#71" id="71">71</a>
+<a href="#72" id="72">72</a>
+<a href="#73" id="73">73</a>
+<a href="#74" id="74">74</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::FutureExt;
 
 <span class="kw">use </span><span class="kw">crate</span>::constants::SEARCH_HISTORY_STORAGE_KEY;
 <span class="kw">use </span><span class="kw">crate</span>::models::ctx::{CtxError, CtxStatus};
-<span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal};
-<span class="kw">use </span><span class="kw">crate</span>::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-<span class="kw">use crate</span>::{runtime::msg::Msg, types::search_history::SearchHistoryBucket};
+<span class="kw">use </span><span class="kw">crate</span>::runtime::{
+    msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg},
+    Effect, EffectFuture, Effects, Env, EnvFutureExt,
+};
+<span class="kw">use </span><span class="kw">crate</span>::types::{profile::UserId, search_history::SearchHistoryBucket};
 
 <span class="kw">pub fn </span>update_search_history&lt;E: Env + <span class="lifetime">'static</span>&gt;(
     search_history: <span class="kw-2">&amp;mut </span>SearchHistoryBucket,
@@ -76,10 +89,15 @@
     msg: <span class="kw-2">&amp;</span>Msg,
 ) -&gt; Effects {
     <span class="kw">match </span>msg {
-        Msg::Internal(Internal::Logout(<span class="kw">_</span>)) =&gt; {
-            <span class="kw">let </span>next_search_history = SearchHistoryBucket::default();
-            <span class="kw-2">*</span>search_history = next_search_history;
-            Effects::msg(Msg::Internal(Internal::SearchHistoryChanged))
+        Msg::Internal(Internal::Logout(<span class="kw">_</span>)) =&gt; reset_search_history(search_history, <span class="prelude-val">None</span>),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) =&gt; {
+            <span class="kw">let </span>new_uid = <span class="prelude-val">Some</span>(auth.user.id.to_owned());
+            <span class="kw">if </span>search_history.uid == new_uid {
+                <span class="comment">// Reauth to same profile — preserve search history
+                </span>Effects::none().unchanged()
+            } <span class="kw">else </span>{
+                reset_search_history(search_history, new_uid)
+            }
         }
         Msg::Action(Action::Ctx(ActionCtx::ClearSearchHistory)) =&gt; {
             search_history.items.clear();
@@ -93,9 +111,7 @@
             (CtxStatus::Loading(loading_auth_request), <span class="prelude-val">Ok</span>(CtxAuthResponse { auth, .. }))
                 <span class="kw">if </span>loading_auth_request == auth_request =&gt;
             {
-                <span class="kw">let </span>next_search_history = SearchHistoryBucket::new(<span class="prelude-val">Some</span>(auth.user.id.to_owned()));
-                <span class="kw-2">*</span>search_history = next_search_history;
-                Effects::msg(Msg::Internal(Internal::SearchHistoryChanged))
+                reset_search_history(search_history, <span class="prelude-val">Some</span>(auth.user.id.to_owned()))
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         },
@@ -104,6 +120,12 @@
         }
         <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
     }
+}
+
+<span class="kw">fn </span>reset_search_history(search_history: <span class="kw-2">&amp;mut </span>SearchHistoryBucket, uid: <span class="prelude-ty">Option</span>&lt;UserId&gt;) -&gt; Effects {
+    <span class="kw">let </span>next_search_history = SearchHistoryBucket::new(uid);
+    <span class="kw-2">*</span>search_history = next_search_history;
+    Effects::msg(Msg::Internal(Internal::SearchHistoryChanged))
 }
 
 <span class="kw">fn </span>push_search_history_to_storage&lt;E: Env + <span class="lifetime">'static</span>&gt;(

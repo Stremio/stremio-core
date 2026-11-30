@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["APIRequest","AuthRequest","DatastoreCommand","LinkRequest"],"struct":["DatastoreRequest","SeekLog","SeekLogRequest","SkipGapsRequest"],"trait":["FetchRequestParams"]};
+window.SIDEBAR_ITEMS = {"enum":["APIRequest","AddonAction","AuthRequest","DatastoreCommand","LinkRequest"],"struct":["DatastoreRequest","GetVideoInfoRequest","ImportAccountNewProfile","PutVideoInfoRequest","SaveCatalogWeightsRequest","SaveStreamPresetsRequest","SeekLog","SeekLogRequest","SkipGapsRequest"],"trait":["FetchRequestParams"]};

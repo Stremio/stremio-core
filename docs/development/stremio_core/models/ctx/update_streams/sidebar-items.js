@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["push_streams_to_storage","update_streams"]};
+window.SIDEBAR_ITEMS = {"fn":["push_streams_to_storage","reset_streams","update_streams"]};

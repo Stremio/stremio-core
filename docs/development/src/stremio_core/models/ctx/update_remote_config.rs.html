@@ -442,7 +442,8 @@
 <a href="#441" id="441">441</a>
 <a href="#442" id="442">442</a>
 <a href="#443" id="443">443</a>
-<a href="#444" id="444">444</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Duration, Utc};
+<a href="#444" id="444">444</a>
+<a href="#445" id="445">445</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
 <span class="kw">use </span>http::Request;
 <span class="kw">use </span>serde::Deserialize;
@@ -624,7 +625,8 @@
         Msg::Internal(Internal::ProfileChanged)
         | Msg::Internal(Internal::CtxAuthResult(..))
         | Msg::Internal(Internal::Logout(<span class="kw">_</span>))
-        | Msg::Internal(Internal::UserAPIResult { .. }) =&gt; {
+        | Msg::Internal(Internal::UserAPIResult { .. })
+        | Msg::Internal(Internal::ProfileSwitched { .. }) =&gt; {
             evaluate_remote_config::&lt;E&gt;(remote_config, bucket, profile)
         }
         <span class="kw">_ </span>=&gt; Effects::none().unchanged(),

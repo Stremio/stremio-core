@@ -316,19 +316,58 @@
 <a href="#315" id="315">315</a>
 <a href="#316" id="316">316</a>
 <a href="#317" id="317">317</a>
-<a href="#318" id="318">318</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::SKIP_EXTRA_PROP;
+<a href="#318" id="318">318</a>
+<a href="#319" id="319">319</a>
+<a href="#320" id="320">320</a>
+<a href="#321" id="321">321</a>
+<a href="#322" id="322">322</a>
+<a href="#323" id="323">323</a>
+<a href="#324" id="324">324</a>
+<a href="#325" id="325">325</a>
+<a href="#326" id="326">326</a>
+<a href="#327" id="327">327</a>
+<a href="#328" id="328">328</a>
+<a href="#329" id="329">329</a>
+<a href="#330" id="330">330</a>
+<a href="#331" id="331">331</a>
+<a href="#332" id="332">332</a>
+<a href="#333" id="333">333</a>
+<a href="#334" id="334">334</a>
+<a href="#335" id="335">335</a>
+<a href="#336" id="336">336</a>
+<a href="#337" id="337">337</a>
+<a href="#338" id="338">338</a>
+<a href="#339" id="339">339</a>
+<a href="#340" id="340">340</a>
+<a href="#341" id="341">341</a>
+<a href="#342" id="342">342</a>
+<a href="#343" id="343">343</a>
+<a href="#344" id="344">344</a>
+<a href="#345" id="345">345</a>
+<a href="#346" id="346">346</a>
+<a href="#347" id="347">347</a>
+<a href="#348" id="348">348</a>
+<a href="#349" id="349">349</a>
+<a href="#350" id="350">350</a>
+<a href="#351" id="351">351</a>
+<a href="#352" id="352">352</a>
+<a href="#353" id="353">353</a>
+<a href="#354" id="354">354</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::{
+    CALENDAR_VIDEOS_IDS_EXTRA_NAME, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_NAME,
+    META_RESOURCE_NAME, SEARCH_EXTRA_NAME, SKIP_EXTRA_PROP,
+};
 <span class="kw">use </span><span class="kw">crate</span>::models::common::{
-    board_plan, board_spotlight_requests, eq_update, resource_effect,
-    resource_update_with_vector_content, spotlight_hides_row, Loadable, ResourceAction,
-    ResourceLoadable,
+    board_spotlight_requests, eq_update, resource_effect, resource_update_with_vector_content,
+    spotlight_hides_row, Loadable, ResourceAction, ResourceLoadable,
 };
 <span class="kw">use </span><span class="kw">crate</span>::models::ctx::Ctx;
 <span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCatalogsWithExtra, ActionLoad, Internal, Msg};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::{EffectFuture, Effects, Env, EnvFutureExt, UpdateWithCtx};
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::{AggrRequest, ExtraExt, ExtraValue, ResourcePath, ResourceRequest};
-<span class="kw">use </span><span class="kw">crate</span>::types::profile::Profile;
+<span class="kw">use </span><span class="kw">crate</span>::types::content_settings::ContentSettingsGroup;
 <span class="kw">use </span><span class="kw">crate</span>::types::resource::MetaItemPreview;
 <span class="kw">use </span>futures::FutureExt;
+<span class="kw">use </span>itertools::Itertools;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
 <span class="kw">use </span>std::ops::Range;
 
@@ -360,7 +399,7 @@
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.spotlight,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                     <span class="prelude-val">None</span>,
-                    <span class="kw-2">&amp;</span>ctx.profile,
+                    ctx,
                 );
                 <span class="kw">let </span>search_effects = <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.selected {
                     <span class="prelude-val">Some</span>(Selected { extra, .. }) =&gt; <span class="kw">match </span>extra
@@ -393,7 +432,7 @@
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.spotlight,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                     <span class="prelude-val">Some</span>(range),
-                    <span class="kw-2">&amp;</span>ctx.profile,
+                    ctx,
                 )
             }
             Msg::Action(Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadNextPage(
@@ -492,18 +531,19 @@
                         <span class="kw-2">&amp;mut </span><span class="self">self</span>.spotlight,
                         <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                         <span class="prelude-val">None</span>,
-                        <span class="kw-2">&amp;</span>ctx.profile,
+                        ctx,
                     )),
                     <span class="prelude-val">None </span>=&gt; Effects::none().unchanged(),
                 };
                 catalogs_effects.join(spotlight_effects)
             }
-            Msg::Internal(Internal::ProfileChanged) =&gt; catalogs_update::&lt;E&gt;(
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) =&gt; catalogs_update::&lt;E&gt;(
                 <span class="kw-2">&amp;mut </span><span class="self">self</span>.catalogs,
                 <span class="kw-2">&amp;mut </span><span class="self">self</span>.spotlight,
                 <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                 <span class="prelude-val">None</span>,
-                <span class="kw-2">&amp;</span>ctx.profile,
+                ctx,
             ),
             Msg::Internal(Internal::LibraryChanged(<span class="kw">_</span>)) =&gt; Effects::none(),
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
@@ -521,10 +561,10 @@
     selected.r#type.is_none() &amp;&amp; selected.extra.is_empty()
 }
 
-<span class="kw">fn </span>spotlight_requests(selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;, profile: <span class="kw-2">&amp;</span>Profile) -&gt; Vec&lt;ResourceRequest&gt; {
+<span class="kw">fn </span>spotlight_requests(selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;, ctx: <span class="kw-2">&amp;</span>Ctx) -&gt; Vec&lt;ResourceRequest&gt; {
     <span class="kw">match </span>selected {
-        <span class="prelude-val">Some</span>(selected) <span class="kw">if </span>is_board(selected) &amp;&amp; profile.settings.board_spotlight.enabled =&gt; {
-            board_spotlight_requests(profile)
+        <span class="prelude-val">Some</span>(selected) <span class="kw">if </span>is_board(selected) &amp;&amp; ctx.profile.settings.board_spotlight.enabled =&gt; {
+            board_spotlight_requests(<span class="kw-2">&amp;</span>ctx.profile, <span class="kw-2">&amp;</span>ctx.content_settings)
         }
         <span class="kw">_ </span>=&gt; <span class="macro">vec!</span>[],
     }
@@ -535,9 +575,9 @@
     spotlight: <span class="kw-2">&amp;mut </span>Vec&lt;CatalogPage&lt;MetaItemPreview&gt;&gt;,
     selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
     range: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Range&lt;usize&gt;&gt;,
-    profile: <span class="kw-2">&amp;</span>Profile,
+    ctx: <span class="kw-2">&amp;</span>Ctx,
 ) -&gt; Effects {
-    <span class="kw">let </span>(next_spotlight, spotlight_effects) = spotlight_requests(selected, profile)
+    <span class="kw">let </span>(next_spotlight, spotlight_effects) = spotlight_requests(selected, ctx)
         .into_iter()
         .map(|request| {
             spotlight
@@ -564,29 +604,61 @@
         .unzip::&lt;<span class="kw">_</span>, <span class="kw">_</span>, Vec&lt;<span class="kw">_</span>&gt;, Vec&lt;<span class="kw">_</span>&gt;&gt;();
     <span class="kw">let </span>hidden_requests = next_spotlight
         .iter()
-        .filter(|<span class="kw">_</span>| !profile.settings.board_spotlight.show_catalog_rows)
+        .filter(|<span class="kw">_</span>| !ctx.profile.settings.board_spotlight.show_catalog_rows)
         .filter(|page| spotlight_hides_row(page, <span class="kw-2">&amp;</span>next_spotlight))
         .map(|page| <span class="kw-2">&amp;</span>page.request)
         .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
     <span class="kw">let </span>(next_catalogs, effects) = <span class="kw">match </span>selected {
         <span class="prelude-val">Some</span>(selected) =&gt; {
-            <span class="kw">let </span>requests = <span class="kw">if </span>is_board(selected) {
-                board_plan(profile)
-                    .into_iter()
-                    .map(|(<span class="kw">_</span>, <span class="kw">_</span>, request)| request)
-                    .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+            <span class="kw">let </span>group = <span class="kw">if </span>selected.extra.iter().any(|e| e.name == SEARCH_EXTRA_NAME) {
+                ContentSettingsGroup::Search
             } <span class="kw">else </span>{
-                AggrRequest::AllCatalogs {
-                    extra: <span class="kw-2">&amp;</span>selected.extra,
-                    r#type: <span class="kw-2">&amp;</span>selected.r#type,
-                }
-                .plan(<span class="kw-2">&amp;</span>profile.addons)
-                .into_iter()
-                .map(|(<span class="kw">_</span>, request)| request)
-                .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+                ContentSettingsGroup::Board
             };
-            requests
+
+            <span class="kw">let </span>aggr = AggrRequest::AllCatalogs {
+                extra: <span class="kw-2">&amp;</span>selected.extra,
+                r#type: <span class="kw-2">&amp;</span>selected.r#type,
+            };
+
+            aggr.plan(<span class="kw-2">&amp;</span>ctx.profile.addons)
                 .into_iter()
+                .filter_map(|(addon, req)| {
+                    <span class="kw">let </span>manifest_catalog = addon.manifest.catalogs.iter().find(|mc| {
+                        mc.id == req.path.id &amp;&amp; mc.r#type == req.path.r#type
+                    })<span class="question-mark">?</span>;
+                    <span class="prelude-val">Some</span>((addon, manifest_catalog, req))
+                })
+                .filter(|(addon, mc, <span class="kw">_</span>)| {
+                    <span class="kw">let </span>in_group = <span class="kw">match </span>group {
+                        ContentSettingsGroup::Board =&gt; {
+                            <span class="kw">let </span>has_catalog_or_meta =
+                                addon.manifest.resources.iter().any(|r| {
+                                    <span class="kw">let </span>name = r.name();
+                                    name == CATALOG_RESOURCE_NAME || name == META_RESOURCE_NAME
+                                });
+                            <span class="kw">let </span>supports_last_or_calendar = mc.extra.iter().any(|e| {
+                                e.name == LAST_VIDEOS_IDS_EXTRA_NAME
+                                    || e.name == CALENDAR_VIDEOS_IDS_EXTRA_NAME
+                            });
+                            has_catalog_or_meta
+                                &amp;&amp; !supports_last_or_calendar
+                                &amp;&amp; !mc.has_required_extra()
+                        }
+                        ContentSettingsGroup::Search =&gt; {
+                            mc.extra.iter().any(|e| e.name == SEARCH_EXTRA_NAME)
+                        }
+                        <span class="kw">_ </span>=&gt; <span class="bool-val">true</span>,
+                    };
+                    in_group
+                        &amp;&amp; !ctx
+                            .content_settings
+                            .catalog_hidden(<span class="kw-2">&amp;</span>group, addon, mc)
+                })
+                .sorted_by_key(|(addon, mc, <span class="kw">_</span>)| {
+                    ctx.content_settings.catalog_position(<span class="kw-2">&amp;</span>group, addon, mc)
+                })
+                .map(|(<span class="kw">_</span>, <span class="kw">_</span>, req)| req)
                 .filter(|request| !hidden_requests.contains(<span class="kw-2">&amp;</span>request))
                 .enumerate()
                 .map(|(index, request)| {

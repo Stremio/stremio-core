@@ -362,7 +362,21 @@
 <a href="#361" id="361">361</a>
 <a href="#362" id="362">362</a>
 <a href="#363" id="363">363</a>
-<a href="#364" id="364">364</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::sync::RwLock;
+<a href="#364" id="364">364</a>
+<a href="#365" id="365">365</a>
+<a href="#366" id="366">366</a>
+<a href="#367" id="367">367</a>
+<a href="#368" id="368">368</a>
+<a href="#369" id="369">369</a>
+<a href="#370" id="370">370</a>
+<a href="#371" id="371">371</a>
+<a href="#372" id="372">372</a>
+<a href="#373" id="373">373</a>
+<a href="#374" id="374">374</a>
+<a href="#375" id="375">375</a>
+<a href="#376" id="376">376</a>
+<a href="#377" id="377">377</a>
+<a href="#378" id="378">378</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::sync::RwLock;
 
 <span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, try_join, FutureExt, StreamExt, TryFutureExt};
@@ -375,13 +389,15 @@
 
 <span class="kw">use </span>stremio_core::{
     constants::{
-        DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY,
-        NOTIFICATIONS_STORAGE_KEY, PROFILE_STORAGE_KEY, REMOTE_CONFIG_STORAGE_KEY,
-        SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+        CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
+        LIBRARY_STORAGE_KEY, NOTIFICATIONS_STORAGE_KEY, PROFILE_STORAGE_KEY,
+        REMOTE_CONFIG_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY,
+        STREAMS_STORAGE_KEY, STREAM_PRESETS_STORAGE_KEY,
     },
     models::common::Loadable,
     runtime::{msg::Action, Env, EnvError, Runtime, RuntimeAction, RuntimeEvent},
     types::{
+        content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket,
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -390,6 +406,7 @@
         resource::{Stream, StreamSource},
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
+        stream_presets::StreamPresetsBucket,
         streams::StreamsBucket,
     },
 };
@@ -480,6 +497,8 @@
                 WebEnv::get_storage::&lt;LibraryBucket&gt;(LIBRARY_RECENT_STORAGE_KEY),
                 WebEnv::get_storage::&lt;LibraryBucket&gt;(LIBRARY_STORAGE_KEY),
                 WebEnv::get_storage::&lt;StreamsBucket&gt;(STREAMS_STORAGE_KEY),
+                WebEnv::get_storage::&lt;ContentSettingsBucket&gt;(CONTENT_SETTINGS_STORAGE_KEY),
+                WebEnv::get_storage::&lt;StreamPresetsBucket&gt;(STREAM_PRESETS_STORAGE_KEY),
                 WebEnv::get_storage::&lt;ServerUrlsBucket&gt;(STREAMING_SERVER_URLS_STORAGE_KEY),
                 WebEnv::get_storage::&lt;NotificationsBucket&gt;(NOTIFICATIONS_STORAGE_KEY),
                 WebEnv::get_storage::&lt;SearchHistoryBucket&gt;(SEARCH_HISTORY_STORAGE_KEY),
@@ -493,6 +512,8 @@
                     recent_bucket,
                     other_bucket,
                     streams_bucket,
+                    content_settings_bucket,
+                    stream_presets_bucket,
                     server_urls_bucket,
                     notifications_bucket,
                     search_history_bucket,
@@ -509,6 +530,11 @@
                     };
                     <span class="kw">let </span>streams_bucket =
                         streams_bucket.unwrap_or_else(|| StreamsBucket::new(profile.uid()));
+                    <span class="kw">let </span>content_settings_bucket = content_settings_bucket
+                        .filter(|bucket| bucket.uid == profile.uid())
+                        .unwrap_or(ContentSettingsBucket::new(profile.uid()));
+                    <span class="kw">let </span>stream_presets_bucket =
+                        stream_presets_bucket.unwrap_or(StreamPresetsBucket::new(profile.uid()));
                     <span class="kw">let </span>server_urls_bucket =
                         server_urls_bucket
                             .unwrap_or(ServerUrlsBucket::new::&lt;WebEnv&gt;(profile.uid()));
@@ -522,6 +548,8 @@
                         profile,
                         library,
                         streams_bucket,
+                        content_settings_bucket,
+                        stream_presets_bucket,
                         server_urls_bucket,
                         notifications_bucket,
                         search_history_bucket,

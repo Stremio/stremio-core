@@ -116,7 +116,13 @@
 <a href="#115" id="115">115</a>
 <a href="#116" id="116">116</a>
 <a href="#117" id="117">117</a>
-<a href="#118" id="118">118</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
+<a href="#118" id="118">118</a>
+<a href="#119" id="119">119</a>
+<a href="#120" id="120">120</a>
+<a href="#121" id="121">121</a>
+<a href="#122" id="122">122</a>
+<a href="#123" id="123">123</a>
+<a href="#124" id="124">124</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::FutureExt;
 <span class="kw">use </span>std::collections::hash_map::Entry;
 
@@ -125,7 +131,10 @@
 <span class="kw">use </span><span class="kw">crate</span>::models::ctx::{CtxError, CtxStatus};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{CtxAuthResponse, Event, Internal, Msg};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-<span class="kw">use </span><span class="kw">crate</span>::types::streams::{StreamsBucket, StreamsItem, StreamsItemKey};
+<span class="kw">use </span><span class="kw">crate</span>::types::{
+    profile::UserId,
+    streams::{StreamsBucket, StreamsItem, StreamsItemKey},
+};
 
 <span class="kw">pub fn </span>update_streams&lt;E: Env + <span class="lifetime">'static</span>&gt;(
     streams: <span class="kw-2">&amp;mut </span>StreamsBucket,
@@ -133,13 +142,12 @@
     msg: <span class="kw-2">&amp;</span>Msg,
 ) -&gt; Effects {
     <span class="kw">match </span>msg {
-        Msg::Internal(Internal::Logout(<span class="kw">_</span>)) =&gt; {
-            <span class="kw">let </span>next_streams = StreamsBucket::default();
-            <span class="kw">if </span><span class="kw-2">*</span>streams != next_streams {
-                <span class="kw-2">*</span>streams = next_streams;
-                Effects::msg(Msg::Internal(Internal::StreamsChanged(<span class="bool-val">false</span>)))
-            } <span class="kw">else </span>{
+        Msg::Internal(Internal::Logout(<span class="kw">_</span>)) =&gt; reset_streams(streams, <span class="prelude-val">None</span>),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) =&gt; {
+            <span class="kw">if </span>streams.uid.as_ref() == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>auth.user.id) {
                 Effects::none().unchanged()
+            } <span class="kw">else </span>{
+                reset_streams(streams, <span class="prelude-val">Some</span>(auth.user.id.to_owned()))
             }
         }
         Msg::Internal(Internal::StreamLoaded {
@@ -206,17 +214,21 @@
             (CtxStatus::Loading(loading_auth_request), <span class="prelude-val">Ok</span>(CtxAuthResponse { auth, .. }))
                 <span class="kw">if </span>loading_auth_request == auth_request =&gt;
             {
-                <span class="kw">let </span>next_streams = StreamsBucket::new(<span class="prelude-val">Some</span>(auth.user.id.to_owned()));
-                <span class="kw">if </span><span class="kw-2">*</span>streams != next_streams {
-                    <span class="kw-2">*</span>streams = next_streams;
-                    Effects::msg(Msg::Internal(Internal::StreamsChanged(<span class="bool-val">false</span>)))
-                } <span class="kw">else </span>{
-                    Effects::none().unchanged()
-                }
+                reset_streams(streams, <span class="prelude-val">Some</span>(auth.user.id.to_owned()))
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         },
         <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
+    }
+}
+
+<span class="kw">fn </span>reset_streams(streams: <span class="kw-2">&amp;mut </span>StreamsBucket, uid: <span class="prelude-ty">Option</span>&lt;UserId&gt;) -&gt; Effects {
+    <span class="kw">let </span>next_streams = StreamsBucket::new(uid);
+    <span class="kw">if </span><span class="kw-2">*</span>streams != next_streams {
+        <span class="kw-2">*</span>streams = next_streams;
+        Effects::msg(Msg::Internal(Internal::StreamsChanged(<span class="bool-val">false</span>)))
+    } <span class="kw">else </span>{
+        Effects::none().unchanged()
     }
 }
 

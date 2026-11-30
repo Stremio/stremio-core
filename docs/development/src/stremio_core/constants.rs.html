@@ -172,7 +172,11 @@
 <a href="#171" id="171">171</a>
 <a href="#172" id="172">172</a>
 <a href="#173" id="173">173</a>
-<a href="#174" id="174">174</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashMap;
+<a href="#174" id="174">174</a>
+<a href="#175" id="175">175</a>
+<a href="#176" id="176">176</a>
+<a href="#177" id="177">177</a>
+<a href="#178" id="178">178</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashMap;
 
 <span class="kw">use </span>once_cell::sync::Lazy;
 <span class="kw">use </span>percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
@@ -191,9 +195,13 @@
 <span class="kw">pub const </span>NOTIFICATIONS_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"notifications"</span>;
 <span class="kw">pub const </span>CALENDAR_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"calendar"</span>;
 <span class="kw">pub const </span>DISMISSED_EVENTS_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"dismissed_events"</span>;
+<span class="kw">pub const </span>CONTENT_SETTINGS_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"content_settings"</span>;
+<span class="kw">pub const </span>STREAM_PRESETS_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"stream_presets"</span>;
 <span class="kw">pub const </span>REMOTE_CONFIG_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"remote_config"</span>;
 <span class="kw">pub const </span>LIBRARY_COLLECTION_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"libraryItem"</span>;
 <span class="kw">pub const </span>SEARCH_EXTRA_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"search"</span>;
+<span class="kw">pub const </span>LAST_VIDEOS_IDS_EXTRA_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"lastVideosIds"</span>;
+<span class="kw">pub const </span>CALENDAR_VIDEOS_IDS_EXTRA_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"calendarVideosIds"</span>;
 <span class="doccomment">/// `https://{ADDON_UR}/meta/...` resource
 </span><span class="kw">pub const </span>META_RESOURCE_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"meta"</span>;
 <span class="kw">pub const </span>STREAM_RESOURCE_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"stream"</span>;
@@ -236,7 +244,7 @@
 </span><span class="kw">pub const </span>WATCHED_THRESHOLD_COEF: f64 = <span class="number">0.7</span>;
 <span class="kw">pub const </span>CREDITS_THRESHOLD_COEF: f64 = <span class="number">0.9</span>;
 <span class="doccomment">/// The latest migration scheme version
-</span><span class="kw">pub const </span>SCHEMA_VERSION: u32 = <span class="number">25</span>;
+</span><span class="kw">pub const </span>SCHEMA_VERSION: u32 = <span class="number">31</span>;
 <span class="kw">pub const </span>IMDB_LINK_CATEGORY: <span class="kw-2">&amp;</span>str = <span class="string">"imdb"</span>;
 <span class="kw">pub const </span>GENRES_LINK_CATEGORY: <span class="kw-2">&amp;</span>str = <span class="string">"Genres"</span>;
 <span class="kw">pub const </span>CINEMETA_TOP_CATALOG_ID: <span class="kw-2">&amp;</span>str = <span class="string">"top"</span>;

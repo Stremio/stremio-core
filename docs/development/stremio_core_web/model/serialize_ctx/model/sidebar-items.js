@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["Auth","Ctx","Notifications","Profile","SearchHistoryItem","StreamingServerUrlItem","User"]};
+window.SIDEBAR_ITEMS = {"fn":["derive_user_profiles_from_ctx"],"struct":["Auth","Ctx","CtxContentSettings","CtxStreamPreset","Features","Notifications","Profile","SearchHistoryItem","SerializedProfile","SerializedUserProfile","StreamingServerUrlItem","User"]};

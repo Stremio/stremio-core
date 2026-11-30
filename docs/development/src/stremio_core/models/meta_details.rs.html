@@ -1035,7 +1035,56 @@
 <a href="#1034" id="1034">1034</a>
 <a href="#1035" id="1035">1035</a>
 <a href="#1036" id="1036">1036</a>
-<a href="#1037" id="1037">1037</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
+<a href="#1037" id="1037">1037</a>
+<a href="#1038" id="1038">1038</a>
+<a href="#1039" id="1039">1039</a>
+<a href="#1040" id="1040">1040</a>
+<a href="#1041" id="1041">1041</a>
+<a href="#1042" id="1042">1042</a>
+<a href="#1043" id="1043">1043</a>
+<a href="#1044" id="1044">1044</a>
+<a href="#1045" id="1045">1045</a>
+<a href="#1046" id="1046">1046</a>
+<a href="#1047" id="1047">1047</a>
+<a href="#1048" id="1048">1048</a>
+<a href="#1049" id="1049">1049</a>
+<a href="#1050" id="1050">1050</a>
+<a href="#1051" id="1051">1051</a>
+<a href="#1052" id="1052">1052</a>
+<a href="#1053" id="1053">1053</a>
+<a href="#1054" id="1054">1054</a>
+<a href="#1055" id="1055">1055</a>
+<a href="#1056" id="1056">1056</a>
+<a href="#1057" id="1057">1057</a>
+<a href="#1058" id="1058">1058</a>
+<a href="#1059" id="1059">1059</a>
+<a href="#1060" id="1060">1060</a>
+<a href="#1061" id="1061">1061</a>
+<a href="#1062" id="1062">1062</a>
+<a href="#1063" id="1063">1063</a>
+<a href="#1064" id="1064">1064</a>
+<a href="#1065" id="1065">1065</a>
+<a href="#1066" id="1066">1066</a>
+<a href="#1067" id="1067">1067</a>
+<a href="#1068" id="1068">1068</a>
+<a href="#1069" id="1069">1069</a>
+<a href="#1070" id="1070">1070</a>
+<a href="#1071" id="1071">1071</a>
+<a href="#1072" id="1072">1072</a>
+<a href="#1073" id="1073">1073</a>
+<a href="#1074" id="1074">1074</a>
+<a href="#1075" id="1075">1075</a>
+<a href="#1076" id="1076">1076</a>
+<a href="#1077" id="1077">1077</a>
+<a href="#1078" id="1078">1078</a>
+<a href="#1079" id="1079">1079</a>
+<a href="#1080" id="1080">1080</a>
+<a href="#1081" id="1081">1081</a>
+<a href="#1082" id="1082">1082</a>
+<a href="#1083" id="1083">1083</a>
+<a href="#1084" id="1084">1084</a>
+<a href="#1085" id="1085">1085</a>
+<a href="#1086" id="1086">1086</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>enclose::enclose;
@@ -1071,6 +1120,7 @@
             RatingSendResponse,
         },
         resource::{MetaItem, Stream},
+        stream_presets::{filter_streams_by_preset, sort_streams_by_preset},
         streams::StreamsBucket,
     },
 };
@@ -1143,6 +1193,9 @@
                     watched_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.watched, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items, <span class="kw-2">&amp;</span><span class="self">self</span>.library_item);
                 <span class="kw">let </span>library_item_sync_effects = library_item_sync(<span class="kw-2">&amp;</span><span class="self">self</span>.library_item, <span class="kw-2">&amp;</span>ctx.profile);
 
+                <span class="kw">let </span>format_sorting_effects =
+                    format_sorting_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, ctx);
+
                 <span class="kw">let </span>rating_info_effects =
                     rating_info_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.rating_info, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span>ctx.profile);
 
@@ -1156,6 +1209,7 @@
                     .join(last_used_stream_effects)
                     .join(library_item_effects)
                     .join(watched_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Action(Action::Unload) =&gt; {
                 <span class="self">self</span>.live_schedule_refresh = <span class="prelude-val">None</span>;
@@ -1368,6 +1422,10 @@
                 );
                 <span class="kw">let </span>watched_effects =
                     watched_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.watched, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items, <span class="kw-2">&amp;</span><span class="self">self</span>.library_item);
+
+                <span class="kw">let </span>format_sorting_effects =
+                    format_sorting_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, ctx);
+
                 selected_override_effects
                     .join(live_schedule_effects)
                     .join(meta_items_effects)
@@ -1376,6 +1434,7 @@
                     .join(last_used_stream_effects)
                     .join(library_item_effects)
                     .join(watched_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Internal(Internal::ResourceRequestResult(request, result))
                 <span class="kw">if </span>request.path.resource == STREAM_RESOURCE_NAME =&gt;
@@ -1392,7 +1451,13 @@
                     <span class="kw-2">&amp;</span><span class="self">self</span>.streams,
                     <span class="kw-2">&amp;</span>ctx.streams,
                 );
-                streams_effects.join(last_used_stream_effects)
+
+                <span class="kw">let </span>format_sorting_effects =
+                    format_sorting_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, ctx);
+
+                streams_effects
+                    .join(last_used_stream_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Internal(Internal::RatingGetStatusResult(meta_id, result))
                 <span class="kw">if </span><span class="self">self
@@ -1494,6 +1559,9 @@
                 <span class="kw">let </span>rating_info_effects =
                     rating_info_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.rating_info, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span>ctx.profile);
 
+                <span class="kw">let </span>format_sorting_effects =
+                    format_sorting_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, ctx);
+
                 meta_items_effects
                     .join(selected_override_effects)
                     .join(meta_streams_effects)
@@ -1502,6 +1570,10 @@
                     .join(library_item_effects)
                     .join(watched_effects)
                     .join(rating_info_effects)
+                    .join(format_sorting_effects)
+            }
+            Msg::Internal(Internal::StreamPresetsChanged) =&gt; {
+                format_sorting_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, ctx)
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         }
@@ -2071,5 +2143,31 @@
         })
         .map(|(meta_item, library_item)| library_item.state.watched_bitfield(<span class="kw-2">&amp;</span>meta_item.videos));
     eq_update(watched, next_watched)
+}
+
+<span class="kw">fn </span>format_sorting_update&lt;E: Env + <span class="lifetime">'static</span>&gt;(
+    meta_streams: <span class="kw-2">&amp;mut </span>[ResourceLoadable&lt;Vec&lt;Stream&gt;&gt;],
+    streams: <span class="kw-2">&amp;mut </span>[ResourceLoadable&lt;Vec&lt;Stream&gt;&gt;],
+    ctx: <span class="kw-2">&amp;</span>Ctx,
+) -&gt; Effects {
+    <span class="kw">let </span>presets_enabled = ctx
+        .profile
+        .has_feature::&lt;E&gt;(|features| features.stream_presets);
+
+    <span class="kw">for </span>meta_stream <span class="kw">in </span>meta_streams.iter_mut() {
+        <span class="kw">if let </span><span class="prelude-val">Some</span>(Loadable::Ready(streams)) = <span class="kw-2">&amp;mut </span>meta_stream.content {
+            filter_streams_by_preset(streams, <span class="kw-2">&amp;</span>ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, <span class="kw-2">&amp;</span>ctx.stream_presets, presets_enabled);
+        }
+    }
+
+    <span class="kw">for </span>stream <span class="kw">in </span>streams.iter_mut() {
+        <span class="kw">if let </span><span class="prelude-val">Some</span>(Loadable::Ready(streams)) = <span class="kw-2">&amp;mut </span>stream.content {
+            filter_streams_by_preset(streams, <span class="kw-2">&amp;</span>ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, <span class="kw-2">&amp;</span>ctx.stream_presets, presets_enabled);
+        }
+    }
+
+    Effects::none()
 }
 </code></pre></div></section></main></body></html>
