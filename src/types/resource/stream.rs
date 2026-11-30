@@ -1183,7 +1183,7 @@ pub(crate) fn build_magnet_uri(
 
 fn get_magnet_url(converted: &Stream<ConvertedStreamSource>) -> Option<Url> {
     match &converted.source {
-        ConvertedStreamSource::Url { url } if url.scheme() == "magnet" => Some(url.to_owned()),
+        ConvertedStreamSource::Url { url } if url.scheme() == "magnet" => Some(url.clone()),
         //Current Stream::download_url gets the magnet link and returns it as a download_url
         ConvertedStreamSource::Torrent {
             info_hash,
@@ -1215,7 +1215,7 @@ fn get_download_url(
 ) -> Option<Url> {
     match &converted.source {
         ConvertedStreamSource::Url { url } if url.scheme() == "magnet" => None,
-        ConvertedStreamSource::Url { url } => Some(url.to_owned()),
+        ConvertedStreamSource::Url { url } => Some(url.clone()),
         ConvertedStreamSource::Torrent { url, .. } => {
             // we just need to know that the server is running
             streaming_server_url.as_ref().map(|_| {

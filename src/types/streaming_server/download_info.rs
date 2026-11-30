@@ -39,7 +39,6 @@ pub struct DownloadInfo {
     pub status: String,
     /// Error message
     pub error: Option<String>,
-    /// Original Stremio player deep link
     pub player_url: Option<String>,
     /// External subtitle files associated with this download
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
