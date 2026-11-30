@@ -10,8 +10,10 @@ use url::Url;
 
 use crate::types::{
     addon::Descriptor,
+    content_settings::CatalogWeights,
     library::LibraryItem,
-    profile::{AuthKey, User},
+    player::VideoInfo,
+    profile::{AuthKey, User, UserId},
     True,
 };
 
@@ -191,6 +193,46 @@ pub struct SeekEvent {
     #[serde(rename = "seekTo")]
     pub to: u64,
 }
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthenticateProfileResponse {
+    #[serde(rename = "authKey")]
+    pub auth_key: AuthKey,
+    pub user: User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountCounts {
+    pub library_items: u64,
+    pub addons: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountResponse {
+    pub profile_id: UserId,
+    pub imported: ImportAccountCounts,
+    pub skipped: ImportAccountCounts,
+}
+
+/// Response for batch profile data fetching
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilesAddonsResponse {
+    pub profiles: HashMap<String, ProfileDataEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDataEntry {
+    pub addons: Vec<Descriptor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog_weights: Option<CatalogWeights>,
+}
+
+pub type GetVideoInfoResponse = VideoInfo;
 
 #[cfg(test)]
 mod test {
