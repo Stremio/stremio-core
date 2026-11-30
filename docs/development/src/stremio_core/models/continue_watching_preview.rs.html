@@ -108,24 +108,7 @@
 <a href="#107" id="107">107</a>
 <a href="#108" id="108">108</a>
 <a href="#109" id="109">109</a>
-<a href="#110" id="110">110</a>
-<a href="#111" id="111">111</a>
-<a href="#112" id="112">112</a>
-<a href="#113" id="113">113</a>
-<a href="#114" id="114">114</a>
-<a href="#115" id="115">115</a>
-<a href="#116" id="116">116</a>
-<a href="#117" id="117">117</a>
-<a href="#118" id="118">118</a>
-<a href="#119" id="119">119</a>
-<a href="#120" id="120">120</a>
-<a href="#121" id="121">121</a>
-<a href="#122" id="122">122</a>
-<a href="#123" id="123">123</a>
-<a href="#124" id="124">124</a>
-<a href="#125" id="125">125</a>
-<a href="#126" id="126">126</a></pre></div><pre class="rust"><code><span class="kw">use </span>lazysort::SortedBy;
-<span class="kw">use </span>serde::Serialize;
+<a href="#110" id="110">110</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::Serialize;
 
 <span class="kw">use crate</span>::{
     constants::CATALOG_PREVIEW_SIZE,
@@ -184,7 +167,7 @@
     library: <span class="kw-2">&amp;</span>LibraryBucket,
     notifications: <span class="kw-2">&amp;</span>NotificationsBucket,
 ) -&gt; Effects {
-    <span class="kw">let </span>next_cw_items = library
+    <span class="kw">let </span><span class="kw-2">mut </span>candidates = library
         .items
         .values()
         .filter(|item| !item.is_live())
@@ -199,50 +182,35 @@
             <span class="comment">// or there's a new notification for it
                 </span>|| library_notification.is_some()
             {
+                <span class="comment">// either take the newest video released date or the modification date of the LibraryItem
+                </span><span class="kw">let </span>sort_time = library_notification
+                    .and_then(|notifs| {
+                        notifs
+                            .values()
+                            .map(|notification| notification.video_released)
+                            .max()
+                    })
+                    .unwrap_or(library_item.mtime);
                 <span class="prelude-val">Some</span>((
                     library_item,
                     library_notification
                         .map(|notifs| notifs.len())
                         .unwrap_or_default(),
+                    sort_time,
                 ))
             } <span class="kw">else </span>{
                 <span class="prelude-val">None
             </span>}
         })
-        <span class="comment">// either take the oldest video released date or the modification date of the LibraryItem
-        </span>.sorted_by(|(item_a, <span class="kw">_</span>), (item_b, <span class="kw">_</span>)| {
-            <span class="kw">let </span>a_time = notifications
-                .items
-                .get(<span class="kw-2">&amp;</span>item_a.id)
-                .and_then(|notifs| {
-                    notifs
-                        .values()
-                        <span class="comment">// take the video released date of the notification
-                        </span>.map(|notification| notification.video_released)
-                        <span class="comment">// order by the newest video released!
-                        </span>.sorted_by(|a_released, b_released| b_released.cmp(a_released))
-                        .next()
-                })
-                .unwrap_or(item_a.mtime);
-
-            <span class="kw">let </span>b_time = notifications
-                .items
-                .get(<span class="kw-2">&amp;</span>item_b.id)
-                .and_then(|notifs| {
-                    notifs
-                        .values()
-                        <span class="comment">// take the video released date of the notification
-                        </span>.map(|notification| notification.video_released)
-                        <span class="comment">// order by the newest video released!
-                        </span>.sorted_by(|a_released, b_released| b_released.cmp(a_released))
-                        .next()
-                })
-                .unwrap_or(item_b.mtime);
-
-            b_time.cmp(<span class="kw-2">&amp;</span>a_time)
-        })
-        .take(CATALOG_PREVIEW_SIZE)
-        .map(|(library_item, notifications)| Item {
+        .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+    <span class="kw">if </span>candidates.len() &gt; CATALOG_PREVIEW_SIZE {
+        candidates.select_nth_unstable_by(CATALOG_PREVIEW_SIZE, |(<span class="kw">_</span>, <span class="kw">_</span>, a), (<span class="kw">_</span>, <span class="kw">_</span>, b)| b.cmp(a));
+        candidates.truncate(CATALOG_PREVIEW_SIZE);
+    }
+    candidates.sort_unstable_by(|(<span class="kw">_</span>, <span class="kw">_</span>, a), (<span class="kw">_</span>, <span class="kw">_</span>, b)| b.cmp(a));
+    <span class="kw">let </span>next_cw_items = candidates
+        .into_iter()
+        .map(|(library_item, notifications, <span class="kw">_</span>)| Item {
             library_item: library_item.clone(),
             notifications,
         })

@@ -417,7 +417,25 @@
 <a href="#416" id="416">416</a>
 <a href="#417" id="417">417</a>
 <a href="#418" id="418">418</a>
-<a href="#419" id="419">419</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashMap;
+<a href="#419" id="419">419</a>
+<a href="#420" id="420">420</a>
+<a href="#421" id="421">421</a>
+<a href="#422" id="422">422</a>
+<a href="#423" id="423">423</a>
+<a href="#424" id="424">424</a>
+<a href="#425" id="425">425</a>
+<a href="#426" id="426">426</a>
+<a href="#427" id="427">427</a>
+<a href="#428" id="428">428</a>
+<a href="#429" id="429">429</a>
+<a href="#430" id="430">430</a>
+<a href="#431" id="431">431</a>
+<a href="#432" id="432">432</a>
+<a href="#433" id="433">433</a>
+<a href="#434" id="434">434</a>
+<a href="#435" id="435">435</a>
+<a href="#436" id="436">436</a>
+<a href="#437" id="437">437</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashMap;
 
 <span class="kw">use </span>itertools::Itertools;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -774,6 +792,24 @@
                     .insert(key.clone(), <span class="self">Self</span>::calculate_weight_id(new_position));
             }
         }
+    }
+
+    <span class="kw">pub fn </span>remove_orphaned_catalog_entries(<span class="kw-2">&amp;mut </span><span class="self">self</span>, addons: <span class="kw-2">&amp;</span>[Descriptor]) {
+        <span class="self">self</span>.remove_catalogs_where(|key| {
+            <span class="kw">let </span>(<span class="prelude-val">Some</span>(catalog_type), <span class="prelude-val">Some</span>(catalog_id)) = (key.r#type.as_ref(), key.id.as_ref())
+            <span class="kw">else </span>{
+                <span class="kw">return </span><span class="bool-val">false</span>;
+            };
+            addons
+                .iter()
+                .find(|addon| addon.transport_url == key.transport_url)
+                .is_some_and(|addon| {
+                    addon
+                        .manifest
+                        .find_catalog(catalog_id, catalog_type)
+                        .is_none()
+                })
+        });
     }
 
     <span class="kw">fn </span>create_weights_for_group(<span class="kw-2">&amp;</span><span class="self">self</span>, group: <span class="kw-2">&amp;</span>ContentSettingsGroup) -&gt; Vec&lt;CatalogWeight&gt; {

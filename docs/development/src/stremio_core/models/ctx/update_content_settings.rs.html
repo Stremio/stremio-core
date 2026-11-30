@@ -383,7 +383,8 @@
 <a href="#382" id="382">382</a>
 <a href="#383" id="383">383</a>
 <a href="#384" id="384">384</a>
-<a href="#385" id="385">385</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
+<a href="#385" id="385">385</a>
+<a href="#386" id="386">386</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
 <span class="kw">use </span>itertools::Itertools;
 <span class="kw">use </span>std::collections::HashMap;
@@ -510,6 +511,7 @@
                         }
 
                         remove_catalogs_unavailable_in_profile(content_settings, profile);
+                        content_settings.remove_orphaned_catalog_entries(<span class="kw-2">&amp;</span>profile.addons);
 
                         <span class="kw">let </span>new_catalogs =
                             collect_new_catalogs_from_profile(content_settings, profile);

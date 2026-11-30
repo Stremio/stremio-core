@@ -79,13 +79,55 @@
 <a href="#78" id="78">78</a>
 <a href="#79" id="79">79</a>
 <a href="#80" id="80">80</a>
-<a href="#81" id="81">81</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::LIBRARY_RECENT_COUNT;
+<a href="#81" id="81">81</a>
+<a href="#82" id="82">82</a>
+<a href="#83" id="83">83</a>
+<a href="#84" id="84">84</a>
+<a href="#85" id="85">85</a>
+<a href="#86" id="86">86</a>
+<a href="#87" id="87">87</a>
+<a href="#88" id="88">88</a>
+<a href="#89" id="89">89</a>
+<a href="#90" id="90">90</a>
+<a href="#91" id="91">91</a>
+<a href="#92" id="92">92</a>
+<a href="#93" id="93">93</a>
+<a href="#94" id="94">94</a>
+<a href="#95" id="95">95</a>
+<a href="#96" id="96">96</a>
+<a href="#97" id="97">97</a>
+<a href="#98" id="98">98</a>
+<a href="#99" id="99">99</a>
+<a href="#100" id="100">100</a>
+<a href="#101" id="101">101</a>
+<a href="#102" id="102">102</a>
+<a href="#103" id="103">103</a>
+<a href="#104" id="104">104</a>
+<a href="#105" id="105">105</a>
+<a href="#106" id="106">106</a>
+<a href="#107" id="107">107</a>
+<a href="#108" id="108">108</a>
+<a href="#109" id="109">109</a>
+<a href="#110" id="110">110</a>
+<a href="#111" id="111">111</a>
+<a href="#112" id="112">112</a>
+<a href="#113" id="113">113</a>
+<a href="#114" id="114">114</a>
+<a href="#115" id="115">115</a>
+<a href="#116" id="116">116</a>
+<a href="#117" id="117">117</a>
+<a href="#118" id="118">118</a>
+<a href="#119" id="119">119</a>
+<a href="#120" id="120">120</a>
+<a href="#121" id="121">121</a>
+<a href="#122" id="122">122</a>
+<a href="#123" id="123">123</a>
+<a href="#124" id="124">124</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::LIBRARY_RECENT_COUNT;
 <span class="kw">use </span><span class="kw">crate</span>::types::library::LibraryItem;
 <span class="kw">use </span><span class="kw">crate</span>::types::profile::UID;
-<span class="kw">use </span>lazysort::SortedBy;
-<span class="kw">use </span>serde::{Deserialize, Serialize};
+<span class="kw">use </span>serde::{Deserialize, Serialize, Serializer};
 <span class="kw">use </span>std::cmp;
-<span class="kw">use </span>std::collections::{HashMap, HashSet};
+<span class="kw">use </span>std::collections::HashMap;
 
 <span class="attr">#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 </span><span class="kw">pub struct </span>LibraryBucket {
@@ -125,24 +167,54 @@
         }
     }
     <span class="kw">pub fn </span>are_ids_in_recent(<span class="kw-2">&amp;</span><span class="self">self</span>, ids: <span class="kw-2">&amp;</span>[String]) -&gt; bool {
-        <span class="kw">let </span>recent_item_ids = <span class="self">self
-            </span>.items
-            .iter()
-            .sorted_by(|(<span class="kw">_</span>, a), (<span class="kw">_</span>, b)| b.mtime.cmp(<span class="kw-2">&amp;</span>a.mtime))
-            .map(|(id, <span class="kw">_</span>)| id)
-            .take(LIBRARY_RECENT_COUNT)
-            .collect::&lt;HashSet&lt;<span class="kw">_</span>&gt;&gt;();
-        ids.iter().all(<span class="kw">move </span>|id| recent_item_ids.contains(id))
-    }
-    <span class="kw">pub fn </span>split_items_by_recent(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; (Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt;, Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt;) {
-        <span class="kw">let </span>sorted_items = <span class="self">self
+        <span class="kw">if </span>ids.is_empty() {
+            <span class="kw">return </span><span class="bool-val">true</span>;
+        }
+        <span class="kw">if </span><span class="self">self</span>.items.len() &lt;= LIBRARY_RECENT_COUNT {
+            <span class="kw">return </span>ids.iter().all(|id| <span class="self">self</span>.items.contains_key(id));
+        }
+        <span class="kw">if let </span>[id] = ids {
+            <span class="kw">return </span><span class="self">self</span>.items.get(id).is_some_and(|item| {
+                <span class="self">self</span>.items
+                    .values()
+                    .filter(|other| other.mtime &gt;= item.mtime)
+                    .count()
+                    &lt;= LIBRARY_RECENT_COUNT
+            });
+        }
+        <span class="kw">let </span><span class="kw-2">mut </span>mtimes = <span class="self">self
             </span>.items
             .values()
-            .sorted_by(|a, b| b.mtime.cmp(<span class="kw-2">&amp;</span>a.mtime))
+            .map(|item| item.mtime)
             .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
-        <span class="kw">let </span>recent_count = cmp::min(LIBRARY_RECENT_COUNT, sorted_items.len());
-        <span class="kw">let </span>(recent_items, other_items) = sorted_items.split_at(recent_count);
-        (recent_items.to_vec(), other_items.to_vec())
+        <span class="kw">let </span>(<span class="kw">_</span>, threshold, <span class="kw">_</span>) =
+            mtimes.select_nth_unstable_by(LIBRARY_RECENT_COUNT - <span class="number">1</span>, |a, b| b.cmp(a));
+        <span class="kw">let </span>threshold = <span class="kw-2">*</span>threshold;
+        <span class="kw">let </span>ties_fit =
+            mtimes.iter().filter(|mtime| <span class="kw-2">**</span>mtime &gt;= threshold).count() &lt;= LIBRARY_RECENT_COUNT;
+        ids.iter().all(|id| {
+            <span class="self">self</span>.items
+                .get(id)
+                .is_some_and(|item| item.mtime &gt; threshold || (item.mtime == threshold &amp;&amp; ties_fit))
+        })
+    }
+    <span class="kw">pub fn </span>split_items_by_recent(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; (Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt;, Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt;) {
+        <span class="kw">let </span><span class="kw-2">mut </span>recent_items = <span class="self">self</span>.items_partitioned_by_recent();
+        <span class="kw">let </span>other_items =
+            recent_items.split_off(cmp::min(LIBRARY_RECENT_COUNT, recent_items.len()));
+        (recent_items, other_items)
+    }
+    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>recent_items(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt; {
+        <span class="kw">let </span><span class="kw-2">mut </span>items = <span class="self">self</span>.items_partitioned_by_recent();
+        items.truncate(LIBRARY_RECENT_COUNT);
+        items
+    }
+    <span class="kw">fn </span>items_partitioned_by_recent(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt; {
+        <span class="kw">let </span><span class="kw-2">mut </span>items = <span class="self">self</span>.items.values().collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+        <span class="kw">if </span>items.len() &gt; LIBRARY_RECENT_COUNT {
+            items.select_nth_unstable_by(LIBRARY_RECENT_COUNT, |a, b| b.mtime.cmp(<span class="kw-2">&amp;</span>a.mtime));
+        }
+        items
     }
 }
 
@@ -159,5 +231,19 @@
             items: items.iter().map(|item| (item.id.as_str(), <span class="kw-2">*</span>item)).collect(),
         }
     }
+}
+
+<span class="attr">#[derive(Serialize)]
+</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>LibraryBucketSliceRef&lt;<span class="lifetime">'a</span>&gt; {
+    <span class="kw">pub </span>uid: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>UID,
+    <span class="attr">#[serde(serialize_with = <span class="string">"serialize_items_by_id"</span>)]
+    </span><span class="kw">pub </span>items: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>[<span class="kw-2">&amp;</span><span class="lifetime">'a </span>LibraryItem],
+}
+
+<span class="kw">fn </span>serialize_items_by_id&lt;S: Serializer&gt;(
+    items: &amp;&amp;[<span class="kw-2">&amp;</span>LibraryItem],
+    serializer: S,
+) -&gt; <span class="prelude-ty">Result</span>&lt;S::Ok, S::Error&gt; {
+    serializer.collect_map(items.iter().map(|item| (item.id.as_str(), <span class="kw-2">*</span>item)))
 }
 </code></pre></div></section></main></body></html>

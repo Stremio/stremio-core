@@ -945,10 +945,14 @@
 <a href="#944" id="944">944</a>
 <a href="#945" id="945">945</a>
 <a href="#946" id="946">946</a>
-<a href="#947" id="947">947</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::NaiveDate;
-<span class="kw">use </span>once_cell::sync::Lazy;
+<a href="#947" id="947">947</a>
+<a href="#948" id="948">948</a>
+<a href="#949" id="949">949</a>
+<a href="#950" id="950">950</a>
+<a href="#951" id="951">951</a>
+<a href="#952" id="952">952</a>
+<a href="#953" id="953">953</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::NaiveDate;
 <span class="kw">use </span>percent_encoding::utf8_percent_encode;
-<span class="kw">use </span>regex::Regex;
 <span class="kw">use </span>serde::Serialize;
 <span class="kw">use </span>url::Url;
 
@@ -964,7 +968,8 @@
         profile::Settings,
         query_params_encode,
         resource::{
-            build_magnet_uri, MetaItem, MetaItemPreview, Stream, StreamSource, StreamUrls, Video,
+            build_magnet_uri, get_download_url, get_m3u_data_uri, get_magnet_url,
+            get_streaming_url, MetaItem, MetaItemPreview, Stream, StreamSource, Video,
         },
         streams::{ConvertedStreamSource, StreamsItem},
     },
@@ -1024,6 +1029,17 @@
         } =&gt; <span class="prelude-val">Some</span>(build_magnet_uri(info_hash, announce, stream.name.as_ref())),
         <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
     }
+}
+
+<span class="kw">fn </span>replace_http_scheme(url: <span class="kw-2">&amp;</span>str, scheme: <span class="kw-2">&amp;</span>str) -&gt; String {
+    url.match_indices(<span class="string">"http"</span>)
+        .find_map(|(start, <span class="kw">_</span>)| {
+            <span class="kw">let </span>rest = <span class="kw-2">&amp;</span>url[start + <span class="number">4</span>..];
+            <span class="kw">let </span>rest = rest.strip_prefix(<span class="string">'s'</span>).unwrap_or(rest);
+            rest.strip_prefix(<span class="string">"://"</span>).map(|rest| (start, rest))
+        })
+        .map(|(start, rest)| <span class="macro">format!</span>(<span class="string">"{}{scheme}{rest}"</span>, <span class="kw-2">&amp;</span>url[..start]))
+        .unwrap_or_else(|| url.to_owned())
 }
 
 <span class="kw">fn </span>x_callback_open_player(
@@ -1095,13 +1111,10 @@
             <span class="kw-2">&amp;</span>Settings,
         ),
     ) -&gt; <span class="self">Self </span>{
-        <span class="kw">static </span>HTTP_SCHEME: Lazy&lt;Regex&gt; = Lazy::new(|| Regex::new(<span class="string">r"https?://"</span>).unwrap());
-
-        <span class="kw">let </span>stream_urls = StreamUrls::new(stream.clone(), streaming_server_url);
-        <span class="kw">let </span>download = stream_urls.download_url.as_ref().map(ToString::to_string);
-        <span class="kw">let </span>magnet = stream_urls.magnet_url.as_ref().map(ToString::to_string);
-        <span class="kw">let </span>streaming = stream_urls.streaming_url;
-        <span class="kw">let </span>playlist = stream_urls.m3u_data_uri;
+        <span class="kw">let </span>download = get_download_url(stream, streaming_server_url).map(String::from);
+        <span class="kw">let </span>magnet = get_magnet_url(stream).map(String::from);
+        <span class="kw">let </span>streaming = get_streaming_url(stream);
+        <span class="kw">let </span>playlist = streaming.as_ref().map(get_m3u_data_uri);
         <span class="kw">let </span>file_name = playlist.as_ref().map(|<span class="kw">_</span>| <span class="string">"playlist.m3u"</span>.to_owned());
 
         <span class="kw">let </span>open_player = <span class="kw">match </span><span class="kw-2">&amp;</span>streaming {
@@ -1113,7 +1126,7 @@
                     <span class="string">"choose" </span>=&gt; <span class="prelude-val">Some</span>(OpenPlayerLink {
                         android: <span class="prelude-val">Some</span>(<span class="macro">format!</span>(
                             <span class="string">"{}#Intent;type=video/any;scheme=https;end"</span>,
-                            HTTP_SCHEME.replace(url.as_str(), <span class="string">"intent://"</span>),
+                            replace_http_scheme(url.as_str(), <span class="string">"intent://"</span>),
                         )),
                         ..Default::default()
                     }),
@@ -1122,7 +1135,7 @@
                         visionos: <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"vlc-x-callback://x-callback-url/stream?url={url_encoded}"</span>)),
                         android: <span class="prelude-val">Some</span>(<span class="macro">format!</span>(
                             <span class="string">"{}#Intent;package=org.videolan.vlc;type=video;scheme=https;end"</span>,
-                            HTTP_SCHEME.replace(url.as_str(), <span class="string">"intent://"</span>),
+                            replace_http_scheme(url.as_str(), <span class="string">"intent://"</span>),
                         )),
                         windows: <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"vlc://{url}"</span>)),
                         ..Default::default()
@@ -1130,20 +1143,20 @@
                     <span class="string">"mxplayer" </span>=&gt; <span class="prelude-val">Some</span>(OpenPlayerLink {
                         android: <span class="prelude-val">Some</span>(<span class="macro">format!</span>(
                             <span class="string">"{}#Intent;package=com.mxtech.videoplayer.ad;type=video;scheme=https;end"</span>,
-                            HTTP_SCHEME.replace(url.as_str(), <span class="string">"intent://"</span>),
+                            replace_http_scheme(url.as_str(), <span class="string">"intent://"</span>),
                         )),
                         ..Default::default()
                     }),
                     <span class="string">"justplayer" </span>=&gt; <span class="prelude-val">Some</span>(OpenPlayerLink {
                         android: <span class="prelude-val">Some</span>(<span class="macro">format!</span>(
                             <span class="string">"{}#Intent;package=com.brouken.player;type=video;scheme=https;end"</span>,
-                            HTTP_SCHEME.replace(url.as_str(), <span class="string">"intent://"</span>),
+                            replace_http_scheme(url.as_str(), <span class="string">"intent://"</span>),
                         )),
                         ..Default::default()
                     }),
                     <span class="string">"outplayer" </span>=&gt; <span class="prelude-val">Some</span>(OpenPlayerLink {
-                        ios: <span class="prelude-val">Some</span>(HTTP_SCHEME.replace(url.as_str(), <span class="string">"outplayer://"</span>).to_string()),
-                        visionos: <span class="prelude-val">Some</span>(HTTP_SCHEME.replace(url.as_str(), <span class="string">"outplayer://"</span>).to_string()),
+                        ios: <span class="prelude-val">Some</span>(replace_http_scheme(url.as_str(), <span class="string">"outplayer://"</span>)),
+                        visionos: <span class="prelude-val">Some</span>(replace_http_scheme(url.as_str(), <span class="string">"outplayer://"</span>)),
                         ..Default::default()
                     }),
                     <span class="string">"infuse" </span>| <span class="string">"nativeplayer" </span>=&gt; <span class="prelude-val">Some</span>(x_callback_open_player(
@@ -1208,7 +1221,7 @@
         ExternalPlayerLink {
             download,
             magnet,
-            streaming: streaming.as_ref().map(ToString::to_string),
+            streaming: streaming.map(String::from),
             playlist,
             file_name,
             open_player,
@@ -1244,16 +1257,13 @@
             .checked_div(<span class="number">1000</span>)
             .filter(|position| <span class="kw-2">*</span>position &gt; <span class="number">0</span>);
         LibraryItemDeepLinks {
-            meta_details_videos: item
-                .behavior_hints
-                .default_video_id
-                .as_ref()
-                .cloned()
-                .xor(<span class="prelude-val">Some</span>(<span class="macro">format!</span>(
+            meta_details_videos: item.behavior_hints.default_video_id.is_none().then(|| {
+                <span class="macro">format!</span>(
                     <span class="string">"stremio:///detail/{}/{}"</span>,
                     utf8_percent_encode(<span class="kw-2">&amp;</span>item.r#type, URI_COMPONENT_ENCODE_SET),
                     utf8_percent_encode(<span class="kw-2">&amp;</span>item.id, URI_COMPONENT_ENCODE_SET)
-                ))),
+                )
+            }),
             meta_details_streams: item
                 .state
                 .video_id
@@ -1356,11 +1366,13 @@
             item.behavior_hints.default_video_id.as_ref()
         };
         MetaItemDeepLinks {
-            meta_details_videos: default_video_id.cloned().xor(<span class="prelude-val">Some</span>(<span class="macro">format!</span>(
-                <span class="string">"stremio:///detail/{}/{}"</span>,
-                utf8_percent_encode(<span class="kw-2">&amp;</span>item.r#type, URI_COMPONENT_ENCODE_SET),
-                utf8_percent_encode(<span class="kw-2">&amp;</span>item.id, URI_COMPONENT_ENCODE_SET)
-            ))),
+            meta_details_videos: default_video_id.is_none().then(|| {
+                <span class="macro">format!</span>(
+                    <span class="string">"stremio:///detail/{}/{}"</span>,
+                    utf8_percent_encode(<span class="kw-2">&amp;</span>item.r#type, URI_COMPONENT_ENCODE_SET),
+                    utf8_percent_encode(<span class="kw-2">&amp;</span>item.id, URI_COMPONENT_ENCODE_SET)
+                )
+            }),
             meta_details_streams: default_video_id.map(|video_id| {
                 <span class="macro">format!</span>(
                     <span class="string">"stremio:///detail/{}/{}/{}"</span>,

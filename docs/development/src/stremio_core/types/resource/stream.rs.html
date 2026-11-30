@@ -1460,13 +1460,33 @@
 <a href="#1459" id="1459">1459</a>
 <a href="#1460" id="1460">1460</a>
 <a href="#1461" id="1461">1461</a>
-<a href="#1462" id="1462">1462</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#1462" id="1462">1462</a>
+<a href="#1463" id="1463">1463</a>
+<a href="#1464" id="1464">1464</a>
+<a href="#1465" id="1465">1465</a>
+<a href="#1466" id="1466">1466</a>
+<a href="#1467" id="1467">1467</a>
+<a href="#1468" id="1468">1468</a>
+<a href="#1469" id="1469">1469</a>
+<a href="#1470" id="1470">1470</a>
+<a href="#1471" id="1471">1471</a>
+<a href="#1472" id="1472">1472</a>
+<a href="#1473" id="1473">1473</a>
+<a href="#1474" id="1474">1474</a>
+<a href="#1475" id="1475">1475</a>
+<a href="#1476" id="1476">1476</a>
+<a href="#1477" id="1477">1477</a>
+<a href="#1478" id="1478">1478</a>
+<a href="#1479" id="1479">1479</a>
+<a href="#1480" id="1480">1480</a>
+<a href="#1481" id="1481">1481</a>
+<a href="#1482" id="1482">1482</a>
+<a href="#1483" id="1483">1483</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 <span class="kw">use </span>std::{collections::HashMap, io::Write};
 
 <span class="kw">use </span>tracing::trace;
 
 <span class="kw">use </span>base64::Engine;
-<span class="kw">use </span>boolinator::Boolinator;
 <span class="kw">use </span>flate2::write::ZlibDecoder;
 <span class="kw">use </span>magnet_url::{Magnet, MagnetBuilder};
 <span class="kw">use </span>percent_encoding::utf8_percent_encode;
@@ -1594,9 +1614,9 @@
     <span class="kw">pub fn </span>youtube(video_id: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
         video_id
             .starts_with(YOUTUBE_ADDON_ID_PREFIX)
-            .as_option()
             <span class="comment">// video id is in format: yt_id:YT_CHANNEL_ID:YT_VIDEO_ID
-            </span>.and_then(|<span class="kw">_</span>| video_id.split(<span class="string">':'</span>).nth(<span class="number">2</span>))
+            </span>.then(|| video_id.split(<span class="string">':'</span>).nth(<span class="number">2</span>))
+            .flatten()
             .map(|yt_id| <span class="self">Self </span>{
                 source: StreamSource::YouTube {
                     yt_id: yt_id.to_owned(),
@@ -1751,16 +1771,16 @@
 
     <span class="kw">fn </span>archive_urls_with_ftp_proxy(
         streaming_server_url: <span class="kw-2">&amp;</span>Url,
-        urls: Vec&lt;ArchiveUrl&gt;,
+        urls: <span class="kw-2">&amp;</span>[ArchiveUrl],
     ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;ArchiveUrl&gt;, EnvError&gt; {
-        urls.into_iter()
+        urls.iter()
             .map(|archive_url| {
-                <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), archive_url.url).map(|url| {
-                    ArchiveUrl {
+                <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), archive_url.url.clone()).map(
+                    |url| ArchiveUrl {
                         url,
                         bytes: archive_url.bytes,
-                    }
-                })
+                    },
+                )
             })
             .collect()
     }
@@ -1771,7 +1791,7 @@
         <span class="kw-2">&amp;</span><span class="self">self</span>,
         streaming_server_url: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Url&gt;,
     ) -&gt; <span class="prelude-ty">Result</span>&lt;Stream&lt;ConvertedStreamSource&gt;, EnvError&gt; {
-        <span class="kw">match </span>(streaming_server_url, <span class="self">self</span>.source.to_owned()) {
+        <span class="kw">match </span>(streaming_server_url, <span class="kw-2">&amp;</span><span class="self">self</span>.source) {
             (
                 <span class="prelude-val">Some</span>(streaming_server_url),
                 StreamSource::Rar {
@@ -1791,8 +1811,8 @@
                 <span class="kw">let </span>payload = ArchiveStreamBody {
                     urls: <span class="self">Self</span>::archive_urls_with_ftp_proxy(streaming_server_url, urls)<span class="question-mark">?</span>,
                     options: ArchiveStreamOptions {
-                        file_idx,
-                        file_must_include,
+                        file_idx: <span class="kw-2">*</span>file_idx,
+                        file_must_include: file_must_include.clone(),
                     },
                 };
 
@@ -1824,8 +1844,8 @@
                 <span class="kw">let </span>payload = ArchiveStreamBody {
                     urls: <span class="self">Self</span>::archive_urls_with_ftp_proxy(streaming_server_url, urls)<span class="question-mark">?</span>,
                     options: ArchiveStreamOptions {
-                        file_idx,
-                        file_must_include,
+                        file_idx: <span class="kw-2">*</span>file_idx,
+                        file_must_include: file_must_include.clone(),
                     },
                 };
 
@@ -1857,8 +1877,8 @@
                 <span class="kw">let </span>payload = ArchiveStreamBody {
                     urls: <span class="self">Self</span>::archive_urls_with_ftp_proxy(streaming_server_url, urls)<span class="question-mark">?</span>,
                     options: ArchiveStreamOptions {
-                        file_idx,
-                        file_must_include,
+                        file_idx: <span class="kw-2">*</span>file_idx,
+                        file_must_include: file_must_include.clone(),
                     },
                 };
 
@@ -1890,8 +1910,8 @@
                 <span class="kw">let </span>payload = ArchiveStreamBody {
                     urls: <span class="self">Self</span>::archive_urls_with_ftp_proxy(streaming_server_url, urls)<span class="question-mark">?</span>,
                     options: ArchiveStreamOptions {
-                        file_idx,
-                        file_must_include,
+                        file_idx: <span class="kw-2">*</span>file_idx,
+                        file_must_include: file_must_include.clone(),
                     },
                 };
 
@@ -1919,8 +1939,8 @@
                 <span class="kw">let </span>payload = ArchiveStreamBody {
                     urls: <span class="self">Self</span>::archive_urls_with_ftp_proxy(streaming_server_url, urls)<span class="question-mark">?</span>,
                     options: ArchiveStreamOptions {
-                        file_idx,
-                        file_must_include,
+                        file_idx: <span class="kw-2">*</span>file_idx,
+                        file_must_include: file_must_include.clone(),
                     },
                 };
 
@@ -1943,8 +1963,10 @@
                 }
 
                 <span class="kw">let </span>servers = servers
-                    .into_iter()
-                    .map(|server_url| <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), server_url))
+                    .iter()
+                    .map(|server_url| {
+                        <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), server_url.clone())
+                    })
                     .collect::&lt;<span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">_</span>&gt;, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>;
 
                 <span class="kw">let </span><span class="kw-2">mut </span>stream_url = streaming_server_url
@@ -1953,11 +1975,12 @@
 
                 <span class="kw">let </span>payload = StreamSource::Nzb {
                     url: url
-                        .map(|url| <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), url))
+                        .as_ref()
+                        .map(|url| <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), url.clone()))
                         .transpose()<span class="question-mark">?</span>,
                     urls: urls
-                        .into_iter()
-                        .map(|url| <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), url))
+                        .iter()
+                        .map(|url| <span class="self">Self</span>::ftp_url_handler(<span class="prelude-val">Some</span>(streaming_server_url), url.clone()))
                         .collect::&lt;<span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">_</span>&gt;, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>,
                     servers,
                 };
@@ -1988,7 +2011,7 @@
             // as it's not part of the current scope
             // This keeps the `magnet:` urls working until we get the the streaming url
             </span>(streaming_server_url, StreamSource::Url { url }) <span class="kw">if </span>url.scheme() != <span class="string">"magnet" </span>=&gt; {
-                <span class="kw">let </span>url = <span class="self">Self</span>::ftp_url_handler(streaming_server_url, url)<span class="question-mark">?</span>;
+                <span class="kw">let </span>url = <span class="self">Self</span>::ftp_url_handler(streaming_server_url, url.clone())<span class="question-mark">?</span>;
 
                 <span class="comment">// If proxy headers are set and streaming server is available, build the proxied streaming url from streaming server url
                 // Otherwise return the url
@@ -2026,16 +2049,17 @@
                         streaming_url.set_query(url.query());
                         streaming_url
                     }
-                    <span class="kw">_ </span>=&gt; url.to_owned(),
+                    <span class="kw">_ </span>=&gt; url,
                 };
 
                 <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::Url { url }))
             }
             <span class="comment">// Magnet URL stream source handling
             // we keep the magnet url and return None for Steaming url later on
-            </span>(_streaming_server_url, StreamSource::Url { url: streaming_url }) =&gt; {
-                <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::Url { url: streaming_url }))
-            }
+            </span>(_streaming_server_url, StreamSource::Url { url: streaming_url }) =&gt; <span class="prelude-val">Ok</span>(<span class="self">self
+                </span>.to_converted(ConvertedStreamSource::Url {
+                    url: streaming_url.clone(),
+                })),
             (<span class="prelude-val">Some</span>(streaming_server_url), StreamSource::YouTube { yt_id }) =&gt; {
                 <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::YouTube {
                     url: {
@@ -2048,13 +2072,13 @@
                             })<span class="question-mark">?</span>;
                             path.push(<span class="string">"yt"</span>);
                             path.push(
-                                <span class="kw-2">&amp;</span>utf8_percent_encode(<span class="kw-2">&amp;</span>yt_id, URI_COMPONENT_ENCODE_SET).to_string(),
+                                <span class="kw-2">&amp;</span>utf8_percent_encode(yt_id, URI_COMPONENT_ENCODE_SET).to_string(),
                             );
                         }
 
                         url
                     },
-                    yt_id,
+                    yt_id: yt_id.clone(),
                 }))
             }
             (<span class="prelude-val">None</span>, StreamSource::YouTube { .. }) =&gt; <span class="prelude-val">Err</span>(EnvError::Other(
@@ -2109,17 +2133,19 @@
                 <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::Torrent {
                     <span class="comment">// this needs to change once conversion of torrents is also moved to core
                     </span>url: streaming_url,
-                    info_hash: InfoHash::new(info_hash),
-                    file_idx,
-                    announce,
-                    file_must_include,
+                    info_hash: InfoHash::new(<span class="kw-2">*</span>info_hash),
+                    file_idx: <span class="kw-2">*</span>file_idx,
+                    announce: announce.clone(),
+                    file_must_include: file_must_include.clone(),
                 }))
             }
             (<span class="prelude-val">None</span>, StreamSource::Torrent { .. }) =&gt; <span class="prelude-val">Err</span>(EnvError::Other(
                 <span class="string">"Can't play Torrents because streaming server is not running"</span>.into(),
             )),
             (<span class="kw">_</span>, StreamSource::PlayerFrame { player_frame_url }) =&gt; {
-                <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::PlayerFrame { player_frame_url }))
+                <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::PlayerFrame {
+                    player_frame_url: player_frame_url.clone(),
+                }))
             }
             (
                 <span class="kw">_</span>,
@@ -2130,10 +2156,10 @@
                     webos_url,
                 },
             ) =&gt; <span class="prelude-val">Ok</span>(<span class="self">self</span>.to_converted(ConvertedStreamSource::External {
-                external_url,
-                android_tv_url,
-                tizen_url,
-                webos_url,
+                external_url: external_url.clone(),
+                android_tv_url: android_tv_url.clone(),
+                tizen_url: tizen_url.clone(),
+                webos_url: webos_url.clone(),
             })),
             (<span class="kw">_</span>, StreamSource::None) =&gt; {
                 <span class="prelude-val">Err</span>(EnvError::Other(<span class="string">"Cannot convert StreamSource::None"</span>.into()))
@@ -2630,22 +2656,7 @@
     announce: <span class="kw-2">&amp;</span>[String],
     name: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>String&gt;,
 ) -&gt; String {
-    <span class="kw">let </span>trackers = announce
-        .iter()
-        .map(|tracker| {
-            tracker
-                .strip_prefix(<span class="string">"tracker:"</span>)
-                .unwrap_or(tracker)
-                .strip_prefix(<span class="string">"dht:"</span>)
-                .unwrap_or(tracker)
-        })
-        .map(|tracker| utf8_percent_encode(tracker, URI_COMPONENT_ENCODE_SET).to_string())
-        .collect::&lt;Vec&lt;String&gt;&gt;();
-    <span class="kw">let </span>trackers = <span class="kw">if </span>!trackers.is_empty() {
-        <span class="macro">format!</span>(<span class="string">"&amp;tr={}"</span>, trackers.join(<span class="string">"&amp;tr="</span>))
-    } <span class="kw">else </span>{
-        String::new()
-    };
+    <span class="kw">let </span>trackers = magnet_trackers(announce);
 
     <span class="kw">let </span>dn = <span class="kw">if let </span><span class="prelude-val">Some</span>(name) = name {
         <span class="macro">format!</span>(
@@ -2662,7 +2673,26 @@
     )
 }
 
-<span class="kw">fn </span>get_magnet_url(converted: <span class="kw-2">&amp;</span>Stream&lt;ConvertedStreamSource&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {
+<span class="kw">fn </span>magnet_trackers(announce: <span class="kw-2">&amp;</span>[String]) -&gt; String {
+    announce
+        .iter()
+        .map(|tracker| {
+            tracker
+                .strip_prefix(<span class="string">"tracker:"</span>)
+                .unwrap_or(tracker)
+                .strip_prefix(<span class="string">"dht:"</span>)
+                .unwrap_or(tracker)
+        })
+        .map(|tracker| {
+            <span class="macro">format!</span>(
+                <span class="string">"&amp;tr={}"</span>,
+                utf8_percent_encode(tracker, URI_COMPONENT_ENCODE_SET)
+            )
+        })
+        .collect()
+}
+
+<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>get_magnet_url(converted: <span class="kw-2">&amp;</span>Stream&lt;ConvertedStreamSource&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {
     <span class="kw">match </span><span class="kw-2">&amp;</span>converted.source {
         ConvertedStreamSource::Url { url } <span class="kw">if </span>url.scheme() == <span class="string">"magnet" </span>=&gt; Magnet::new(url.as_str())
             .as_ref()
@@ -2674,25 +2704,37 @@
             info_hash,
             announce,
             ..
-        } =&gt; Magnet::new(<span class="kw-2">&amp;</span>build_magnet_uri(
-            info_hash.as_ref(),
-            announce,
-            converted.name.as_ref(),
-        ))
-        .ok()
-        .and_then(|magnet| magnet.to_string().parse::&lt;Url&gt;().ok()),
+        } =&gt; {
+            <span class="kw">let </span>dn = converted
+                .name
+                .as_ref()
+                .map(|name| {
+                    <span class="macro">format!</span>(
+                        <span class="string">"&amp;dn={}"</span>,
+                        utf8_percent_encode(name, URI_COMPONENT_ENCODE_SET)
+                    )
+                })
+                .unwrap_or_default();
+            <span class="macro">format!</span>(
+                <span class="string">"magnet:?xt=urn:btih:{hash}{dn}{trackers}"</span>,
+                hash = hex::encode(info_hash.as_ref()),
+                trackers = magnet_trackers(announce),
+            )
+            .parse()
+            .ok()
+        }
         <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
     }
 }
 
-<span class="kw">fn </span>get_m3u_data_uri(streaming_url: <span class="kw-2">&amp;</span>Url) -&gt; String {
+<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>get_m3u_data_uri(streaming_url: <span class="kw-2">&amp;</span>Url) -&gt; String {
     <span class="macro">format!</span>(
         <span class="string">"data:application/octet-stream;charset=utf-8;base64,{}"</span>,
         BASE64.encode(<span class="macro">format!</span>(<span class="string">"#EXTM3U\n#EXTINF:0\n{streaming_url}"</span>))
     )
 }
 
-<span class="kw">fn </span>get_download_url(
+<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>get_download_url(
     converted: <span class="kw-2">&amp;</span>Stream&lt;ConvertedStreamSource&gt;,
     streaming_server_url: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Url&gt;,
 ) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {
@@ -2753,7 +2795,7 @@
     }
 }
 
-<span class="kw">fn </span>get_streaming_url(converted: <span class="kw-2">&amp;</span>Stream&lt;ConvertedStreamSource&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {
+<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>get_streaming_url(converted: <span class="kw-2">&amp;</span>Stream&lt;ConvertedStreamSource&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {
     <span class="kw">match </span><span class="kw-2">&amp;</span>converted.source {
         ConvertedStreamSource::Url { url } <span class="kw">if </span>url.scheme() == <span class="string">"magnet" </span>=&gt; <span class="prelude-val">None</span>,
         ConvertedStreamSource::Url { url: streaming_url } =&gt; <span class="prelude-val">Some</span>(streaming_url.to_owned()),

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ResourceResponse"],"struct":["ResourceResponseCache","SkipError"]};
+window.SIDEBAR_ITEMS = {"constant":["RESPONSE_KEYS"],"enum":["ResourceResponse","ResponseKey"],"struct":["IgnoredValue","NullableVecSkipError","ResourceResponseCache","ResourceResponseVisitor","ResponseKeySeed"]};

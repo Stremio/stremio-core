@@ -398,11 +398,9 @@
 <a href="#397" id="397">397</a>
 <a href="#398" id="398">398</a>
 <a href="#399" id="399">399</a>
-<a href="#400" id="400">400</a>
-<a href="#401" id="401">401</a>
-<a href="#402" id="402">402</a>
-<a href="#403" id="403">403</a>
-<a href="#404" id="404">404</a></pre></div><pre class="rust"><code><span class="kw">use </span>semver::Version;
+<a href="#400" id="400">400</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::borrow::Cow;
+
+<span class="kw">use </span>semver::Version;
 <span class="kw">use </span>serde::Serialize;
 <span class="kw">use </span>url::Url;
 <span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
@@ -432,9 +430,9 @@
     <span class="kw">use super</span>::<span class="kw-2">*</span>;
     <span class="attr">#[derive(Serialize)]
     #[serde(rename_all = <span class="string">"camelCase"</span>)]
-    </span><span class="kw">pub struct </span>Stream&lt;S: StreamSourceTrait = StreamSource&gt; {
+    </span><span class="kw">pub struct </span>Stream&lt;<span class="lifetime">'a</span>, S: StreamSourceTrait + Clone = StreamSource&gt; {
         <span class="attr">#[serde(flatten)]
-        </span><span class="kw">pub </span>stream: stremio_core::types::resource::Stream&lt;S&gt;,
+        </span><span class="kw">pub </span>stream: Cow&lt;<span class="lifetime">'a</span>, stremio_core::types::resource::Stream&lt;S&gt;&gt;,
         <span class="kw">pub </span>deep_links: StreamDeepLinks,
     }
     <span class="attr">#[derive(Serialize)]
@@ -469,7 +467,7 @@
     #[serde(rename_all = <span class="string">"camelCase"</span>)]
     </span><span class="kw">pub struct </span>MetaItem&lt;<span class="lifetime">'a</span>&gt; {
         <span class="attr">#[serde(flatten)]
-        </span><span class="kw">pub </span>meta_item: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>stremio_core::types::resource::MetaItem,
+        </span><span class="kw">pub </span>preview: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>stremio_core::types::resource::MetaItemPreview,
         <span class="kw">pub </span>videos: Vec&lt;Video&lt;<span class="lifetime">'a</span>&gt;&gt;,
     }
     <span class="attr">#[derive(Serialize)]
@@ -501,7 +499,7 @@
     <span class="attr">#[derive(Serialize)]
     #[serde(rename_all = <span class="string">"camelCase"</span>)]
     </span><span class="kw">pub struct </span>Selected&lt;<span class="lifetime">'a</span>&gt; {
-        <span class="kw">pub </span>stream: Stream,
+        <span class="kw">pub </span>stream: Stream&lt;<span class="lifetime">'a</span>&gt;,
         <span class="kw">pub </span>stream_request: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;ResourceRequest&gt;,
         <span class="kw">pub </span>meta_request: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;ResourceRequest&gt;,
         <span class="kw">pub </span>subtitles_path: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;ResourcePath&gt;,
@@ -510,7 +508,7 @@
     #[serde(rename_all = <span class="string">"camelCase"</span>)]
     </span><span class="kw">pub struct </span>Player&lt;<span class="lifetime">'a</span>&gt; {
         <span class="kw">pub </span>selected: <span class="prelude-ty">Option</span>&lt;Selected&lt;<span class="lifetime">'a</span>&gt;&gt;,
-        <span class="kw">pub </span>stream: <span class="prelude-ty">Option</span>&lt;Loadable&lt;Stream&lt;ConvertedStreamSource&gt;, <span class="kw-2">&amp;</span><span class="lifetime">'a </span>EnvError&gt;&gt;,
+        <span class="kw">pub </span>stream: <span class="prelude-ty">Option</span>&lt;Loadable&lt;Stream&lt;<span class="lifetime">'a</span>, ConvertedStreamSource&gt;, <span class="kw-2">&amp;</span><span class="lifetime">'a </span>EnvError&gt;&gt;,
         <span class="kw">pub </span>meta_item: <span class="prelude-ty">Option</span>&lt;Loadable&lt;model::MetaItem&lt;<span class="lifetime">'a</span>&gt;, <span class="kw-2">&amp;</span><span class="lifetime">'a </span>ResourceError&gt;&gt;,
         <span class="kw">pub </span>subtitles: Vec&lt;model::Subtitles&lt;<span class="lifetime">'a</span>&gt;&gt;,
         <span class="kw">pub </span>next_video: <span class="prelude-ty">Option</span>&lt;Video&lt;<span class="lifetime">'a</span>&gt;&gt;,
@@ -531,11 +529,17 @@
     ctx: <span class="kw-2">&amp;</span>Ctx,
     streaming_server: <span class="kw-2">&amp;</span>StreamingServer,
 ) -&gt; JsValue {
+    <span class="kw">let </span>now = E::now();
+    <span class="kw">let </span>selected_video_id = player
+        .selected
+        .as_ref()
+        .and_then(|selected| selected.stream_request.as_ref())
+        .map(|stream_request| <span class="kw-2">&amp;</span>stream_request.path.id);
     &lt;JsValue <span class="kw">as </span>JsValueSerdeExt&gt;::from_serde(<span class="kw-2">&amp;</span>model::Player {
         live: <span class="kw-2">&amp;</span>player.live,
         selected: player.selected.as_ref().map(|selected| model::Selected {
             stream: model::Stream {
-                stream: selected.stream.clone(),
+                stream: Cow::Borrowed(<span class="kw-2">&amp;</span>selected.stream),
                 deep_links: StreamDeepLinks::from((
                     <span class="kw-2">&amp;</span>selected.stream,
                     streaming_server.base_url.as_ref(),
@@ -555,7 +559,7 @@
                 </span>url_stream.behavior_hints.proxy_headers = <span class="prelude-val">None</span>;
 
                 model::Stream {
-                    stream: url_stream,
+                    stream: Cow::Owned(url_stream),
                     deep_links: StreamDeepLinks::from((
                         stream,
                         streaming_server.base_url.as_ref(),
@@ -571,50 +575,38 @@
             .map(|ResourceLoadable { request, content }| <span class="kw">match </span><span class="kw-2">&amp;</span>content {
                 <span class="prelude-val">Some</span>(Loadable::Loading) | <span class="prelude-val">None </span>=&gt; Loadable::Loading,
                 <span class="prelude-val">Some</span>(Loadable::Err(error)) =&gt; Loadable::Err(error),
-                <span class="prelude-val">Some</span>(Loadable::Ready(meta_item)) =&gt; Loadable::Ready(model::MetaItem {
-                    meta_item,
-                    videos: meta_item
-                        .videos
-                        .iter()
-                        .map(|video| model::Video {
-                            video,
-                            upcoming: meta_item.preview.behavior_hints.has_scheduled_videos
-                                &amp;&amp; video.released &gt; <span class="prelude-val">Some</span>(E::now()),
-                            watched: player
-                                .watched
-                                .as_ref()
-                                .map(|watched| watched.get_video(<span class="kw-2">&amp;</span>video.id))
-                                .unwrap_or_default(),
-                            <span class="comment">// only the currently playing video can have the progress
-                            // as we keep that information in the LibraryItem
-                            </span>progress: ctx.library.items.get(<span class="kw-2">&amp;</span>meta_item.preview.id).and_then(
-                                |library_item| {
-                                    <span class="comment">// only set up the progress for the current video
-                                    // for series, the selected stream path ID should be the video id!
-                                    </span><span class="kw">if </span>player
-                                        .selected
-                                        .as_ref()
-                                        .and_then(|selected| selected.stream_request.as_ref())
-                                        .map(|stream_request| stream_request.path.id == video.id)
-                                        .unwrap_or_default()
-                                    {
-                                        <span class="prelude-val">Some</span>(library_item.progress())
-                                    } <span class="kw">else </span>{
-                                        <span class="prelude-val">None
-                                    </span>}
-                                },
-                            ),
-                            scheduled: meta_item.preview.behavior_hints.has_scheduled_videos,
-                            deep_links: VideoDeepLinks::from((
+                <span class="prelude-val">Some</span>(Loadable::Ready(meta_item)) =&gt; {
+                    <span class="kw">let </span>has_scheduled_videos =
+                        meta_item.preview.behavior_hints.has_scheduled_videos;
+                    <span class="kw">let </span>library_item = ctx.library.items.get(<span class="kw-2">&amp;</span>meta_item.preview.id);
+                    Loadable::Ready(model::MetaItem {
+                        preview: <span class="kw-2">&amp;</span>meta_item.preview,
+                        videos: meta_item
+                            .videos
+                            .iter()
+                            .map(|video| model::Video {
                                 video,
-                                request,
-                                <span class="kw-2">&amp;</span>streaming_server.base_url,
-                                <span class="kw-2">&amp;</span>ctx.profile.settings,
-                            ))
-                            .into_web_deep_links(),
-                        })
-                        .collect(),
-                }),
+                                upcoming: has_scheduled_videos &amp;&amp; video.released &gt; <span class="prelude-val">Some</span>(now),
+                                watched: player
+                                    .watched
+                                    .as_ref()
+                                    .map(|watched| watched.get_video(<span class="kw-2">&amp;</span>video.id))
+                                    .unwrap_or_default(),
+                                progress: library_item
+                                    .filter(|<span class="kw">_</span>| selected_video_id == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>video.id))
+                                    .map(|library_item| library_item.progress()),
+                                scheduled: has_scheduled_videos,
+                                deep_links: VideoDeepLinks::from((
+                                    video,
+                                    request,
+                                    <span class="kw-2">&amp;</span>streaming_server.base_url,
+                                    <span class="kw-2">&amp;</span>ctx.profile.settings,
+                                ))
+                                .into_web_deep_links(),
+                            })
+                            .collect(),
+                    })
+                }
             }),
         subtitles: player
             .subtitles
@@ -670,7 +662,7 @@
                     })
                     .map(|meta_item| {
                         meta_item.preview.behavior_hints.has_scheduled_videos
-                            &amp;&amp; video.released &gt; <span class="prelude-val">Some</span>(E::now())
+                            &amp;&amp; video.released &gt; <span class="prelude-val">Some</span>(now)
                     })
                     .unwrap_or_default(),
                 watched: player

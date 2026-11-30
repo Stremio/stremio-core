@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["UIEvent","WebEvent"]};
+window.SIDEBAR_ITEMS = {"enum":["UIEvent"]};

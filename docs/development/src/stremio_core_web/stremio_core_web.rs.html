@@ -378,7 +378,6 @@
 <a href="#377" id="377">377</a>
 <a href="#378" id="378">378</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::sync::RwLock;
 
-<span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, try_join, FutureExt, StreamExt, TryFutureExt};
 <span class="kw">use </span>gloo_utils::format::JsValueSerdeExt;
 <span class="kw">use </span>once_cell::sync::Lazy;
@@ -413,7 +412,6 @@
 
 <span class="kw">use crate</span>::{
     env::WebEnv,
-    event::WebEvent,
     model::{WebModel, WebModelField},
 };
 
@@ -562,9 +560,12 @@
                         <span class="number">1000</span>,
                     );
                     WebEnv::exec_concurrent(rx.for_each(<span class="kw">move </span>|event| {
-                        <span class="kw">if let </span>RuntimeEvent::CoreEvent(event) = <span class="kw-2">&amp;</span>event {
-                            WebEnv::exec_concurrent(WebEnv::get_location_hash().then(
-                                <span class="macro">enclose!</span>((event) <span class="kw">move </span>|location_hash| <span class="kw">async move </span>{
+                        <span class="kw">if let </span><span class="prelude-val">Some</span>((name, data)) = <span class="kw">match </span><span class="kw-2">&amp;</span>event {
+                            RuntimeEvent::CoreEvent(event) =&gt; WebEnv::core_event_analytics(event),
+                            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+                        } {
+                            WebEnv::exec_concurrent(WebEnv::get_location_hash().map(
+                                <span class="kw">move </span>|location_hash| {
                                     <span class="kw">let </span>runtime = RUNTIME.read().expect(<span class="string">"runtime read failed"</span>);
                                     <span class="kw">let </span>runtime = runtime
                                         .as_ref()
@@ -572,17 +573,21 @@
                                         .as_ref()
                                         .expect(<span class="string">"runtime is not ready"</span>);
                                     <span class="kw">let </span>model = runtime.model().expect(<span class="string">"model read failed"</span>);
-                                    <span class="kw">let </span>path = location_hash.split(<span class="string">'#'</span>).last().map(|path| path.to_owned()).unwrap_or_default();
-                                    WebEnv::emit_to_analytics(
-                                        <span class="kw-2">&amp;</span>WebEvent::CoreEvent(Box::new(event.to_owned())),
-                                        <span class="kw-2">&amp;</span>model,
-                                        <span class="kw-2">&amp;</span>path
-                                    );
-                                }),
+                                    <span class="kw">let </span>path = location_hash
+                                        .split(<span class="string">'#'</span>)
+                                        .last()
+                                        .map(|path| path.to_owned())
+                                        .unwrap_or_default();
+                                    WebEnv::emit_to_analytics(name, data, <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);
+                                },
                             ));
                         };
                         emit_to_ui
-                            .call1(<span class="kw-2">&amp;</span>JsValue::NULL, <span class="kw-2">&amp;</span>&lt;JsValue <span class="kw">as </span>JsValueSerdeExt&gt;::from_serde(<span class="kw-2">&amp;</span>event).expect(<span class="string">"Event handler: JsValue from Event"</span>))
+                            .call1(
+                                <span class="kw-2">&amp;</span>JsValue::NULL,
+                                <span class="kw-2">&amp;</span>&lt;JsValue <span class="kw">as </span>JsValueSerdeExt&gt;::from_serde(<span class="kw-2">&amp;</span>event)
+                                    .expect(<span class="string">"Event handler: JsValue from Event"</span>),
+                            )
                             .expect(<span class="string">"emit event failed"</span>);
                         future::ready(())
                     }));
@@ -620,12 +625,10 @@
 
 <span class="attr">#[wasm_bindgen]
 </span><span class="kw">pub fn </span>get_state(field: JsValue) -&gt; <span class="prelude-ty">Result</span>&lt;JsValue, JsValue&gt; {
-    <span class="kw">let </span>field_json = stringify(<span class="kw-2">&amp;</span>field);
-
     <span class="kw">let </span>field: WebModelField =
         JsValueSerdeExt::into_serde(<span class="kw-2">&amp;</span>field).map_err(|err| GetStateError::Field {
             error: err.to_string(),
-            json: field_json,
+            json: stringify(<span class="kw-2">&amp;</span>field),
         })<span class="question-mark">?</span>;
     <span class="kw">let </span>runtime = RUNTIME.read().expect(<span class="string">"runtime read failed"</span>);
     <span class="kw">let </span>runtime = runtime
@@ -642,19 +645,15 @@
 
 <span class="attr">#[wasm_bindgen]
 </span><span class="kw">pub fn </span>dispatch(action: JsValue, field: JsValue, location_hash: JsValue) -&gt; <span class="prelude-ty">Result</span>&lt;(), JsValue&gt; {
-    <span class="kw">let </span>action_json = stringify(<span class="kw-2">&amp;</span>action).unwrap_or_default();
-
-    <span class="kw">let </span>field_json = stringify(<span class="kw-2">&amp;</span>field);
-
     <span class="kw">let </span>action: Action =
         JsValueSerdeExt::into_serde(<span class="kw-2">&amp;</span>action).map_err(|err| DispatchError::Action {
             error: err.to_string(),
-            json: action_json,
+            json: stringify(<span class="kw-2">&amp;</span>action).unwrap_or_default(),
         })<span class="question-mark">?</span>;
     <span class="kw">let </span>field: <span class="prelude-ty">Option</span>&lt;WebModelField&gt; =
         JsValueSerdeExt::into_serde(<span class="kw-2">&amp;</span>field).map_err(|err| DispatchError::Field {
             error: err.to_string(),
-            json: field_json,
+            json: stringify(<span class="kw-2">&amp;</span>field),
         })<span class="question-mark">?</span>;
 
     <span class="kw">let </span>runtime_action: RuntimeAction&lt;WebEnv, WebModel&gt; = RuntimeAction { action, field };
@@ -679,14 +678,14 @@
 
     {
         <span class="kw">let </span>model = runtime.model().map_err(|<span class="kw">_</span>| State::ModelReadFailed)<span class="question-mark">?</span>;
-        <span class="kw">let </span>path = location_hash
-            .and_then(|location_hash| location_hash.split(<span class="string">'#'</span>).last().map(|path| path.to_owned()))
-            .unwrap_or_default();
-        WebEnv::emit_to_analytics(
-            <span class="kw-2">&amp;</span>WebEvent::CoreAction(Box::new(runtime_action.action.to_owned())),
-            <span class="kw-2">&amp;</span>model,
-            <span class="kw-2">&amp;</span>path,
-        );
+        <span class="kw">if let </span><span class="prelude-val">Some</span>((name, data)) = WebEnv::core_action_analytics(<span class="kw-2">&amp;</span>runtime_action.action, <span class="kw-2">&amp;</span>model) {
+            <span class="kw">let </span>path = location_hash
+                .and_then(|location_hash| {
+                    location_hash.split(<span class="string">'#'</span>).last().map(|path| path.to_owned())
+                })
+                .unwrap_or_default();
+            WebEnv::emit_to_analytics(name, data, <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);
+        }
     }
 
     <span class="comment">// if you need to add the tracing (as it's a bit verbose)
@@ -715,7 +714,8 @@
         .as_string()
         .and_then(|location_hash| location_hash.split(<span class="string">'#'</span>).last().map(|path| path.to_owned()))
         .unwrap_or_default();
-    WebEnv::emit_to_analytics(<span class="kw-2">&amp;</span>WebEvent::UIEvent(event), <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);
+    <span class="kw">let </span>(name, data) = WebEnv::ui_event_analytics(<span class="kw-2">&amp;</span>event);
+    WebEnv::emit_to_analytics(name, data, <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);
 }
 
 <span class="attr">#[wasm_bindgen]

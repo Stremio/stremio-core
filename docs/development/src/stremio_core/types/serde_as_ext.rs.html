@@ -218,15 +218,12 @@
 <a href="#217" id="217">217</a>
 <a href="#218" id="218">218</a>
 <a href="#219" id="219">219</a>
-<a href="#220" id="220">220</a>
-<a href="#221" id="221">221</a>
-<a href="#222" id="222">222</a>
-<a href="#223" id="223">223</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::{cmp::Ordering, marker::PhantomData};
+<a href="#220" id="220">220</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::{cmp::Ordering, marker::PhantomData};
 
-<span class="kw">use </span>std::hash::Hash;
+<span class="kw">use </span>std::{borrow::Borrow, hash::Hash};
 
 <span class="kw">use </span>itertools::Itertools;
-<span class="kw">use </span>serde::{Deserialize, Deserializer, Serialize, Serializer};
+<span class="kw">use </span>serde::{Deserialize, Deserializer, Serializer};
 <span class="kw">use </span>serde_with::{de::DeserializeAsWrap, DeserializeAs, Same, SerializeAs};
 
 <span class="kw">pub trait </span>SortedVecAdapter {
@@ -261,8 +258,7 @@
 
 <span class="kw">impl</span>&lt;T, V, A&gt; SerializeAs&lt;Vec&lt;T&gt;&gt; <span class="kw">for </span>SortedVec&lt;V, A&gt;
 <span class="kw">where
-    </span>T: Clone + Serialize,
-    V: SerializeAs&lt;Vec&lt;T&gt;&gt;,
+    </span>V: <span class="kw">for</span>&lt;<span class="lifetime">'a</span>&gt; SerializeAs&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>T&gt;&gt;,
     A: SortedVecAdapter&lt;Input = T&gt;,
 {
     <span class="kw">fn </span>serialize_as&lt;S&gt;(source: <span class="kw-2">&amp;</span>Vec&lt;T&gt;, serializer: S) -&gt; <span class="prelude-ty">Result</span>&lt;S::Ok, S::Error&gt;
@@ -274,7 +270,6 @@
         <span class="kw">let </span>source = source
             .iter()
             .sorted_by(|a, b| A::cmp(a, b, <span class="kw-2">&amp;</span>args))
-            .cloned()
             .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
         V::serialize_as(<span class="kw-2">&amp;</span>source, serializer)
     }
@@ -308,10 +303,10 @@
 
 <span class="kw">impl</span>&lt;T, U, V, A&gt; SerializeAs&lt;Vec&lt;T&gt;&gt; <span class="kw">for </span>UniqueVec&lt;V, A&gt;
 <span class="kw">where
-    </span>T: Clone + Serialize,
+    </span>T: Borrow&lt;A::Input&gt;,
     U: Eq + Hash,
-    V: SerializeAs&lt;Vec&lt;T&gt;&gt;,
-    A: UniqueVecAdapter&lt;Input = T, Output = U&gt;,
+    V: <span class="kw">for</span>&lt;<span class="lifetime">'a</span>&gt; SerializeAs&lt;Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>T&gt;&gt;,
+    A: UniqueVecAdapter&lt;Output = U&gt;,
 {
     <span class="kw">fn </span>serialize_as&lt;S&gt;(source: <span class="kw-2">&amp;</span>Vec&lt;T&gt;, serializer: S) -&gt; <span class="prelude-ty">Result</span>&lt;S::Ok, S::Error&gt;
     <span class="kw">where
@@ -319,8 +314,7 @@
     {
         <span class="kw">let </span>source = source
             .iter()
-            .unique_by(|item| A::hash(item))
-            .cloned()
+            .unique_by(|item| A::hash((<span class="kw-2">*</span>item).borrow()))
             .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
         V::serialize_as(<span class="kw-2">&amp;</span>source, serializer)
     }

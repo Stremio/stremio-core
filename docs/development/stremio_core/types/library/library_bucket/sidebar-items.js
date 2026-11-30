@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["LibraryBucket","LibraryBucketRef"]};
+window.SIDEBAR_ITEMS = {"fn":["serialize_items_by_id"],"struct":["LibraryBucket","LibraryBucketRef","LibraryBucketSliceRef"]};

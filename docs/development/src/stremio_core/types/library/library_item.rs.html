@@ -379,10 +379,7 @@
 <a href="#378" id="378">378</a>
 <a href="#379" id="379">379</a>
 <a href="#380" id="380">380</a>
-<a href="#381" id="381">381</a>
-<a href="#382" id="382">382</a>
-<a href="#383" id="383">383</a>
-<a href="#384" id="384">384</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
+<a href="#381" id="381">381</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>itertools::Itertools;
@@ -710,59 +707,56 @@
 
 <span class="kw">impl </span>LibraryItemState {
     <span class="kw">pub fn </span>watched_bitfield(<span class="kw-2">&amp;</span><span class="self">self</span>, videos: <span class="kw-2">&amp;</span>[Video]) -&gt; WatchedBitField {
-        <span class="kw">let </span>video_ids = videos
-            .iter()
-            .sorted_by(|a, b| {
-                a.series_info
-                    .as_ref()
-                    .map(|info| info.season <span class="kw">as </span>i64)
-                    .unwrap_or(i64::MIN)
-                    .cmp(
-                        <span class="kw-2">&amp;</span>b.series_info
-                            .as_ref()
-                            .map(|info| info.season <span class="kw">as </span>i64)
-                            .unwrap_or(i64::MIN),
-                    )
-                    .then(
-                        a.series_info
-                            .as_ref()
-                            .map(|info| info.episode <span class="kw">as </span>i64)
-                            .unwrap_or(i64::MIN)
-                            .cmp(
-                                <span class="kw-2">&amp;</span>b.series_info
-                                    .as_ref()
-                                    .map(|info| info.episode <span class="kw">as </span>i64)
-                                    .unwrap_or(i64::MIN),
-                            ),
-                    )
-                    .then(
-                        a.released
-                            .as_ref()
-                            .map(|released| released.timestamp_millis())
-                            .unwrap_or(i64::MIN)
-                            .cmp(
-                                <span class="kw-2">&amp;</span>b.released
-                                    .as_ref()
-                                    .map(|released| released.timestamp_millis())
-                                    .unwrap_or(i64::MIN),
-                            ),
-                    )
-            })
-            .map(|video| <span class="kw-2">&amp;</span>video.id)
-            .cloned()
-            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
+        <span class="kw">let </span>video_ids = || {
+            videos
+                .iter()
+                .sorted_by(|a, b| {
+                    a.series_info
+                        .as_ref()
+                        .map(|info| info.season <span class="kw">as </span>i64)
+                        .unwrap_or(i64::MIN)
+                        .cmp(
+                            <span class="kw-2">&amp;</span>b.series_info
+                                .as_ref()
+                                .map(|info| info.season <span class="kw">as </span>i64)
+                                .unwrap_or(i64::MIN),
+                        )
+                        .then(
+                            a.series_info
+                                .as_ref()
+                                .map(|info| info.episode <span class="kw">as </span>i64)
+                                .unwrap_or(i64::MIN)
+                                .cmp(
+                                    <span class="kw-2">&amp;</span>b.series_info
+                                        .as_ref()
+                                        .map(|info| info.episode <span class="kw">as </span>i64)
+                                        .unwrap_or(i64::MIN),
+                                ),
+                        )
+                        .then(
+                            a.released
+                                .as_ref()
+                                .map(|released| released.timestamp_millis())
+                                .unwrap_or(i64::MIN)
+                                .cmp(
+                                    <span class="kw-2">&amp;</span>b.released
+                                        .as_ref()
+                                        .map(|released| released.timestamp_millis())
+                                        .unwrap_or(i64::MIN),
+                                ),
+                        )
+                })
+                .map(|video| <span class="kw-2">&amp;</span>video.id)
+                .cloned()
+                .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+        };
         <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.watched {
             <span class="prelude-val">Some</span>(watched_field) =&gt; {
                 <span class="comment">// TODO: Construct WatchedBitField from `BitField8`
-                </span><span class="kw">match </span>WatchedBitField::construct_with_videos(
-                    watched_field.to_owned(),
-                    video_ids.to_owned(),
-                ) {
-                    <span class="prelude-val">Ok</span>(watched) =&gt; watched,
-                    <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; WatchedBitField::construct_from_array(<span class="macro">vec!</span>[], video_ids),
-                }
+                </span>WatchedBitField::construct_with_videos(watched_field.clone(), video_ids())
+                    .unwrap_or_else(|<span class="kw">_</span>| WatchedBitField::construct_from_array(<span class="macro">vec!</span>[], video_ids()))
             }
-            <span class="kw">_ </span>=&gt; WatchedBitField::construct_from_array(<span class="macro">vec!</span>[], video_ids),
+            <span class="kw">_ </span>=&gt; WatchedBitField::construct_from_array(<span class="macro">vec!</span>[], video_ids()),
         }
     }
 }

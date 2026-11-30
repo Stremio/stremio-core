@@ -378,12 +378,12 @@
             .values()
             .filter(|library_item| F::predicate(library_item, notifications))
             .fold(
-                HashMap::&lt;<span class="kw-2">&amp;</span>str, Vec&lt;LibraryItem&gt;&gt;::new(),
+                HashMap::&lt;<span class="kw-2">&amp;</span>str, Vec&lt;<span class="kw-2">&amp;</span>LibraryItem&gt;&gt;::new(),
                 |<span class="kw-2">mut </span>result, library_item| {
                     result
                         .entry(<span class="kw-2">&amp;</span>library_item.r#type)
                         .or_default()
-                        .push(library_item.to_owned());
+                        .push(library_item);
                     result
                 },
             )
@@ -406,7 +406,7 @@
                     .take(take)
                     .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
                     .chunks(CATALOG_PAGE_SIZE)
-                    .map(|page| page.into())
+                    .map(|page| page.iter().map(|item| (<span class="kw-2">*</span>item).clone()).collect())
                     .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
             })
             .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),

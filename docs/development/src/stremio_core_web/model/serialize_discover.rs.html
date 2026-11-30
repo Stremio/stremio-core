@@ -239,11 +239,9 @@
 <a href="#238" id="238">238</a>
 <a href="#239" id="239">239</a>
 <a href="#240" id="240">240</a>
-<a href="#241" id="241">241</a>
-<a href="#242" id="242">242</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
+<a href="#241" id="241">241</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
 </span><span class="kw">use </span>{
     <span class="kw">crate</span>::model::deep_links_ext::DeepLinksExt,
-    boolinator::Boolinator,
     gloo_utils::format::JsValueSerdeExt,
     itertools::Itertools,
     stremio_core::deep_links::{DiscoverDeepLinks, MetaItemDeepLinks, StreamDeepLinks},
@@ -415,7 +413,7 @@
                 .collect(),
             next_page: discover.selectable.next_page.is_some(),
         },
-        catalog: (!discover.catalog.is_empty()).as_option().map(|<span class="kw">_</span>| {
+        catalog: (!discover.catalog.is_empty()).then(|| {
             <span class="kw">let </span>first_page = discover
                 .catalog
                 .first()

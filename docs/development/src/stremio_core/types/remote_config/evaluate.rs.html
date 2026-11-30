@@ -735,7 +735,7 @@
                 })
             })
             &amp;&amp; targeting.marketing_consent.map_or(<span class="bool-val">true</span>, |<span class="kw">_</span>| {
-                user.is_some_and(|user| user.gdpr_consent.marketing)
+                user.is_some_and(|user| user.parent_id.is_none() &amp;&amp; user.gdpr_consent.marketing)
             })
             &amp;&amp; targeting.rollout_percent.map_or(<span class="bool-val">true</span>, |percent| {
                 <span class="self">self</span>.client

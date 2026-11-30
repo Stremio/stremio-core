@@ -662,7 +662,28 @@
 <a href="#661" id="661">661</a>
 <a href="#662" id="662">662</a>
 <a href="#663" id="663">663</a>
-<a href="#664" id="664">664</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{collections::HashMap, marker::PhantomData};
+<a href="#664" id="664">664</a>
+<a href="#665" id="665">665</a>
+<a href="#666" id="666">666</a>
+<a href="#667" id="667">667</a>
+<a href="#668" id="668">668</a>
+<a href="#669" id="669">669</a>
+<a href="#670" id="670">670</a>
+<a href="#671" id="671">671</a>
+<a href="#672" id="672">672</a>
+<a href="#673" id="673">673</a>
+<a href="#674" id="674">674</a>
+<a href="#675" id="675">675</a>
+<a href="#676" id="676">676</a>
+<a href="#677" id="677">677</a>
+<a href="#678" id="678">678</a>
+<a href="#679" id="679">679</a>
+<a href="#680" id="680">680</a>
+<a href="#681" id="681">681</a>
+<a href="#682" id="682">682</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{
+    collections::{HashMap, HashSet},
+    marker::PhantomData,
+};
 
 <span class="kw">use </span>futures::{
     future::{<span class="self">self</span>, Either},
@@ -689,7 +710,7 @@
             fetch_api, APIResult, DatastoreCommand, DatastoreRequest, LibraryItemModified,
             LibraryItemsResponse, SuccessResponse,
         },
-        library::{LibraryBucket, LibraryBucketRef, LibraryItem},
+        library::{LibraryBucket, LibraryBucketSliceRef, LibraryItem},
         profile::{AuthKey, Profile, UserId},
     },
 };
@@ -934,11 +955,11 @@
             result,
         )) <span class="kw">if </span><span class="prelude-val">Some</span>(loading_auth_key) == auth_key =&gt; <span class="kw">match </span>result {
             <span class="prelude-val">Ok</span>((pull_ids, push_ids)) =&gt; {
-                <span class="kw">let </span>push_items = library
-                    .items
+                <span class="kw">let </span><span class="kw-2">mut </span>seen_push_ids = HashSet::&lt;<span class="kw-2">&amp;</span>str&gt;::new();
+                <span class="kw">let </span>push_items = push_ids
                     .iter()
-                    .filter(<span class="kw">move </span>|(id, <span class="kw">_</span>)| push_ids.iter().any(|push_id| push_id == <span class="kw-2">*</span>id))
-                    .map(|(<span class="kw">_</span>, item)| item)
+                    .filter(|push_id| seen_push_ids.insert(push_id.as_str()))
+                    .filter_map(|push_id| library.items.get(push_id))
                     .cloned()
                     .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;();
                 <span class="kw">let </span>push_items_to_api_effects = <span class="kw">if </span>push_items.is_empty() {
@@ -1060,22 +1081,31 @@
             .map_ok(|<span class="kw">_</span>| ()),
         )
     } <span class="kw">else </span>{
-        <span class="kw">let </span>(recent_items, other_items) = library.split_items_by_recent();
         <span class="kw">if </span>are_items_in_recent {
             Either::Right(Either::Left(E::set_storage(
                 LIBRARY_RECENT_STORAGE_KEY,
-                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketRef::new(<span class="kw-2">&amp;</span>library.uid, <span class="kw-2">&amp;</span>recent_items)),
+                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                    uid: <span class="kw-2">&amp;</span>library.uid,
+                    items: <span class="kw-2">&amp;</span>library.recent_items(),
+                }),
             )))
         } <span class="kw">else </span>{
+            <span class="kw">let </span>(recent_items, other_items) = library.split_items_by_recent();
             Either::Right(Either::Right(
                 future::try_join_all(<span class="macro">vec!</span>[
                     E::set_storage(
                         LIBRARY_RECENT_STORAGE_KEY,
-                        <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketRef::new(<span class="kw-2">&amp;</span>library.uid, <span class="kw-2">&amp;</span>recent_items)),
+                        <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                            uid: <span class="kw-2">&amp;</span>library.uid,
+                            items: <span class="kw-2">&amp;</span>recent_items,
+                        }),
                     ),
                     E::set_storage(
                         LIBRARY_STORAGE_KEY,
-                        <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketRef::new(<span class="kw-2">&amp;</span>library.uid, <span class="kw-2">&amp;</span>other_items)),
+                        <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                            uid: <span class="kw-2">&amp;</span>library.uid,
+                            items: <span class="kw-2">&amp;</span>other_items,
+                        }),
                     ),
                 ])
                 .map_ok(|<span class="kw">_</span>| ()),
@@ -1103,11 +1133,17 @@
         future::try_join_all(<span class="macro">vec!</span>[
             E::set_storage(
                 LIBRARY_RECENT_STORAGE_KEY,
-                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketRef::new(<span class="kw-2">&amp;</span>library.uid, <span class="kw-2">&amp;</span>recent_items)),
+                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                    uid: <span class="kw-2">&amp;</span>library.uid,
+                    items: <span class="kw-2">&amp;</span>recent_items,
+                }),
             ),
             E::set_storage(
                 LIBRARY_STORAGE_KEY,
-                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketRef::new(<span class="kw-2">&amp;</span>library.uid, <span class="kw-2">&amp;</span>other_items)),
+                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                    uid: <span class="kw-2">&amp;</span>library.uid,
+                    items: <span class="kw-2">&amp;</span>other_items,
+                }),
             ),
         ])
         .map(<span class="kw">move </span>|result| <span class="kw">match </span>result {

@@ -1084,7 +1084,21 @@
 <a href="#1083" id="1083">1083</a>
 <a href="#1084" id="1084">1084</a>
 <a href="#1085" id="1085">1085</a>
-<a href="#1086" id="1086">1086</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
+<a href="#1086" id="1086">1086</a>
+<a href="#1087" id="1087">1087</a>
+<a href="#1088" id="1088">1088</a>
+<a href="#1089" id="1089">1089</a>
+<a href="#1090" id="1090">1090</a>
+<a href="#1091" id="1091">1091</a>
+<a href="#1092" id="1092">1092</a>
+<a href="#1093" id="1093">1093</a>
+<a href="#1094" id="1094">1094</a>
+<a href="#1095" id="1095">1095</a>
+<a href="#1096" id="1096">1096</a>
+<a href="#1097" id="1097">1097</a>
+<a href="#1098" id="1098">1098</a>
+<a href="#1099" id="1099">1099</a>
+<a href="#1100" id="1100">1100</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>enclose::enclose;
@@ -1397,6 +1411,8 @@
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_items,
                     ResourcesAction::ResourceRequestResult { request, result },
                 );
+                <span class="kw">let </span>meta_items_changed =
+                    live_schedule_effects.has_changed || meta_items_effects.has_changed;
                 <span class="kw">let </span>selected_override_effects =
                     selected_guess_stream_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items);
                 <span class="kw">let </span>streams_effects = <span class="kw">if </span>selected_override_effects.has_changed {
@@ -1404,8 +1420,13 @@
                 } <span class="kw">else </span>{
                     Effects::default()
                 };
-                <span class="kw">let </span>meta_streams_effects =
-                    meta_streams_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items);
+                <span class="kw">let </span>meta_streams_effects = <span class="kw">if </span>meta_items_changed
+                    || selected_override_effects.has_changed
+                {
+                    meta_streams_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items)
+                } <span class="kw">else </span>{
+                    Effects::default()
+                };
                 <span class="kw">let </span>last_used_stream_effects = last_used_stream_update(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.last_used_stream,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
@@ -1420,8 +1441,11 @@
                     <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items,
                     <span class="kw-2">&amp;</span>ctx.library,
                 );
-                <span class="kw">let </span>watched_effects =
-                    watched_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.watched, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items, <span class="kw-2">&amp;</span><span class="self">self</span>.library_item);
+                <span class="kw">let </span>watched_effects = <span class="kw">if </span>meta_items_changed || library_item_effects.has_changed {
+                    watched_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.watched, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items, <span class="kw-2">&amp;</span><span class="self">self</span>.library_item)
+                } <span class="kw">else </span>{
+                    Effects::default()
+                };
 
                 <span class="kw">let </span>format_sorting_effects =
                     format_sorting_update::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.meta_streams, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, ctx);
@@ -1527,8 +1551,11 @@
                     <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items,
                     <span class="kw-2">&amp;</span>ctx.library,
                 );
-                <span class="kw">let </span>watched_effects =
-                    watched_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.watched, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items, <span class="kw-2">&amp;</span><span class="self">self</span>.library_item);
+                <span class="kw">let </span>watched_effects = <span class="kw">if </span>library_item_effects.has_changed {
+                    watched_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.watched, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_items, <span class="kw-2">&amp;</span><span class="self">self</span>.library_item)
+                } <span class="kw">else </span>{
+                    Effects::default()
+                };
                 library_item_effects.join(watched_effects)
             }
             Msg::Internal(Internal::ProfileChanged) =&gt; {
@@ -2037,20 +2064,21 @@
     streams: <span class="kw-2">&amp;</span>[ResourceLoadable&lt;Vec&lt;Stream&gt;&gt;],
     stream_bucket: <span class="kw-2">&amp;</span>StreamsBucket,
 ) -&gt; Effects {
-    <span class="kw">let </span>all_streams = [meta_streams, streams].concat();
+    <span class="kw">let </span>has_streams = !meta_streams.is_empty() || !streams.is_empty();
     <span class="kw">let </span>next_last_used_stream = <span class="kw">match </span>selected {
         <span class="prelude-val">Some</span>(Selected {
             stream_path: <span class="prelude-val">Some</span>(stream_path),
             ..
         }) =&gt; meta_items
             .iter()
-            .filter(|<span class="kw">_</span>| !all_streams.is_empty())
+            .filter(|<span class="kw">_</span>| has_streams)
             .find_map(|meta_item_res| <span class="kw">match </span><span class="kw-2">&amp;</span>meta_item_res.content {
                 <span class="prelude-val">Some</span>(Loadable::Ready(meta_item)) =&gt; stream_bucket
                     .last_stream_item(<span class="kw-2">&amp;</span>stream_path.id, meta_item)
                     .and_then(|stream_item| {
-                        all_streams
+                        meta_streams
                             .iter()
+                            .chain(streams)
                             .find(|resource| {
                                 resource.request.base == stream_item.stream_transport_url
                             })

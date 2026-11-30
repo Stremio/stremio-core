@@ -315,9 +315,172 @@
 <a href="#314" id="314">314</a>
 <a href="#315" id="315">315</a>
 <a href="#316" id="316">316</a>
-<a href="#317" id="317">317</a></pre></div><pre class="rust"><code><span class="kw">use </span>derive_more::TryInto;
-<span class="kw">use </span>serde::{de::Deserializer, Deserialize, Serialize};
-<span class="kw">use </span>serde_with::{serde_as, VecSkipError};
+<a href="#317" id="317">317</a>
+<a href="#318" id="318">318</a>
+<a href="#319" id="319">319</a>
+<a href="#320" id="320">320</a>
+<a href="#321" id="321">321</a>
+<a href="#322" id="322">322</a>
+<a href="#323" id="323">323</a>
+<a href="#324" id="324">324</a>
+<a href="#325" id="325">325</a>
+<a href="#326" id="326">326</a>
+<a href="#327" id="327">327</a>
+<a href="#328" id="328">328</a>
+<a href="#329" id="329">329</a>
+<a href="#330" id="330">330</a>
+<a href="#331" id="331">331</a>
+<a href="#332" id="332">332</a>
+<a href="#333" id="333">333</a>
+<a href="#334" id="334">334</a>
+<a href="#335" id="335">335</a>
+<a href="#336" id="336">336</a>
+<a href="#337" id="337">337</a>
+<a href="#338" id="338">338</a>
+<a href="#339" id="339">339</a>
+<a href="#340" id="340">340</a>
+<a href="#341" id="341">341</a>
+<a href="#342" id="342">342</a>
+<a href="#343" id="343">343</a>
+<a href="#344" id="344">344</a>
+<a href="#345" id="345">345</a>
+<a href="#346" id="346">346</a>
+<a href="#347" id="347">347</a>
+<a href="#348" id="348">348</a>
+<a href="#349" id="349">349</a>
+<a href="#350" id="350">350</a>
+<a href="#351" id="351">351</a>
+<a href="#352" id="352">352</a>
+<a href="#353" id="353">353</a>
+<a href="#354" id="354">354</a>
+<a href="#355" id="355">355</a>
+<a href="#356" id="356">356</a>
+<a href="#357" id="357">357</a>
+<a href="#358" id="358">358</a>
+<a href="#359" id="359">359</a>
+<a href="#360" id="360">360</a>
+<a href="#361" id="361">361</a>
+<a href="#362" id="362">362</a>
+<a href="#363" id="363">363</a>
+<a href="#364" id="364">364</a>
+<a href="#365" id="365">365</a>
+<a href="#366" id="366">366</a>
+<a href="#367" id="367">367</a>
+<a href="#368" id="368">368</a>
+<a href="#369" id="369">369</a>
+<a href="#370" id="370">370</a>
+<a href="#371" id="371">371</a>
+<a href="#372" id="372">372</a>
+<a href="#373" id="373">373</a>
+<a href="#374" id="374">374</a>
+<a href="#375" id="375">375</a>
+<a href="#376" id="376">376</a>
+<a href="#377" id="377">377</a>
+<a href="#378" id="378">378</a>
+<a href="#379" id="379">379</a>
+<a href="#380" id="380">380</a>
+<a href="#381" id="381">381</a>
+<a href="#382" id="382">382</a>
+<a href="#383" id="383">383</a>
+<a href="#384" id="384">384</a>
+<a href="#385" id="385">385</a>
+<a href="#386" id="386">386</a>
+<a href="#387" id="387">387</a>
+<a href="#388" id="388">388</a>
+<a href="#389" id="389">389</a>
+<a href="#390" id="390">390</a>
+<a href="#391" id="391">391</a>
+<a href="#392" id="392">392</a>
+<a href="#393" id="393">393</a>
+<a href="#394" id="394">394</a>
+<a href="#395" id="395">395</a>
+<a href="#396" id="396">396</a>
+<a href="#397" id="397">397</a>
+<a href="#398" id="398">398</a>
+<a href="#399" id="399">399</a>
+<a href="#400" id="400">400</a>
+<a href="#401" id="401">401</a>
+<a href="#402" id="402">402</a>
+<a href="#403" id="403">403</a>
+<a href="#404" id="404">404</a>
+<a href="#405" id="405">405</a>
+<a href="#406" id="406">406</a>
+<a href="#407" id="407">407</a>
+<a href="#408" id="408">408</a>
+<a href="#409" id="409">409</a>
+<a href="#410" id="410">410</a>
+<a href="#411" id="411">411</a>
+<a href="#412" id="412">412</a>
+<a href="#413" id="413">413</a>
+<a href="#414" id="414">414</a>
+<a href="#415" id="415">415</a>
+<a href="#416" id="416">416</a>
+<a href="#417" id="417">417</a>
+<a href="#418" id="418">418</a>
+<a href="#419" id="419">419</a>
+<a href="#420" id="420">420</a>
+<a href="#421" id="421">421</a>
+<a href="#422" id="422">422</a>
+<a href="#423" id="423">423</a>
+<a href="#424" id="424">424</a>
+<a href="#425" id="425">425</a>
+<a href="#426" id="426">426</a>
+<a href="#427" id="427">427</a>
+<a href="#428" id="428">428</a>
+<a href="#429" id="429">429</a>
+<a href="#430" id="430">430</a>
+<a href="#431" id="431">431</a>
+<a href="#432" id="432">432</a>
+<a href="#433" id="433">433</a>
+<a href="#434" id="434">434</a>
+<a href="#435" id="435">435</a>
+<a href="#436" id="436">436</a>
+<a href="#437" id="437">437</a>
+<a href="#438" id="438">438</a>
+<a href="#439" id="439">439</a>
+<a href="#440" id="440">440</a>
+<a href="#441" id="441">441</a>
+<a href="#442" id="442">442</a>
+<a href="#443" id="443">443</a>
+<a href="#444" id="444">444</a>
+<a href="#445" id="445">445</a>
+<a href="#446" id="446">446</a>
+<a href="#447" id="447">447</a>
+<a href="#448" id="448">448</a>
+<a href="#449" id="449">449</a>
+<a href="#450" id="450">450</a>
+<a href="#451" id="451">451</a>
+<a href="#452" id="452">452</a>
+<a href="#453" id="453">453</a>
+<a href="#454" id="454">454</a>
+<a href="#455" id="455">455</a>
+<a href="#456" id="456">456</a>
+<a href="#457" id="457">457</a>
+<a href="#458" id="458">458</a>
+<a href="#459" id="459">459</a>
+<a href="#460" id="460">460</a>
+<a href="#461" id="461">461</a>
+<a href="#462" id="462">462</a>
+<a href="#463" id="463">463</a>
+<a href="#464" id="464">464</a>
+<a href="#465" id="465">465</a>
+<a href="#466" id="466">466</a>
+<a href="#467" id="467">467</a>
+<a href="#468" id="468">468</a>
+<a href="#469" id="469">469</a>
+<a href="#470" id="470">470</a>
+<a href="#471" id="471">471</a>
+<a href="#472" id="472">472</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{fmt, marker::PhantomData};
+
+<span class="kw">use </span>derive_more::TryInto;
+<span class="kw">use </span>serde::{
+    de::{
+        <span class="self">self</span>, value::SeqAccessDeserializer, DeserializeSeed, Deserializer, IgnoredAny, MapAccess,
+        SeqAccess, Unexpected, Visitor,
+    },
+    Deserialize, Serialize,
+};
+<span class="kw">use </span>serde_with::{serde_as, DeserializeAs, Same, VecSkipError};
 
 <span class="kw">use </span><span class="kw">crate</span>::types::{
     addon::Descriptor,
@@ -439,12 +602,240 @@
     },
 }
 
-<span class="attr">#[serde_as]
-#[derive(Clone, Serialize, Deserialize, Debug)]
-#[serde(transparent)]
-</span><span class="kw">struct </span>SkipError&lt;T: <span class="kw">for</span>&lt;<span class="lifetime">'a</span>&gt; Deserialize&lt;<span class="lifetime">'a</span>&gt; + Serialize&gt;(
-    <span class="attr">#[serde_as(<span class="kw">as </span>= <span class="string">"VecSkipError&lt;_&gt;"</span>)] </span>Vec&lt;T&gt;,
-);
+<span class="kw">const </span>RESPONSE_KEYS: [<span class="kw-2">&amp;</span>str; <span class="number">6</span>] = [
+    <span class="string">"metas"</span>,
+    <span class="string">"metasDetailed"</span>,
+    <span class="string">"meta"</span>,
+    <span class="string">"streams"</span>,
+    <span class="string">"subtitles"</span>,
+    <span class="string">"addons"</span>,
+];
+
+<span class="attr">#[derive(PartialEq, Eq)]
+</span><span class="kw">enum </span>ResponseKey {
+    Metas,
+    MetasDetailed,
+    Meta,
+    Streams,
+    Subtitles,
+    Addons,
+}
+
+<span class="kw">struct </span>ResponseKeySeed;
+
+<span class="kw">impl</span>&lt;<span class="lifetime">'de</span>&gt; DeserializeSeed&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>ResponseKeySeed {
+    <span class="kw">type </span>Value = <span class="prelude-ty">Option</span>&lt;ResponseKey&gt;;
+
+    <span class="kw">fn </span>deserialize&lt;D&gt;(<span class="self">self</span>, deserializer: D) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, D::Error&gt;
+    <span class="kw">where
+        </span>D: Deserializer&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        deserializer.deserialize_str(<span class="self">self</span>)
+    }
+}
+
+<span class="kw">impl</span>&lt;<span class="lifetime">'de</span>&gt; Visitor&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>ResponseKeySeed {
+    <span class="kw">type </span>Value = <span class="prelude-ty">Option</span>&lt;ResponseKey&gt;;
+
+    <span class="kw">fn </span>expecting(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>fmt::Formatter) -&gt; fmt::Result {
+        formatter.write_str(<span class="string">"a string key"</span>)
+    }
+
+    <span class="kw">fn </span>visit_str&lt;E&gt;(<span class="self">self</span>, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="kw">match </span>key {
+            <span class="string">"metas" </span>=&gt; <span class="prelude-val">Some</span>(ResponseKey::Metas),
+            <span class="string">"metasDetailed" </span>=&gt; <span class="prelude-val">Some</span>(ResponseKey::MetasDetailed),
+            <span class="string">"meta" </span>=&gt; <span class="prelude-val">Some</span>(ResponseKey::Meta),
+            <span class="string">"streams" </span>=&gt; <span class="prelude-val">Some</span>(ResponseKey::Streams),
+            <span class="string">"subtitles" </span>=&gt; <span class="prelude-val">Some</span>(ResponseKey::Subtitles),
+            <span class="string">"addons" </span>=&gt; <span class="prelude-val">Some</span>(ResponseKey::Addons),
+            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+        })
+    }
+}
+
+<span class="kw">struct </span>IgnoredValue;
+
+<span class="kw">impl</span>&lt;<span class="lifetime">'de</span>&gt; DeserializeSeed&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>IgnoredValue {
+    <span class="kw">type </span>Value = ();
+
+    <span class="kw">fn </span>deserialize&lt;D&gt;(<span class="self">self</span>, deserializer: D) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, D::Error&gt;
+    <span class="kw">where
+        </span>D: Deserializer&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        deserializer.deserialize_any(IgnoredAny).map(drop)
+    }
+}
+
+<span class="kw">struct </span>NullableVecSkipError&lt;T&gt;(PhantomData&lt;T&gt;);
+
+<span class="kw">impl</span>&lt;T&gt; NullableVecSkipError&lt;T&gt; {
+    <span class="kw">const </span>EXPECTING: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str = <span class="string">"a sequence"</span>;
+
+    <span class="kw">fn </span>invalid(unexpected: Unexpected) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;T&gt;, String&gt; {
+        <span class="prelude-val">Err</span>(&lt;de::value::Error <span class="kw">as </span>de::Error&gt;::invalid_type(unexpected, <span class="kw-2">&amp;</span><span class="self">Self</span>::EXPECTING).to_string())
+    }
+}
+
+<span class="kw">impl</span>&lt;<span class="lifetime">'de</span>, T: Deserialize&lt;<span class="lifetime">'de</span>&gt;&gt; DeserializeSeed&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>NullableVecSkipError&lt;T&gt; {
+    <span class="kw">type </span>Value = <span class="prelude-ty">Result</span>&lt;Vec&lt;T&gt;, String&gt;;
+
+    <span class="kw">fn </span>deserialize&lt;D&gt;(<span class="self">self</span>, deserializer: D) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, D::Error&gt;
+    <span class="kw">where
+        </span>D: Deserializer&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        deserializer.deserialize_any(<span class="self">self</span>)
+    }
+}
+
+<span class="kw">impl</span>&lt;<span class="lifetime">'de</span>, T: Deserialize&lt;<span class="lifetime">'de</span>&gt;&gt; Visitor&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>NullableVecSkipError&lt;T&gt; {
+    <span class="kw">type </span>Value = <span class="prelude-ty">Result</span>&lt;Vec&lt;T&gt;, String&gt;;
+
+    <span class="kw">fn </span>expecting(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>fmt::Formatter) -&gt; fmt::Result {
+        formatter.write_str(<span class="self">Self</span>::EXPECTING)
+    }
+
+    <span class="kw">fn </span>visit_bool&lt;E&gt;(<span class="self">self</span>, value: bool) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Bool(value)))
+    }
+
+    <span class="kw">fn </span>visit_i64&lt;E&gt;(<span class="self">self</span>, value: i64) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Signed(value)))
+    }
+
+    <span class="kw">fn </span>visit_u64&lt;E&gt;(<span class="self">self</span>, value: u64) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Unsigned(value)))
+    }
+
+    <span class="kw">fn </span>visit_f64&lt;E&gt;(<span class="self">self</span>, value: f64) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Float(value)))
+    }
+
+    <span class="kw">fn </span>visit_str&lt;E&gt;(<span class="self">self</span>, value: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Str(value)))
+    }
+
+    <span class="kw">fn </span>visit_bytes&lt;E&gt;(<span class="self">self</span>, value: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Bytes(value)))
+    }
+
+    <span class="kw">fn </span>visit_unit&lt;E&gt;(<span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]))
+    }
+
+    <span class="kw">fn </span>visit_none&lt;E&gt;(<span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, E&gt;
+    <span class="kw">where
+        </span>E: de::Error,
+    {
+        <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]))
+    }
+
+    <span class="kw">fn </span>visit_some&lt;D&gt;(<span class="self">self</span>, deserializer: D) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, D::Error&gt;
+    <span class="kw">where
+        </span>D: Deserializer&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        deserializer.deserialize_any(<span class="self">self</span>)
+    }
+
+    <span class="kw">fn </span>visit_seq&lt;A&gt;(<span class="self">self</span>, seq: A) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, A::Error&gt;
+    <span class="kw">where
+        </span>A: SeqAccess&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        VecSkipError::&lt;Same&gt;::deserialize_as(SeqAccessDeserializer::new(seq)).map(<span class="prelude-val">Ok</span>)
+    }
+
+    <span class="kw">fn </span>visit_map&lt;A&gt;(<span class="self">self</span>, <span class="kw-2">mut </span>map: A) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, A::Error&gt;
+    <span class="kw">where
+        </span>A: MapAccess&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        <span class="kw">while </span>map.next_entry_seed(IgnoredValue, IgnoredValue)<span class="question-mark">?</span>.is_some() {}
+        <span class="prelude-val">Ok</span>(<span class="self">Self</span>::invalid(Unexpected::Map))
+    }
+}
+
+<span class="kw">struct </span>ResourceResponseVisitor;
+
+<span class="kw">impl</span>&lt;<span class="lifetime">'de</span>&gt; Visitor&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>ResourceResponseVisitor {
+    <span class="kw">type </span>Value = <span class="prelude-ty">Result</span>&lt;ResourceResponse, String&gt;;
+
+    <span class="kw">fn </span>expecting(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>fmt::Formatter) -&gt; fmt::Result {
+        formatter.write_str(<span class="string">"an Object response"</span>)
+    }
+
+    <span class="kw">fn </span>visit_map&lt;A&gt;(<span class="self">self</span>, <span class="kw-2">mut </span>map: A) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>::Value, A::Error&gt;
+    <span class="kw">where
+        </span>A: MapAccess&lt;<span class="lifetime">'de</span>&gt;,
+    {
+        <span class="kw">let </span><span class="kw-2">mut </span>response: <span class="prelude-ty">Option</span>&lt;(ResponseKey, <span class="prelude-ty">Result</span>&lt;ResourceResponse, String&gt;)&gt; = <span class="prelude-val">None</span>;
+        <span class="kw">while let </span><span class="prelude-val">Some</span>(key) = map.next_key_seed(ResponseKeySeed)<span class="question-mark">? </span>{
+            <span class="kw">let </span><span class="prelude-val">Some</span>(key) = key <span class="kw">else </span>{
+                map.next_value_seed(IgnoredValue)<span class="question-mark">?</span>;
+                <span class="kw">continue</span>;
+            };
+            <span class="kw">if </span>response
+                .as_ref()
+                .is_some_and(|(current, <span class="kw">_</span>)| <span class="kw-2">*</span>current != key)
+            {
+                <span class="kw">return </span><span class="prelude-val">Err</span>(de::Error::custom(<span class="macro">format!</span>(
+                    <span class="string">"Cannot deserialize as ResourceResponse, the expected Object response contained more than 1 of the unique keys: {}"</span>,
+                    RESPONSE_KEYS.join(<span class="string">", "</span>)
+                )));
+            }
+            <span class="kw">let </span>value = <span class="kw">match </span>key {
+                ResponseKey::Metas =&gt; map
+                    .next_value_seed(NullableVecSkipError(PhantomData))<span class="question-mark">?
+                    </span>.map(|metas| ResourceResponse::Metas { metas }),
+                ResponseKey::MetasDetailed =&gt; map
+                    .next_value_seed(NullableVecSkipError(PhantomData))<span class="question-mark">?
+                    </span>.map(|metas_detailed| ResourceResponse::MetasDetailed { metas_detailed }),
+                ResponseKey::Meta =&gt; <span class="prelude-val">Ok</span>(ResourceResponse::Meta {
+                    meta: map.next_value()<span class="question-mark">?</span>,
+                }),
+                ResponseKey::Streams =&gt; map
+                    .next_value_seed(NullableVecSkipError(PhantomData))<span class="question-mark">?
+                    </span>.map(|streams| ResourceResponse::Streams { streams }),
+                ResponseKey::Subtitles =&gt; map
+                    .next_value_seed(NullableVecSkipError(PhantomData))<span class="question-mark">?
+                    </span>.map(|subtitles| ResourceResponse::Subtitles { subtitles }),
+                ResponseKey::Addons =&gt; map
+                    .next_value_seed(NullableVecSkipError(PhantomData))<span class="question-mark">?
+                    </span>.map(|addons| ResourceResponse::Addons { addons }),
+            };
+            response = <span class="prelude-val">Some</span>((key, value));
+        }
+        <span class="prelude-val">Ok</span>(<span class="kw">match </span>response {
+            <span class="prelude-val">Some</span>((<span class="kw">_</span>, response)) =&gt; response,
+            <span class="prelude-val">None </span>=&gt; <span class="prelude-val">Err</span>(<span class="macro">format!</span>(
+                <span class="string">"Cannot deserialize as ResourceResponse, the expected Object response didn't contain any of the required keys: {}"</span>,
+                RESPONSE_KEYS.join(<span class="string">", "</span>)
+            )),
+        })
+    }
+}
 
 <span class="kw">impl</span>&lt;<span class="lifetime">'de</span>&gt; Deserialize&lt;<span class="lifetime">'de</span>&gt; <span class="kw">for </span>ResourceResponse {
     <span class="doccomment">/// Custom deserialize for ResourceResponse which expects only 1 of the required fields
@@ -453,94 +844,13 @@
     <span class="kw">where
         </span>D: Deserializer&lt;<span class="lifetime">'de</span>&gt;,
     {
-        <span class="kw">let </span>keys = [
-            <span class="string">"metas"</span>,
-            <span class="string">"metasDetailed"</span>,
-            <span class="string">"meta"</span>,
-            <span class="string">"streams"</span>,
-            <span class="string">"subtitles"</span>,
-            <span class="string">"addons"</span>,
-        ];
-
-        <span class="kw">let </span>value =
-            serde_path_to_error::deserialize(deserializer).map_err(serde::de::Error::custom)<span class="question-mark">?</span>;
-        <span class="kw">let </span><span class="kw-2">mut </span>value = <span class="kw">match </span>value {
-            serde_json::Value::Object(value) =&gt; value,
-            <span class="kw">_ </span>=&gt; {
-                <span class="kw">return </span><span class="prelude-val">Err</span>(serde::de::Error::custom(
-                    <span class="string">"Cannot deserialize as ResourceResponse, expected an Object response"</span>,
-                ))
-            }
-        };
-
-        <span class="comment">// check whether we have one of the expected keys or if we have more than 1 which is not allowed!
-        </span><span class="kw">let </span>unique_keys_count = keys.iter().filter(|key| value.contains_key(<span class="kw-2">**</span>key)).count();
-        <span class="kw">if </span>unique_keys_count == <span class="number">0 </span>{
-            <span class="kw">return </span><span class="prelude-val">Err</span>(serde::de::Error::custom(
-                <span class="macro">format!</span>(<span class="string">"Cannot deserialize as ResourceResponse, the expected Object response didn't contain any of the required keys: {}"</span>,
-                keys.join(<span class="string">", "</span>)),
-            ));
-        }
-        <span class="kw">if </span>unique_keys_count &gt; <span class="number">1 </span>{
-            <span class="kw">return </span><span class="prelude-val">Err</span>(serde::de::Error::custom(
-                <span class="macro">format!</span>(<span class="string">"Cannot deserialize as ResourceResponse, the expected Object response contained more than 1 of the unique keys: {}"</span>,
-                keys.join(<span class="string">", "</span>)),
-            ));
-        }
-
-        <span class="kw">if let </span><span class="prelude-val">Some</span>(value) = value.get_mut(<span class="string">"metas"</span>) {
-            <span class="prelude-val">Ok</span>(ResourceResponse::Metas {
-                metas: <span class="kw">match </span>value.take() {
-                    serde_json::Value::Null =&gt; <span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]),
-                    value =&gt; serde_json::from_value::&lt;SkipError&lt;<span class="kw">_</span>&gt;&gt;(value).map(|skip| skip.<span class="number">0</span>),
-                }
-                .map_err(serde::de::Error::custom)<span class="question-mark">?</span>,
-            })
-        } <span class="kw">else if let </span><span class="prelude-val">Some</span>(value) = value.get_mut(<span class="string">"metasDetailed"</span>) {
-            <span class="prelude-val">Ok</span>(ResourceResponse::MetasDetailed {
-                metas_detailed: <span class="kw">match </span>value.take() {
-                    serde_json::Value::Null =&gt; <span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]),
-                    value =&gt; serde_json::from_value::&lt;SkipError&lt;<span class="kw">_</span>&gt;&gt;(value).map(|skip| skip.<span class="number">0</span>),
-                }
-                .map_err(serde::de::Error::custom)<span class="question-mark">?</span>,
-            })
-        } <span class="kw">else if let </span><span class="prelude-val">Some</span>(value) = value.get_mut(<span class="string">"meta"</span>) {
-            <span class="prelude-val">Ok</span>(ResourceResponse::Meta {
-                meta: serde_json::from_value(value.take()).map_err(serde::de::Error::custom)<span class="question-mark">?</span>,
-            })
-        } <span class="kw">else if let </span><span class="prelude-val">Some</span>(value) = value.get_mut(<span class="string">"streams"</span>) {
-            <span class="prelude-val">Ok</span>(ResourceResponse::Streams {
-                streams: <span class="kw">match </span>value.take() {
-                    serde_json::Value::Null =&gt; <span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]),
-                    value =&gt; serde_json::from_value::&lt;SkipError&lt;<span class="kw">_</span>&gt;&gt;(value).map(|skip| skip.<span class="number">0</span>),
-                }
-                .map_err(serde::de::Error::custom)<span class="question-mark">?</span>,
-            })
-        } <span class="kw">else if let </span><span class="prelude-val">Some</span>(value) = value.get_mut(<span class="string">"subtitles"</span>) {
-            <span class="prelude-val">Ok</span>(ResourceResponse::Subtitles {
-                subtitles: <span class="kw">match </span>value.take() {
-                    serde_json::Value::Null =&gt; <span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]),
-                    value =&gt; serde_json::from_value::&lt;SkipError&lt;<span class="kw">_</span>&gt;&gt;(value).map(|skip| skip.<span class="number">0</span>),
-                }
-                .map_err(serde::de::Error::custom)<span class="question-mark">?</span>,
-            })
-        } <span class="kw">else if let </span><span class="prelude-val">Some</span>(value) = value.get_mut(<span class="string">"addons"</span>) {
-            <span class="prelude-val">Ok</span>(ResourceResponse::Addons {
-                addons: <span class="kw">match </span>value.take() {
-                    serde_json::Value::Null =&gt; <span class="prelude-val">Ok</span>(<span class="macro">vec!</span>[]),
-                    value =&gt; serde_json::from_value::&lt;SkipError&lt;<span class="kw">_</span>&gt;&gt;(value).map(|skip| skip.<span class="number">0</span>),
-                }
-                .map_err(serde::de::Error::custom)<span class="question-mark">?</span>,
-            })
-        } <span class="kw">else </span>{
-            <span class="comment">// we should never get to this else, as we already check for missing required key
-            // but we're leaving it to remove the danger of a developer forgetting to add a new key to the list.
-            </span><span class="prelude-val">Err</span>(serde::de::Error::custom(
-                <span class="macro">format!</span>(<span class="string">"Cannot deserialize as ResourceResponse, the expected Object response didn't contain any of the required keys: {}"</span>,
-                keys.join(<span class="string">", "</span>)
-            )
-            ))
-        }
+        <span class="kw">let </span><span class="kw-2">mut </span>track = serde_path_to_error::Track::new();
+        serde_path_to_error::Deserializer::new(deserializer, <span class="kw-2">&amp;mut </span>track)
+            .deserialize_map(ResourceResponseVisitor)
+            .map_err(|error| {
+                de::Error::custom(serde_path_to_error::Error::new(track.path(), error))
+            })<span class="question-mark">?
+            </span>.map_err(de::Error::custom)
     }
 }
 

@@ -531,7 +531,17 @@
 <a href="#530" id="530">530</a>
 <a href="#531" id="531">531</a>
 <a href="#532" id="532">532</a>
-<a href="#533" id="533">533</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{cmp::Ordering, iter, marker::PhantomData, num::NonZeroUsize};
+<a href="#533" id="533">533</a>
+<a href="#534" id="534">534</a>
+<a href="#535" id="535">535</a>
+<a href="#536" id="536">536</a>
+<a href="#537" id="537">537</a>
+<a href="#538" id="538">538</a>
+<a href="#539" id="539">539</a>
+<a href="#540" id="540">540</a>
+<a href="#541" id="541">541</a>
+<a href="#542" id="542">542</a>
+<a href="#543" id="543">543</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{cmp::Ordering, iter, marker::PhantomData, num::NonZeroUsize};
 
 <span class="kw">use </span>derivative::Derivative;
 <span class="kw">use </span>derive_more::Deref;
@@ -620,9 +630,19 @@
                 // when a new item is added to the library, `last_watched` is always set to now
                 // same as `ctime`
                 </span>.then(a.ctime.cmp(<span class="kw-2">&amp;</span>b.ctime)),
-            Sort::Name =&gt; a.name.to_lowercase().cmp(<span class="kw-2">&amp;</span>b.name.to_lowercase()),
-            Sort::NameReverse =&gt; b.name.to_lowercase().cmp(<span class="kw-2">&amp;</span>a.name.to_lowercase()),
+            Sort::Name =&gt; cmp_lowercase(<span class="kw-2">&amp;</span>a.name, <span class="kw-2">&amp;</span>b.name),
+            Sort::NameReverse =&gt; cmp_lowercase(<span class="kw-2">&amp;</span>b.name, <span class="kw-2">&amp;</span>a.name),
         }
+    }
+}
+
+<span class="kw">fn </span>cmp_lowercase(a: <span class="kw-2">&amp;</span>str, b: <span class="kw-2">&amp;</span>str) -&gt; Ordering {
+    <span class="kw">if </span>a.is_ascii() &amp;&amp; b.is_ascii() {
+        a.bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
+    } <span class="kw">else </span>{
+        a.to_lowercase().cmp(<span class="kw-2">&amp;</span>b.to_lowercase())
     }
 }
 

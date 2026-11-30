@@ -584,11 +584,7 @@
 <a href="#583" id="583">583</a>
 <a href="#584" id="584">584</a>
 <a href="#585" id="585">585</a>
-<a href="#586" id="586">586</a>
-<a href="#587" id="587">587</a>
-<a href="#588" id="588">588</a>
-<a href="#589" id="589">589</a>
-<a href="#590" id="590">590</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
+<a href="#586" id="586">586</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
     constants::{CATALOG_RESOURCE_NAME, SKIP_EXTRA_PROP, TYPE_PRIORITIES},
     models::{
         common::{
@@ -611,7 +607,6 @@
         resource::MetaItemPreview,
     },
 };
-<span class="kw">use </span>boolinator::Boolinator;
 <span class="kw">use </span>derivative::Derivative;
 <span class="kw">use </span>itertools::Itertools;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -1074,32 +1069,29 @@
                     extra_prop.name != SKIP_EXTRA_PROP.name &amp;&amp; !extra_prop.options.is_empty()
                 })
                 .map(|extra_prop| {
-                    <span class="kw">let </span>none_option =
-                        (!extra_prop.is_required)
-                            .as_option()
-                            .map(|<span class="kw">_</span>| SelectableExtraOption {
-                                value: <span class="prelude-val">None</span>,
-                                selected: selected
+                    <span class="kw">let </span>none_option = (!extra_prop.is_required).then(|| SelectableExtraOption {
+                        value: <span class="prelude-val">None</span>,
+                        selected: selected
+                            .request
+                            .path
+                            .extra
+                            .iter()
+                            .all(|extra_value| extra_value.name != extra_prop.name),
+                        request: ResourceRequest {
+                            base: selected.request.base.to_owned(),
+                            path: ResourcePath {
+                                id: manifest_catalog.id.to_owned(),
+                                r#type: manifest_catalog.r#type.to_owned(),
+                                resource: selected.request.path.resource.to_owned(),
+                                extra: selected
                                     .request
                                     .path
                                     .extra
-                                    .iter()
-                                    .all(|extra_value| extra_value.name != extra_prop.name),
-                                request: ResourceRequest {
-                                    base: selected.request.base.to_owned(),
-                                    path: ResourcePath {
-                                        id: manifest_catalog.id.to_owned(),
-                                        r#type: manifest_catalog.r#type.to_owned(),
-                                        resource: selected.request.path.resource.to_owned(),
-                                        extra: selected
-                                            .request
-                                            .path
-                                            .extra
-                                            .to_owned()
-                                            .extend_one(<span class="kw-2">&amp;</span>extra_prop, <span class="prelude-val">None</span>),
-                                    },
-                                },
-                            });
+                                    .to_owned()
+                                    .extend_one(<span class="kw-2">&amp;</span>extra_prop, <span class="prelude-val">None</span>),
+                            },
+                        },
+                    });
                     <span class="kw">let </span>options = extra_prop
                         .options
                         .iter()
