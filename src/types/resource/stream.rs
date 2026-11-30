@@ -6,7 +6,6 @@ use tracing::trace;
 use base64::Engine;
 use boolinator::Boolinator;
 use flate2::write::ZlibDecoder;
-use magnet_url::{Magnet, MagnetBuilder};
 use percent_encoding::utf8_percent_encode;
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
 use serde_with::{serde_as, DefaultOnNull, VecSkipError};
@@ -149,9 +148,7 @@ impl Stream {
 
     pub fn download_url(&self) -> Option<String> {
         match &self.source {
-            StreamSource::Url { url } if url.scheme() == "magnet" => Magnet::new(url.as_str())
-                .ok()
-                .map(|magnet| magnet.to_string()),
+            StreamSource::Url { url } if url.scheme() == "magnet" => Some(url.to_string()),
             StreamSource::Url { url } => Some(url.to_string()),
             StreamSource::Rar { urls, .. }
             | StreamSource::Zip { urls, .. }
@@ -166,34 +163,15 @@ impl Stream {
                 .or_else(|| urls.first().map(|nzb_url| nzb_url.to_string())),
             StreamSource::Torrent {
                 info_hash,
+                file_idx,
                 announce,
                 ..
-            } => {
-                let mut builder = MagnetBuilder::new()
-                    .hash_type("btih")
-                    .hash(&hex::encode(info_hash));
-
-                if let Some(name) = &self.name {
-                    builder = builder.display_name(name);
-                }
-
-                for tracker in announce.iter() {
-                    let tracker = tracker
-                        .strip_prefix("tracker:")
-                        .map(ToString::to_string)
-                        .unwrap_or_else(|| tracker.to_owned());
-                    let tracker = tracker
-                        .strip_prefix("dht:")
-                        .map(ToString::to_string)
-                        .unwrap_or_else(|| tracker.to_owned());
-                    let tracker =
-                        utf8_percent_encode(&tracker, URI_COMPONENT_ENCODE_SET).to_string();
-                    builder = builder.add_tracker(&tracker);
-                }
-
-                let torrent_magnet = builder.build();
-                Some(torrent_magnet.to_string())
-            }
+            } => Some(build_magnet_uri(
+                info_hash,
+                *file_idx,
+                announce,
+                self.name.as_ref(),
+            )),
             StreamSource::YouTube { yt_id } => Some(format!(
                 "https://youtube.com/watch?v={}",
                 utf8_percent_encode(yt_id.as_str(), URI_COMPONENT_ENCODE_SET)
@@ -1165,6 +1143,7 @@ impl StreamUrls {
 
 pub(crate) fn build_magnet_uri(
     info_hash: &[u8],
+    file_idx: Option<u16>,
     announce: &[String],
     name: Option<&String>,
 ) -> String {
@@ -1194,31 +1173,31 @@ pub(crate) fn build_magnet_uri(
         String::new()
     };
 
+    let file_idx = file_idx.map_or_else(String::new, |idx| format!("&so={idx}"));
+
     format!(
-        "magnet:?{dn}xt=urn:btih:{hash}{trackers}",
+        "magnet:?{dn}xt=urn:btih:{hash}{file_idx}{trackers}",
         hash = hex::encode(info_hash),
     )
 }
 
 fn get_magnet_url(converted: &Stream<ConvertedStreamSource>) -> Option<Url> {
     match &converted.source {
-        ConvertedStreamSource::Url { url } if url.scheme() == "magnet" => Magnet::new(url.as_str())
-            .as_ref()
-            .map(ToString::to_string)
-            .ok()
-            .and_then(|url_string| url_string.parse().ok()),
+        ConvertedStreamSource::Url { url } if url.scheme() == "magnet" => Some(url.clone()),
         //Current Stream::download_url gets the magnet link and returns it as a download_url
         ConvertedStreamSource::Torrent {
             info_hash,
+            file_idx,
             announce,
             ..
-        } => Magnet::new(&build_magnet_uri(
+        } => build_magnet_uri(
             info_hash.as_ref(),
+            *file_idx,
             announce,
             converted.name.as_ref(),
-        ))
-        .ok()
-        .and_then(|magnet| magnet.to_string().parse::<Url>().ok()),
+        )
+        .parse()
+        .ok(),
         _ => None,
     }
 }
@@ -1236,7 +1215,7 @@ fn get_download_url(
 ) -> Option<Url> {
     match &converted.source {
         ConvertedStreamSource::Url { url } if url.scheme() == "magnet" => None,
-        ConvertedStreamSource::Url { url } => Some(url.to_owned()),
+        ConvertedStreamSource::Url { url } => Some(url.clone()),
         ConvertedStreamSource::Torrent { url, .. } => {
             // we just need to know that the server is running
             streaming_server_url.as_ref().map(|_| {
@@ -1274,9 +1253,10 @@ pub fn get_download_url_from_source(stream: &Stream) -> Option<Url> {
         StreamSource::Url { url } => Some(url.clone()),
         StreamSource::Torrent {
             info_hash,
+            file_idx,
             announce,
             ..
-        } => build_magnet_uri(info_hash, announce, stream.name.as_ref())
+        } => build_magnet_uri(info_hash, *file_idx, announce, stream.name.as_ref())
             .parse()
             .ok(),
         StreamSource::YouTube { yt_id } => format!(

@@ -72,9 +72,15 @@ fn magnet_url_from_raw(stream: &Stream) -> Option<String> {
         StreamSource::Url { url } if url.scheme() == "magnet" => Some(url.to_string()),
         StreamSource::Torrent {
             info_hash,
+            file_idx,
             announce,
             ..
-        } => Some(build_magnet_uri(info_hash, announce, stream.name.as_ref())),
+        } => Some(build_magnet_uri(
+            info_hash,
+            *file_idx,
+            announce,
+            stream.name.as_ref(),
+        )),
         _ => None,
     }
 }

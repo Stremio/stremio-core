@@ -39,6 +39,7 @@ pub struct DownloadInfo {
     pub status: String,
     /// Error message
     pub error: Option<String>,
+    pub player_url: Option<String>,
     /// External subtitle files associated with this download
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde_as(as = "DefaultOnNull<VecSkipError<_>>")]

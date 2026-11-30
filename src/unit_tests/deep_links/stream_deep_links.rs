@@ -78,6 +78,7 @@ fn stream_deep_links_torrent_magnet() {
     let magnet = sdl_with_server.external_player.magnet.as_deref().unwrap();
     assert!(magnet.starts_with("magnet:"), "magnet missing with server");
     assert!(magnet.contains("xt=urn:btih:"), "magnet missing xt param");
+    assert!(magnet.contains("so=0"), "magnet missing file index");
     assert!(magnet.contains("tr="), "magnet missing tracker");
     assert!(
         sdl_with_server.external_player.download.is_some(),
@@ -91,6 +92,7 @@ fn stream_deep_links_torrent_magnet() {
         "magnet missing without server"
     );
     assert!(magnet.contains("xt=urn:btih:"), "magnet missing xt param");
+    assert!(magnet.contains("so=0"), "magnet missing file index");
     assert_eq!(
         sdl_no_server.external_player.download, None,
         "download URL must be None when server is not running"

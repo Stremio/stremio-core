@@ -33,4 +33,22 @@ fn deserialize_download_with_known_total() {
         .expect("download with known total should deserialize");
 
     assert_eq!(download.total, 1024);
+    assert_eq!(download.player_url, None);
+}
+
+#[test]
+fn deserialize_download_player_url() {
+    let mut value = download(serde_json::json!(1024));
+    value["url"] = serde_json::json!("magnet:?xt=urn:btih:download-id");
+    value["playerUrl"] = serde_json::json!(
+        "stremio:///player/encoded-stream/stream-transport/meta-transport/movie/id/video"
+    );
+    let download = serde_json::from_value::<DownloadInfo>(value)
+        .expect("download metadata should deserialize");
+
+    assert_eq!(
+        download.player_url.as_deref(),
+        Some("stremio:///player/encoded-stream/stream-transport/meta-transport/movie/id/video")
+    );
+    assert_eq!(download.url, "magnet:?xt=urn:btih:download-id");
 }
