@@ -289,7 +289,7 @@ impl Audience<'_> {
                 })
             })
             && targeting.marketing_consent.map_or(true, |_| {
-                user.is_some_and(|user| user.gdpr_consent.marketing)
+                user.is_some_and(|user| user.parent_id.is_none() && user.gdpr_consent.marketing)
             })
             && targeting.rollout_percent.map_or(true, |percent| {
                 self.client

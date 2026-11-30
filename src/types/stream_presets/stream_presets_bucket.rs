@@ -83,10 +83,7 @@ impl StreamPresetsBucket {
     }
 
     pub fn get_active_preset(&self) -> Option<(&String, &StreamPreset)> {
-        self.presets
-            .iter()
-            .find(|(_, preset)| preset.selected)
-            .map(|(id, preset)| (id, preset))
+        self.presets.iter().find(|(_, preset)| preset.selected)
     }
 
     pub fn has_active_preset(&self) -> bool {
