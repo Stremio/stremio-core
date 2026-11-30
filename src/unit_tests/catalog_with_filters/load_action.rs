@@ -7,7 +7,9 @@ use crate::types::addon::{
     Descriptor, ExtraValue, Manifest, ManifestBehaviorHints, ResourcePath, ResourceRequest,
     ResourceResponse,
 };
-use crate::types::content_settings::ContentSettingsBucket;
+use crate::types::content_settings::{
+    ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
+};
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -365,4 +367,73 @@ fn load_epg_guide_delegation_is_explicit() {
             "an empty catalog must not offer a next page"
         );
     }
+}
+
+#[test]
+fn hidden_board_catalog_is_not_selectable() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+        discover: CatalogWithFilters<MetaItemPreview>,
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(|_| {
+        future::ok(Box::new(ResourceResponse::Metas { metas: vec![] }) as Box<dyn Any + Send>)
+            .boxed_env()
+    });
+    let profile = Profile::default();
+    let (discover, _) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
+    let hidden = discover.selectable.types[0].request.to_owned();
+    let addon = profile
+        .addons
+        .iter()
+        .find(|addon| addon.transport_url == hidden.base)
+        .unwrap();
+    let catalog = addon
+        .manifest
+        .find_catalog(&hidden.path.id, &hidden.path.r#type)
+        .unwrap();
+    let mut content_settings = ContentSettingsBucket::default();
+    content_settings.add(
+        ContentSettingsKey::from((&ContentSettingsGroup::Board, addon, catalog)),
+        ContentSettings {
+            group: ContentSettingsGroup::Board,
+            position: 0,
+            hidden: true,
+            title: None,
+        },
+    );
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile,
+                content_settings,
+                ..Default::default()
+            },
+            discover,
+        },
+        vec![],
+        1000,
+    );
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Load(ActionLoad::CatalogWithFilters(None)),
+        });
+    });
+    let discover = &runtime.model().unwrap().discover;
+    assert_matches!(
+        &discover.selected,
+        Some(Selected { request }) if *request != hidden,
+        "The default selection skips a catalog hidden from the Board"
+    );
+    assert!(
+        discover
+            .selectable
+            .catalogs
+            .iter()
+            .all(|catalog| catalog.request != hidden),
+        "A catalog hidden from the Board is not selectable"
+    );
 }
