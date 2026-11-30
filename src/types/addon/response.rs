@@ -162,7 +162,7 @@ impl<'de> DeserializeSeed<'de> for ResponseKeySeed {
     }
 }
 
-impl<'de> Visitor<'de> for ResponseKeySeed {
+impl Visitor<'_> for ResponseKeySeed {
     type Value = Option<ResponseKey>;
 
     fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {

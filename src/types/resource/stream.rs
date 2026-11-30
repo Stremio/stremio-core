@@ -1200,13 +1200,11 @@ fn magnet_trackers(announce: &[String]) -> String {
                 .strip_prefix("dht:")
                 .unwrap_or(tracker)
         })
-        .map(|tracker| {
-            format!(
-                "&tr={}",
-                utf8_percent_encode(tracker, URI_COMPONENT_ENCODE_SET)
-            )
+        .fold(String::new(), |mut trackers, tracker| {
+            trackers.push_str("&tr=");
+            trackers.extend(utf8_percent_encode(tracker, URI_COMPONENT_ENCODE_SET));
+            trackers
         })
-        .collect()
 }
 
 pub(crate) fn get_magnet_url(converted: &Stream<ConvertedStreamSource>) -> Option<Url> {

@@ -398,37 +398,35 @@ fn update_and_push_items_to_storage<E: Env + 'static>(
             ])
             .map_ok(|_| ()),
         )
+    } else if are_items_in_recent {
+        Either::Right(Either::Left(E::set_storage(
+            LIBRARY_RECENT_STORAGE_KEY,
+            Some(&LibraryBucketSliceRef {
+                uid: &library.uid,
+                items: &library.recent_items(),
+            }),
+        )))
     } else {
-        if are_items_in_recent {
-            Either::Right(Either::Left(E::set_storage(
-                LIBRARY_RECENT_STORAGE_KEY,
-                Some(&LibraryBucketSliceRef {
-                    uid: &library.uid,
-                    items: &library.recent_items(),
-                }),
-            )))
-        } else {
-            let (recent_items, other_items) = library.split_items_by_recent();
-            Either::Right(Either::Right(
-                future::try_join_all(vec![
-                    E::set_storage(
-                        LIBRARY_RECENT_STORAGE_KEY,
-                        Some(&LibraryBucketSliceRef {
-                            uid: &library.uid,
-                            items: &recent_items,
-                        }),
-                    ),
-                    E::set_storage(
-                        LIBRARY_STORAGE_KEY,
-                        Some(&LibraryBucketSliceRef {
-                            uid: &library.uid,
-                            items: &other_items,
-                        }),
-                    ),
-                ])
-                .map_ok(|_| ()),
-            ))
-        }
+        let (recent_items, other_items) = library.split_items_by_recent();
+        Either::Right(Either::Right(
+            future::try_join_all(vec![
+                E::set_storage(
+                    LIBRARY_RECENT_STORAGE_KEY,
+                    Some(&LibraryBucketSliceRef {
+                        uid: &library.uid,
+                        items: &recent_items,
+                    }),
+                ),
+                E::set_storage(
+                    LIBRARY_STORAGE_KEY,
+                    Some(&LibraryBucketSliceRef {
+                        uid: &library.uid,
+                        items: &other_items,
+                    }),
+                ),
+            ])
+            .map_ok(|_| ()),
+        ))
     };
     EffectFuture::Sequential(
         push_to_storage_future
