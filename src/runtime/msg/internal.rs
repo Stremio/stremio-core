@@ -191,7 +191,6 @@ pub enum Internal {
     SeekLogsResult(SeekLogRequest, Result<SuccessResponse, CtxError>),
     /// Retrieve the skip gaps for skipping intro and outro.
     SkipGapsResult(SkipGapsRequest, Result<SkipGapsResponse, CtxError>),
-    /// Result of explicitly requesting subtitle synchronization evidence.
     SupporterSubtitlesAutoSyncResult(
         u64,
         crate::models::player::SupporterSubtitlesAutoSyncContext,

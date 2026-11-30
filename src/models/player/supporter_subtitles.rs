@@ -1,12 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
+use chrono::{DateTime, Utc};
 use futures::{future, FutureExt, TryFutureExt};
+use serde::Serialize;
 use url::Url;
 
 use crate::{
     models::{
         common::{Loadable, ResourceError, ResourceLoadable},
         ctx::{CtxError, OtherError},
+        player::Selected,
     },
     runtime::{
         msg::{Internal, Msg},
@@ -20,11 +23,6 @@ use crate::{
         resource::Subtitles,
     },
 };
-
-use super::Selected;
-
-use chrono::{DateTime, Utc};
-use serde::Serialize;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SupporterSubtitlesAutoSyncContext {
@@ -172,8 +170,6 @@ fn supporter_subtitles_replace_extra(
 fn supporter_subtitles_embedded_signature(video_params: Option<&VideoParams>) -> Option<String> {
     const MAX_SIGNATURE_LENGTH: usize = 6 * 1024;
 
-    // Only the streaming server encodes signatures and only the addon decodes
-    // them; this filter guards transport shape and size, not format versions.
     video_params
         .and_then(|video_params| video_params.embedded_subtitle_signature.as_deref())
         .filter(|signature| {
