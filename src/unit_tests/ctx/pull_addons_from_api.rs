@@ -99,7 +99,7 @@ fn actionctx_pulladdonsfromapi_with_user() {
         match request {
             Request {
                 url, method, body, ..
-            } if url == "http://localhost:3009/api/addonCollectionGet"
+            } if url == "https://api.strem.io/api/addonCollectionGet"
                 && method == "POST"
                 && body == "{\"type\":\"AddonCollectionGet\",\"authKey\":\"auth_key\",\"update\":true}" =>
             {
@@ -202,7 +202,7 @@ fn actionctx_pulladdonsfromapi_with_user() {
     );
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().url,
-        "http://localhost:3009/api/addonCollectionGet".to_owned(),
+        "https://api.strem.io/api/addonCollectionGet".to_owned(),
         "addonCollectionGet request has been sent"
     );
 }

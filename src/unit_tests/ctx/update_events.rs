@@ -27,7 +27,7 @@ use crate::{
 
 fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
     match request {
-        Request { url, .. } if url == "http://localhost:3009/api/getModal" => {
+        Request { url, .. } if url == "https://api.strem.io/api/getModal" => {
             future::ok(Box::new(APIResult::Ok(Some(GetModalResponse {
                 id: "modal_id".to_owned(),
                 title: "title".to_owned(),

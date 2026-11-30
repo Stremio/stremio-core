@@ -32,7 +32,7 @@ fn actionctx_logout() {
         match request {
             Request {
                 url, method, body, ..
-            } if url == "http://localhost:3009/api/logout"
+            } if url == "https://api.strem.io/api/logout"
                 && method == "POST"
                 && body == "{\"type\":\"Logout\",\"authKey\":\"auth_key\"}" =>
             {
@@ -163,7 +163,7 @@ fn actionctx_logout() {
     assert_eq!(
         REQUESTS.read().unwrap().first().unwrap().to_owned(),
         Request {
-            url: "http://localhost:3009/api/logout".to_owned(),
+            url: "https://api.strem.io/api/logout".to_owned(),
             method: "POST".to_owned(),
             body: "{\"type\":\"Logout\",\"authKey\":\"auth_key\"}".to_owned(),
             ..Default::default()
