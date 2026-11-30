@@ -1,17 +1,16 @@
 {
-    "name": "@stremio/stremio-core-web-premium",
-    "version": "0.67.1-premium01",
+    "name": "@stremio/stremio-core-web",
+    "version": "0.68.0",
     "description": "Bridge between stremio-core and stremio-web",
     "author": "Smart Code OOD",
     "main": "stremio_core_web.js",
     "license": "MIT",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/Stremio/stremio-core.git",
+        "url": "https://github.com/Stremio/stremio-core.git",
         "directory": "stremio-core-web"
     },
     "publishConfig": {
-        "@stremio:registry": "https://npm.pkg.github.com",
         "access": "public",
         "provenance": true
     },

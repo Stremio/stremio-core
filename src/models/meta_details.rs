@@ -311,6 +311,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     &mut self.meta_items,
                     ResourcesAction::ResourceRequestResult { request, result },
                 );
+                let meta_items_changed =
+                    live_schedule_effects.has_changed || meta_items_effects.has_changed;
                 let selected_override_effects =
                     selected_guess_stream_update(&mut self.selected, &self.meta_items);
                 let streams_effects = if selected_override_effects.has_changed {
@@ -318,8 +320,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 } else {
                     Effects::default()
                 };
-                let meta_streams_effects =
-                    meta_streams_update(&mut self.meta_streams, &self.selected, &self.meta_items);
+                let meta_streams_effects = if meta_items_changed
+                    || selected_override_effects.has_changed
+                {
+                    meta_streams_update(&mut self.meta_streams, &self.selected, &self.meta_items)
+                } else {
+                    Effects::default()
+                };
                 let last_used_stream_effects = last_used_stream_update(
                     &mut self.last_used_stream,
                     &self.selected,
@@ -334,8 +341,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     &self.meta_items,
                     &ctx.library,
                 );
-                let watched_effects =
-                    watched_update(&mut self.watched, &self.meta_items, &self.library_item);
+                let watched_effects = if meta_items_changed || library_item_effects.has_changed {
+                    watched_update(&mut self.watched, &self.meta_items, &self.library_item)
+                } else {
+                    Effects::default()
+                };
 
                 let format_sorting_effects =
                     format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
@@ -441,13 +451,18 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     &self.meta_items,
                     &ctx.library,
                 );
-                let watched_effects =
-                    watched_update(&mut self.watched, &self.meta_items, &self.library_item);
+                let watched_effects = if library_item_effects.has_changed {
+                    watched_update(&mut self.watched, &self.meta_items, &self.library_item)
+                } else {
+                    Effects::default()
+                };
                 library_item_effects.join(watched_effects)
             }
             Msg::Internal(Internal::ProfileChanged) => {
                 let meta_items_effects =
                     meta_items_update::<E>(&mut self.meta_items, &self.selected, &ctx.profile);
+                let selected_override_effects =
+                    selected_guess_stream_update(&mut self.selected, &self.meta_items);
                 let meta_streams_effects =
                     meta_streams_update(&mut self.meta_streams, &self.selected, &self.meta_items);
                 let streams_effects =
@@ -475,6 +490,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
 
                 meta_items_effects
+                    .join(selected_override_effects)
                     .join(meta_streams_effects)
                     .join(streams_effects)
                     .join(last_used_stream_effects)
@@ -628,7 +644,8 @@ fn library_item_sync(library_item: &Option<LibraryItem>, profile: &Profile) -> E
 ///
 /// How we override the stream:
 ///
-/// 1. We find the first `MetaItem` that's successfully loaded from the addons.
+/// 1. In addon order, skip failed requests and wait for the first remaining
+///    request to load. Lower-priority requests can finish independently.
 /// 2. Selecting the video id for the stream request:
 ///    2.1 If there's a `MetaItem.preview.behavior_hints.default_video_id`
 ///    we use it for the request
@@ -650,21 +667,11 @@ fn selected_guess_stream_update(
         _ => return Effects::default(),
     };
 
-    // Wait for all requests to finish before retrieving the meta_item
-    let meta_item = if meta_items.iter().all(|meta_item| {
-        matches!(meta_item.content, Some(Loadable::Ready(..)))
-            || matches!(meta_item.content, Some(Loadable::Err(..)))
-    }) {
-        match meta_items
-            .iter()
-            .find_map(|meta_item| match &meta_item.content {
-                Some(Loadable::Ready(meta_item)) => Some(meta_item),
-                _ => None,
-            }) {
-            Some(meta_item) => meta_item,
-            _ => return Effects::default(),
-        }
-    } else {
+    let Some(meta_item) = meta_items
+        .iter()
+        .find(|item| !matches!(item.content, Some(Loadable::Err(_))))
+        .and_then(|item| item.content.as_ref().and_then(Loadable::ready))
+    else {
         return Effects::default();
     };
 
@@ -957,20 +964,21 @@ fn last_used_stream_update(
     streams: &[ResourceLoadable<Vec<Stream>>],
     stream_bucket: &StreamsBucket,
 ) -> Effects {
-    let all_streams = [meta_streams, streams].concat();
+    let has_streams = !meta_streams.is_empty() || !streams.is_empty();
     let next_last_used_stream = match selected {
         Some(Selected {
             stream_path: Some(stream_path),
             ..
         }) => meta_items
             .iter()
-            .filter(|_| !all_streams.is_empty())
+            .filter(|_| has_streams)
             .find_map(|meta_item_res| match &meta_item_res.content {
                 Some(Loadable::Ready(meta_item)) => stream_bucket
                     .last_stream_item(&stream_path.id, meta_item)
                     .and_then(|stream_item| {
-                        all_streams
+                        meta_streams
                             .iter()
+                            .chain(streams)
                             .find(|resource| {
                                 resource.request.base == stream_item.stream_transport_url
                             })

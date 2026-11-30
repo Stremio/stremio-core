@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2025 Smart code 203358507
 
-use futures::{FutureExt, TryFutureExt};
+use futures::{Future, FutureExt, TryFutureExt};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -14,12 +14,15 @@ use crate::models::{
     ctx::{Ctx, CtxError, CtxStatus, OtherError},
 };
 use crate::runtime::{
-    msg::{Action, ActionLoad, ActionProfilesManager, Event, Internal, Msg},
+    msg::{Action, ActionLoad, ActionProfilesManager, Event, ImportAccountTarget, Internal, Msg},
     Effect, EffectFuture, Effects, Env, EnvFutureExt, UpdateWithCtx,
 };
 use crate::types::{
     addon::{Descriptor, ManifestCatalog},
-    api::{fetch_api, APIRequest, APIResult, AddonAction, ProfilesAddonsResponse, SuccessResponse},
+    api::{
+        fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthRequest, AuthResponse,
+        ImportAccountNewProfile, ImportAccountResponse, ProfilesAddonsResponse, SuccessResponse,
+    },
     content_settings::{
         CatalogWeights, ContentSettings, ContentSettingsBucket, ContentSettingsGroup,
         ContentSettingsKey,
@@ -221,6 +224,66 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     source: Box::new(Event::UserPushedToAPI {
                         uid: ctx.profile.uid(),
                     }),
+                }))
+                .unchanged(),
+            },
+
+            Msg::Action(Action::ProfilesManager(ActionProfilesManager::ImportAccount {
+                source,
+                target,
+            })) => match ctx.profile.auth_key() {
+                _ if !matches!(
+                    source,
+                    AuthRequest::Login { .. }
+                        | AuthRequest::Facebook { .. }
+                        | AuthRequest::Apple { .. }
+                ) =>
+                {
+                    Effects::msg(Msg::Event(Event::Error {
+                        error: CtxError::from(APIError {
+                            message: "Source cannot be imported".to_owned(),
+                            code: 74,
+                        }),
+                        source: Box::new(Event::AccountImportFailed),
+                    }))
+                    .unchanged()
+                }
+                Some(auth_key) => Effects::one(import_account_api::<E>(
+                    auth_key,
+                    source.to_owned(),
+                    target.to_owned(),
+                ))
+                .unchanged(),
+                _ => Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::UserNotLoggedIn),
+                    source: Box::new(Event::AccountImportFailed),
+                }))
+                .unchanged(),
+            },
+            Msg::Internal(Internal::ImportAccountResult(result)) => match result {
+                Ok(response) => {
+                    let refresh_effects = ctx
+                        .profile
+                        .auth_key()
+                        .map(|auth_key| Effects::one(fetch_user_after_modification::<E>(auth_key)))
+                        .unwrap_or_else(|| Effects::none().unchanged());
+                    let pull_effects = if ctx.profile.uid().as_ref() == Some(&response.profile_id) {
+                        Effects::msg(Msg::Internal(Internal::ActiveProfileDataImported))
+                    } else {
+                        Effects::none().unchanged()
+                    };
+                    Effects::msg(Msg::Event(Event::AccountImported {
+                        profile_id: response.profile_id.to_owned(),
+                        imported: response.imported,
+                        skipped: response.skipped,
+                    }))
+                    .unchanged()
+                    .join(refresh_effects)
+                    .join(pull_effects.unchanged())
+                }
+                Err(error) => Effects::msg(Msg::Event(Event::Error {
+                    error: error.to_owned(),
+                    source: Box::new(Event::AccountImportFailed),
                 }))
                 .unchanged(),
             },
@@ -450,14 +513,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     } else {
                         Effects::none().unchanged()
                     }
+                } else if !self.profiles.is_empty() {
+                    self.profiles.clear();
+                    self.update_profile_data();
+                    Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
                 } else {
-                    if !self.profiles.is_empty() {
-                        self.profiles.clear();
-                        self.update_profile_data();
-                        Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
-                    } else {
-                        Effects::none().unchanged()
-                    }
+                    Effects::none().unchanged()
                 }
             }
 
@@ -616,7 +677,7 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                 has_pin: profile_data.has_pin.unwrap_or(false),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                 locked: profile_data.locked.unwrap_or(false),
-                avatar: profile_data.avatar.clone(),
+                avatar: profile_data.avatar,
                 gravatar: profile_data.gravatar.clone(),
                 is_master: Some(is_master),
                 selected: Some(is_selected),
@@ -680,6 +741,17 @@ fn build_content_settings_items(
         .collect()
 }
 
+fn fetch_user<E: Env + 'static>(
+    request: &APIRequest,
+) -> impl Future<Output = Result<User, CtxError>> {
+    fetch_api::<E, _, _, User>(request)
+        .map_err(CtxError::from)
+        .and_then(|result| match result {
+            APIResult::Ok(result) => futures::future::ok(result),
+            APIResult::Err(error) => futures::future::err(CtxError::from(error)),
+        })
+}
+
 fn profile_modification_api<E: Env + 'static>(
     auth_key: &AuthKey,
     first_request: APIRequest,
@@ -695,14 +767,7 @@ fn profile_modification_api<E: Env + 'static>(
                 APIResult::Ok(result) => futures::future::ok(result),
                 APIResult::Err(error) => futures::future::err(CtxError::from(error)),
             })
-            .and_then(move |_| {
-                fetch_api::<E, _, _, _>(&get_user_request_for_fetch)
-                    .map_err(CtxError::from)
-                    .and_then(|result| match result {
-                        APIResult::Ok(result) => futures::future::ok(result),
-                        APIResult::Err(error) => futures::future::err(CtxError::from(error)),
-                    })
-            })
+            .and_then(move |_| fetch_user::<E>(&get_user_request_for_fetch))
             .map(move |result| {
                 Msg::Internal(Internal::ProfileModificationResult {
                     request: get_user_request,
@@ -768,6 +833,77 @@ fn delete_profile_api<E: Env + 'static>(auth_key: &AuthKey, profile_id: UserId) 
             profile_id,
         },
     )
+}
+
+fn import_account_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    source: AuthRequest,
+    target: ImportAccountTarget,
+) -> Effect {
+    let auth_key = auth_key.to_owned();
+    EffectFuture::Concurrent(
+        async move {
+            let source_auth_key = fetch_api::<E, _, _, AuthResponse>(&APIRequest::Auth(source))
+                .await
+                .map_err(CtxError::from)
+                .and_then(|result| result.into_result().map_err(CtxError::from))?
+                .key;
+            let (profile_id, new_profile) = match target {
+                ImportAccountTarget::Existing { profile_id } => (Some(profile_id), None),
+                ImportAccountTarget::New {
+                    name,
+                    pin,
+                    avatar,
+                    gravatar_hash,
+                    can_manage_addons,
+                } => (
+                    None,
+                    Some(ImportAccountNewProfile {
+                        name,
+                        pin,
+                        avatar,
+                        gravatar_hash,
+                        can_manage_addons,
+                    }),
+                ),
+            };
+            let result = fetch_api::<E, _, _, ImportAccountResponse>(&APIRequest::ImportAccount {
+                auth_key,
+                source_auth_key: source_auth_key.to_owned(),
+                profile_id,
+                new_profile,
+            })
+            .await
+            .map_err(CtxError::from)
+            .and_then(|result| result.into_result().map_err(CtxError::from));
+            let _ = fetch_api::<E, _, _, SuccessResponse>(&APIRequest::Logout {
+                auth_key: source_auth_key,
+            })
+            .await;
+            result
+        }
+        .map(|result| Msg::Internal(Internal::ImportAccountResult(result)))
+        .boxed_env(),
+    )
+    .into()
+}
+
+fn fetch_user_after_modification<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
+    let request = APIRequest::GetUser {
+        auth_key: auth_key.to_owned(),
+    };
+    let request_for_msg = request.clone();
+    EffectFuture::Concurrent(
+        fetch_user::<E>(&request)
+            .map(move |result| {
+                Msg::Internal(Internal::ProfileModificationResult {
+                    request: request_for_msg,
+                    result,
+                })
+            })
+            .boxed_env(),
+    )
+    .into()
 }
 
 fn fetch_all_profiles_data<E: Env + 'static>(auth_key: &AuthKey) -> Effect {

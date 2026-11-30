@@ -13,7 +13,7 @@ use crate::types::{
     content_settings::CatalogWeights,
     library::LibraryItem,
     player::VideoInfo,
-    profile::{AuthKey, User},
+    profile::{AuthKey, User, UserId},
     True,
 };
 
@@ -200,6 +200,21 @@ pub struct AuthenticateProfileResponse {
     #[serde(rename = "authKey")]
     pub auth_key: AuthKey,
     pub user: User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountCounts {
+    pub library_items: u64,
+    pub addons: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountResponse {
+    pub profile_id: UserId,
+    pub imported: ImportAccountCounts,
+    pub skipped: ImportAccountCounts,
 }
 
 /// Response for batch profile data fetching
