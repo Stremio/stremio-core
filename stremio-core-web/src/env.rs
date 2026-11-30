@@ -154,7 +154,8 @@ impl WebEnv {
                         StreamSource::Tar { .. } => "Tar",
                         StreamSource::Nzb { .. } => "Nzb",
                         StreamSource::External { .. } => "External",
-                        StreamSource::PlayerFrame { .. } => "PlayerFrame"
+                        StreamSource::PlayerFrame { .. } => "PlayerFrame",
+                        StreamSource::None { .. } =>  "None",
                     }
                 }),
             ),
@@ -362,20 +363,22 @@ impl Env for WebEnv {
             let resp = resp
                 .dyn_into::<web_sys::Response>()
                 .expect("WebEnv::fetch: Response into web_sys::Response failed to be built");
-            // status check and JSON extraction from response.
-            let resp = if ![200, 201].contains(&resp.status()) {
-                return Err(EnvError::Fetch(format!(
-                    "Unexpected HTTP status code {}",
-                    resp.status(),
-                )));
-            } else {
-                // Response.json() to JSON::Stringify
-
-                JsFuture::from(
-                    resp.text()
-                        .expect("WebEnv::fetch: Response text failed to be retrieved"),
+            let status = resp.status();
+            let resp = JsFuture::from(
+                resp.text()
+                    .expect("WebEnv::fetch: Response text failed to be retrieved"),
+            )
+            .map_err(|error| {
+                EnvError::Fetch(
+                    error
+                        .dyn_into::<js_sys::Error>()
+                        .map(|error| String::from(error.message()))
+                        .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
                 )
-                .map_err(|error| {
+            })
+            .await
+            .and_then(|js_value| {
+                js_value.dyn_into::<js_sys::JsString>().map_err(|error| {
                     EnvError::Fetch(
                         error
                             .dyn_into::<js_sys::Error>()
@@ -383,18 +386,12 @@ impl Env for WebEnv {
                             .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
                     )
                 })
-                .await
-                .and_then(|js_value| {
-                    js_value.dyn_into::<js_sys::JsString>().map_err(|error| {
-                        EnvError::Fetch(
-                            error
-                                .dyn_into::<js_sys::Error>()
-                                .map(|error| String::from(error.message()))
-                                .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
-                        )
-                    })
-                })?
-            };
+            })?;
+            if ![200, 201].contains(&status) {
+                return response_deserialize(resp).map_err(|_| {
+                    EnvError::Fetch(format!("Unexpected HTTP status code {}", status))
+                });
+            }
 
             response_deserialize(resp)
         }

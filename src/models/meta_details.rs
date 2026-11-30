@@ -34,6 +34,7 @@ use crate::{
             RatingSendResponse,
         },
         resource::{MetaItem, Stream},
+        stream_presets::{filter_streams_by_preset, sort_streams_by_preset},
         streams::StreamsBucket,
     },
 };
@@ -106,6 +107,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     watched_update(&mut self.watched, &self.meta_items, &self.library_item);
                 let library_item_sync_effects = library_item_sync(&self.library_item, &ctx.profile);
 
+                let format_sorting_effects =
+                    format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
+
                 let rating_info_effects =
                     rating_info_update::<E>(&mut self.rating_info, &self.selected, &ctx.profile);
 
@@ -119,6 +123,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     .join(last_used_stream_effects)
                     .join(library_item_effects)
                     .join(watched_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Action(Action::Unload) => {
                 self.live_schedule_refresh = None;
@@ -331,6 +336,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 );
                 let watched_effects =
                     watched_update(&mut self.watched, &self.meta_items, &self.library_item);
+
+                let format_sorting_effects =
+                    format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
+
                 selected_override_effects
                     .join(live_schedule_effects)
                     .join(meta_items_effects)
@@ -339,6 +348,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     .join(last_used_stream_effects)
                     .join(library_item_effects)
                     .join(watched_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Internal(Internal::ResourceRequestResult(request, result))
                 if request.path.resource == STREAM_RESOURCE_NAME =>
@@ -355,7 +365,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     &self.streams,
                     &ctx.streams,
                 );
-                streams_effects.join(last_used_stream_effects)
+
+                let format_sorting_effects =
+                    format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
+
+                streams_effects
+                    .join(last_used_stream_effects)
+                    .join(format_sorting_effects)
             }
             Msg::Internal(Internal::RatingGetStatusResult(meta_id, result))
                 if self
@@ -457,6 +473,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 let rating_info_effects =
                     rating_info_update::<E>(&mut self.rating_info, &self.selected, &ctx.profile);
 
+                let format_sorting_effects =
+                    format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
+
                 meta_items_effects
                     .join(selected_override_effects)
                     .join(meta_streams_effects)
@@ -465,6 +484,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     .join(library_item_effects)
                     .join(watched_effects)
                     .join(rating_info_effects)
+                    .join(format_sorting_effects)
+            }
+            Msg::Internal(Internal::StreamPresetsChanged) => {
+                format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx)
             }
             _ => Effects::none().unchanged(),
         }
@@ -1034,4 +1057,30 @@ fn watched_update(
         })
         .map(|(meta_item, library_item)| library_item.state.watched_bitfield(&meta_item.videos));
     eq_update(watched, next_watched)
+}
+
+fn format_sorting_update<E: Env + 'static>(
+    meta_streams: &mut [ResourceLoadable<Vec<Stream>>],
+    streams: &mut [ResourceLoadable<Vec<Stream>>],
+    ctx: &Ctx,
+) -> Effects {
+    let presets_enabled = ctx
+        .profile
+        .has_feature::<E>(|features| features.stream_presets);
+
+    for meta_stream in meta_streams.iter_mut() {
+        if let Some(Loadable::Ready(streams)) = &mut meta_stream.content {
+            filter_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+        }
+    }
+
+    for stream in streams.iter_mut() {
+        if let Some(Loadable::Ready(streams)) = &mut stream.content {
+            filter_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+        }
+    }
+
+    Effects::none()
 }

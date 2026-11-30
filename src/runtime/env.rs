@@ -1,8 +1,9 @@
 use crate::addon_transport::{AddonHTTPTransport, AddonTransport, UnsupportedTransport};
 use crate::constants::{
-    DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY,
-    PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY,
-    STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    CONTENT_SETTINGS_STORAGE_KEY, DISMISSED_EVENTS_STORAGE_KEY, LIBRARY_RECENT_STORAGE_KEY,
+    LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY, SCHEMA_VERSION, SCHEMA_VERSION_STORAGE_KEY,
+    SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY, STREAMS_STORAGE_KEY,
+    STREAM_PRESETS_STORAGE_KEY,
 };
 use crate::models::ctx::Ctx;
 use crate::models::streaming_server::StreamingServer;
@@ -335,6 +336,42 @@ pub trait Env {
                         .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
                         .await?;
                     schema_version = 25;
+                }
+                if schema_version == 25 {
+                    migrate_storage_schema_to_v26::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 26;
+                }
+                if schema_version == 26 {
+                    migrate_storage_schema_to_v27::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 27;
+                }
+                if schema_version == 27 {
+                    migrate_storage_schema_to_v28::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 28;
+                }
+                if schema_version == 28 {
+                    migrate_storage_schema_to_v29::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 29;
+                }
+                if schema_version == 29 {
+                    migrate_storage_schema_to_v30::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 30;
+                }
+                if schema_version == 30 {
+                    migrate_storage_schema_to_v31::<Self>()
+                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
+                        .await?;
+                    schema_version = 31;
                 }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
@@ -822,47 +859,13 @@ fn migrate_storage_schema_to_v22<E: Env>() -> TryEnvFuture<()> {
 }
 
 fn migrate_storage_schema_to_v23<E: Env>() -> TryEnvFuture<()> {
-    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
-        .and_then(|mut profile| {
-            match profile
-                .as_mut()
-                .and_then(|profile| profile.as_object_mut())
-                .and_then(|profile| profile.get_mut("settings"))
-                .and_then(|settings| settings.as_object_mut())
-            {
-                Some(settings) => {
-                    settings.insert(
-                        "discordRpcEnabled".to_owned(),
-                        serde_json::Value::Bool(false),
-                    );
-                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
-                }
-                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
-            }
-        })
+    E::set_storage::<()>(STREAM_PRESETS_STORAGE_KEY, None)
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&23)))
         .boxed_env()
 }
 
 fn migrate_storage_schema_to_v24<E: Env>() -> TryEnvFuture<()> {
-    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
-        .and_then(|mut profile| {
-            match profile
-                .as_mut()
-                .and_then(|profile| profile.as_object_mut())
-                .and_then(|profile| profile.get_mut("settings"))
-                .and_then(|settings| settings.as_object_mut())
-            {
-                Some(settings) => {
-                    settings.insert(
-                        "interfaceScale".to_owned(),
-                        serde_json::Value::Number(100.into()),
-                    );
-                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
-                }
-                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
-            }
-        })
+    E::set_storage::<()>(CONTENT_SETTINGS_STORAGE_KEY, None)
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&24)))
         .boxed_env()
 }
@@ -878,8 +881,11 @@ fn migrate_storage_schema_to_v25<E: Env>() -> TryEnvFuture<()> {
             {
                 Some(settings) => {
                     settings.insert(
-                        "gpuVideoProcessing".to_owned(),
-                        serde_json::Value::Bool(false),
+                        "appearance".to_owned(),
+                        serde_json::json!({
+                            "navigationStyle": "standard",
+                            "continueWatchingStyle": "standard",
+                        }),
                     );
                     E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
                 }
@@ -887,6 +893,138 @@ fn migrate_storage_schema_to_v25<E: Env>() -> TryEnvFuture<()> {
             }
         })
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&25)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v26<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            match profile
+                .as_mut()
+                .and_then(|profile| profile.as_object_mut())
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut())
+            {
+                Some(settings) => {
+                    settings.insert(
+                        "supportersWelcomeDismissed".to_owned(),
+                        serde_json::Value::Null,
+                    );
+                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
+                }
+                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
+            }
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&26)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v27<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            match profile
+                .as_mut()
+                .and_then(|profile| profile.as_object_mut())
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut())
+            {
+                Some(settings) => {
+                    settings
+                        .entry("discordRpcEnabled")
+                        .or_insert(serde_json::Value::Bool(false));
+                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
+                }
+                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
+            }
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&27)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v28<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            match profile
+                .as_mut()
+                .and_then(|profile| profile.as_object_mut())
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut())
+            {
+                Some(settings) => {
+                    settings
+                        .entry("interfaceScale")
+                        .or_insert(serde_json::Value::Number(100.into()));
+                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
+                }
+                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
+            }
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&28)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v29<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            match profile
+                .as_mut()
+                .and_then(|profile| profile.as_object_mut())
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut())
+            {
+                Some(settings) => {
+                    settings
+                        .entry("gpuVideoProcessing")
+                        .or_insert(serde_json::Value::Bool(false));
+                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
+                }
+                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
+            }
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&29)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v30<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            match profile
+                .as_mut()
+                .and_then(|profile| profile.as_object_mut())
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut())
+            {
+                Some(settings) => {
+                    settings.insert("interfaceTheme".to_owned(), serde_json::Value::Null);
+                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
+                }
+                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
+            }
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&30)))
+        .boxed_env()
+}
+
+fn migrate_storage_schema_to_v31<E: Env>() -> TryEnvFuture<()> {
+    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
+        .and_then(|mut profile| {
+            match profile
+                .as_mut()
+                .and_then(|profile| profile.as_object_mut())
+                .and_then(|profile| profile.get_mut("settings"))
+                .and_then(|settings| settings.as_object_mut())
+            {
+                Some(settings) => {
+                    settings.insert(
+                        "profileLockTimeout".to_owned(),
+                        serde_json::Value::Number(0.into()),
+                    );
+                    E::set_storage(PROFILE_STORAGE_KEY, Some(&profile))
+                }
+                _ => E::set_storage::<()>(PROFILE_STORAGE_KEY, None),
+            }
+        })
+        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&31)))
         .boxed_env()
 }
 
@@ -908,6 +1046,9 @@ mod test {
                 migrate_storage_schema_to_v20, migrate_storage_schema_to_v21,
                 migrate_storage_schema_to_v22, migrate_storage_schema_to_v23,
                 migrate_storage_schema_to_v24, migrate_storage_schema_to_v25,
+                migrate_storage_schema_to_v26, migrate_storage_schema_to_v27,
+                migrate_storage_schema_to_v28, migrate_storage_schema_to_v29,
+                migrate_storage_schema_to_v30, migrate_storage_schema_to_v31,
                 migrate_storage_schema_to_v6, migrate_storage_schema_to_v7,
                 migrate_storage_schema_to_v8, migrate_storage_schema_to_v9,
             },
@@ -1435,6 +1576,7 @@ mod test {
             .await
             .expect("Should migrate");
 
+        assert_storage_schema_version(15);
         {
             assert_storage_schema_version(15);
         }
@@ -1519,7 +1661,6 @@ mod test {
             );
         }
     }
-
     #[tokio::test]
     async fn test_migration_from_17_to_18() {
         {
@@ -1727,124 +1868,326 @@ mod test {
 
     #[tokio::test]
     async fn test_migration_from_22_to_23() {
-        {
-            let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
-            let profile_before = json!({
-                "settings": {}
-            });
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
 
-            let migrated_profile = json!({
-                "settings": {
-                    "discordRpcEnabled": false,
-                }
-            });
+        migrate_storage_schema_to_v23::<TestEnv>()
+            .await
+            .expect("Should migrate");
 
-            // setup storage for migration
-            set_profile_and_schema_version(&profile_before, 22);
-
-            // migrate storage
-            migrate_storage_schema_to_v23::<TestEnv>()
-                .await
-                .expect("Should migrate");
-
-            let storage = STORAGE.read().expect("Should lock");
-
-            assert_eq!(
-                &23.to_string(),
-                storage
-                    .get(SCHEMA_VERSION_STORAGE_KEY)
-                    .expect("Should have the schema set"),
-                "Scheme version should now be updated"
-            );
-            assert_eq!(
-                &migrated_profile.to_string(),
-                storage
-                    .get(PROFILE_STORAGE_KEY)
-                    .expect("Should have the profile set"),
-                "Profile should match"
-            );
-        }
+        assert_storage_schema_version(23);
     }
 
     #[tokio::test]
     async fn test_migration_from_23_to_24() {
-        {
-            let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
-            let profile_before = json!({
-                "settings": {}
-            });
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
 
-            let migrated_profile = json!({
-                "settings": {
-                    "interfaceScale": 100,
-                }
-            });
+        migrate_storage_schema_to_v24::<TestEnv>()
+            .await
+            .expect("Should migrate");
 
-            // setup storage for migration
-            set_profile_and_schema_version(&profile_before, 23);
-
-            // migrate storage
-            migrate_storage_schema_to_v24::<TestEnv>()
-                .await
-                .expect("Should migrate");
-
-            let storage = STORAGE.read().expect("Should lock");
-
-            assert_eq!(
-                &24.to_string(),
-                storage
-                    .get(SCHEMA_VERSION_STORAGE_KEY)
-                    .expect("Should have the schema set"),
-                "Scheme version should now be updated"
-            );
-            assert_eq!(
-                &migrated_profile.to_string(),
-                storage
-                    .get(PROFILE_STORAGE_KEY)
-                    .expect("Should have the profile set"),
-                "Profile should match"
-            );
-        }
+        assert_storage_schema_version(24);
     }
 
     #[tokio::test]
     async fn test_migration_from_24_to_25() {
-        {
-            let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
-            let profile_before = json!({
-                "settings": {}
-            });
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
 
-            let migrated_profile = json!({
-                "settings": {
-                    "gpuVideoProcessing": false,
+        let migrated_profile = json!({
+            "settings": {
+                "appearance": {
+                    "navigationStyle": "standard",
+                    "continueWatchingStyle": "standard",
                 }
-            });
+            }
+        });
 
-            // setup storage for migration
-            set_profile_and_schema_version(&profile_before, 24);
+        set_profile_and_schema_version(&profile_before, 24);
 
-            // migrate storage
-            migrate_storage_schema_to_v25::<TestEnv>()
-                .await
-                .expect("Should migrate");
+        migrate_storage_schema_to_v25::<TestEnv>()
+            .await
+            .expect("Should migrate");
 
-            let storage = STORAGE.read().expect("Should lock");
+        let storage = STORAGE.read().expect("Should lock");
 
-            assert_eq!(
-                &25.to_string(),
-                storage
-                    .get(SCHEMA_VERSION_STORAGE_KEY)
-                    .expect("Should have the schema set"),
-                "Scheme version should now be updated"
-            );
-            assert_eq!(
-                &migrated_profile.to_string(),
-                storage
-                    .get(PROFILE_STORAGE_KEY)
-                    .expect("Should have the profile set"),
-                "Profile should match"
-            );
-        }
+        assert_eq!(
+            &25.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_25_to_26() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
+
+        let migrated_profile = json!({
+            "settings": {
+                "supportersWelcomeDismissed": null,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 25);
+
+        migrate_storage_schema_to_v26::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &26.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_26_to_27() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
+
+        let migrated_profile = json!({
+            "settings": {
+                "discordRpcEnabled": false,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 26);
+
+        migrate_storage_schema_to_v27::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &27.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_27_to_28() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
+
+        let migrated_profile = json!({
+            "settings": {
+                "interfaceScale": 100,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 27);
+
+        migrate_storage_schema_to_v28::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &28.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_28_to_29() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
+
+        let migrated_profile = json!({
+            "settings": {
+                "gpuVideoProcessing": false,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 28);
+
+        migrate_storage_schema_to_v29::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &29.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_29_to_30() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
+
+        let migrated_profile = json!({
+            "settings": {
+                "interfaceTheme": null,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 29);
+
+        migrate_storage_schema_to_v30::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &30.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_30_to_31() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {}
+        });
+
+        let migrated_profile = json!({
+            "settings": {
+                "profileLockTimeout": 0,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 30);
+
+        migrate_storage_schema_to_v31::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &31.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &migrated_profile.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_migration_from_25_keeps_public_settings() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {
+                "discordRpcEnabled": true,
+                "interfaceScale": 120,
+                "gpuVideoProcessing": true,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 26);
+
+        migrate_storage_schema_to_v27::<TestEnv>()
+            .await
+            .expect("Should migrate");
+        migrate_storage_schema_to_v28::<TestEnv>()
+            .await
+            .expect("Should migrate");
+        migrate_storage_schema_to_v29::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &29.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &profile_before.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
     }
 }

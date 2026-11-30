@@ -6,7 +6,7 @@ use tracing::trace;
 use base64::Engine;
 use boolinator::Boolinator;
 use flate2::write::ZlibDecoder;
-use magnet_url::Magnet;
+use magnet_url::{Magnet, MagnetBuilder};
 use percent_encoding::utf8_percent_encode;
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
 use serde_with::{serde_as, DefaultOnNull, VecSkipError};
@@ -18,7 +18,7 @@ use crate::{
     constants::{BASE64, URI_COMPONENT_ENCODE_SET, YOUTUBE_ADDON_ID_PREFIX},
     types::{
         resource::Subtitles,
-        streaming_server::{ArchiveStreamBody, ArchiveStreamOptions, FtpStreamBody},
+        streaming_server::{ArchiveStreamBody, ArchiveStreamOptions, DownloadInfo, FtpStreamBody},
         streams::StreamSourceTrait,
         torrent::InfoHash,
     },
@@ -145,6 +145,65 @@ impl Stream {
                 subtitles: vec![],
                 behavior_hints: Default::default(),
             })
+    }
+
+    pub fn download_url(&self) -> Option<String> {
+        match &self.source {
+            StreamSource::Url { url } if url.scheme() == "magnet" => Magnet::new(url.as_str())
+                .ok()
+                .map(|magnet| magnet.to_string()),
+            StreamSource::Url { url } => Some(url.to_string()),
+            StreamSource::Rar { urls, .. }
+            | StreamSource::Zip { urls, .. }
+            | StreamSource::Zip7 { urls, .. }
+            | StreamSource::Tgz { urls, .. }
+            | StreamSource::Tar { urls, .. } => {
+                urls.first().map(|archive_url| archive_url.url.to_string())
+            }
+            StreamSource::Nzb { url, urls, .. } => url
+                .as_ref()
+                .map(|u| u.to_string())
+                .or_else(|| urls.first().map(|nzb_url| nzb_url.to_string())),
+            StreamSource::Torrent {
+                info_hash,
+                announce,
+                ..
+            } => {
+                let mut builder = MagnetBuilder::new()
+                    .hash_type("btih")
+                    .hash(&hex::encode(info_hash));
+
+                if let Some(name) = &self.name {
+                    builder = builder.display_name(name);
+                }
+
+                for tracker in announce.iter() {
+                    let tracker = tracker
+                        .strip_prefix("tracker:")
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| tracker.to_owned());
+                    let tracker = tracker
+                        .strip_prefix("dht:")
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| tracker.to_owned());
+                    let tracker =
+                        utf8_percent_encode(&tracker, URI_COMPONENT_ENCODE_SET).to_string();
+                    builder = builder.add_tracker(&tracker);
+                }
+
+                let torrent_magnet = builder.build();
+                Some(torrent_magnet.to_string())
+            }
+            StreamSource::YouTube { yt_id } => Some(format!(
+                "https://youtube.com/watch?v={}",
+                utf8_percent_encode(yt_id.as_str(), URI_COMPONENT_ENCODE_SET)
+            )),
+            StreamSource::External { external_url, .. } => {
+                external_url.as_ref().map(|url| url.to_string())
+            }
+            StreamSource::PlayerFrame { player_frame_url } => Some(player_frame_url.to_string()),
+            StreamSource::None => None,
+        }
     }
 
     #[inline]
@@ -614,6 +673,61 @@ impl Stream {
                 tizen_url,
                 webos_url,
             })),
+            (_, StreamSource::None) => {
+                Err(EnvError::Other("Cannot convert StreamSource::None".into()))
+            }
+        }
+    }
+
+    pub fn downloaded_stream_url(&self, streaming_server_base_url: &Url) -> Option<Url> {
+        match &self.source {
+            StreamSource::Url { url } => streaming_server_base_url.join(url.path()).ok(),
+            _ => None,
+        }
+    }
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        Stream {
+            source: StreamSource::None,
+            name: None,
+            description: None,
+            thumbnail: None,
+            subtitles: vec![],
+            behavior_hints: StreamBehaviorHints::default(),
+        }
+    }
+}
+
+impl From<(&DownloadInfo, &Url, &str)> for Stream {
+    fn from((download_info, base_url, ipc_key): (&DownloadInfo, &Url, &str)) -> Self {
+        let path = format!(
+            "/{}/downloader/stream?id={}&external=1",
+            ipc_key, download_info.id
+        );
+
+        let url = base_url.join(&path).expect("Failed to construct URL");
+
+        let source = StreamSource::Url { url };
+
+        let subtitles: Vec<Subtitles> = download_info
+            .subtitles
+            .iter()
+            .map(|external_sub| Subtitles {
+                id: external_sub.id.clone(),
+                lang: external_sub.lang.clone(),
+                url: external_sub.url.clone(),
+                label: Some(external_sub.label.clone()),
+                fonts: vec![],
+            })
+            .collect();
+
+        Stream {
+            source,
+            name: download_info.file_name.clone(),
+            subtitles,
+            ..Default::default()
         }
     }
 }
@@ -848,6 +962,7 @@ pub enum StreamSource {
         #[serde(skip_serializing_if = "Option::is_none")]
         webos_url: Option<String>,
     },
+    None,
 }
 
 /// ```
