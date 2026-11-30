@@ -477,12 +477,17 @@ fn external_player_link_torrent_magnet_matches_magnet_serialization() {
             subtitles: vec![],
             behavior_hints: Default::default(),
         };
-        let expected = Magnet::new(&build_magnet_uri(&info_hash, &announce, name.as_ref()))
-            .unwrap()
-            .to_string()
-            .parse::<Url>()
-            .unwrap()
-            .to_string();
+        let expected = Magnet::new(&build_magnet_uri(
+            &info_hash,
+            None,
+            &announce,
+            name.as_ref(),
+        ))
+        .unwrap()
+        .to_string()
+        .parse::<Url>()
+        .unwrap()
+        .to_string();
         let epl = ExternalPlayerLink::from((&stream, streaming_server_url.as_ref(), &settings));
         assert_eq!(epl.magnet, Some(expected));
     }
