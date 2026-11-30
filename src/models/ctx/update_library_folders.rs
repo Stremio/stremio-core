@@ -1,16 +1,19 @@
-use crate::constants::LIBRARY_FOLDERS_STORAGE_KEY;
-use crate::models::ctx::{CtxError, CtxStatus};
-use crate::runtime::msg::{Action, ActionCtx, Event, Internal, Msg};
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::api::{
-    fetch_api, APIRequest, APIResult, SaveLibraryFoldersRequest, SuccessResponse,
-};
-use crate::types::{
-    library_folders::{LibraryFoldersBucket, LibraryFoldersMap},
-    profile::{AuthKey, Profile},
-};
 use enclose::enclose;
 use futures::{future, FutureExt, TryFutureExt};
+
+use crate::{
+    constants::LIBRARY_FOLDERS_STORAGE_KEY,
+    models::ctx::{CtxError, CtxStatus},
+    runtime::{
+        msg::{Action, ActionCtx, Event, Internal, Msg},
+        Effect, EffectFuture, Effects, Env, EnvFutureExt,
+    },
+    types::{
+        api::{fetch_api, APIRequest, APIResult, SaveLibraryFoldersRequest, SuccessResponse},
+        library_folders::{LibraryFoldersBucket, LibraryFoldersMap},
+        profile::{AuthKey, Profile},
+    },
+};
 
 pub fn update_library_folders<E: Env + 'static>(
     library_folders: &mut LibraryFoldersBucket,
@@ -25,7 +28,7 @@ pub fn update_library_folders<E: Env + 'static>(
             Effects::msg(Msg::Internal(Internal::LibraryFoldersChanged))
         }
         Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            let new_uid = Some(auth.user.id.to_owned());
+            let new_uid = Some(auth.user.id.clone());
             if library_folders.uid == new_uid {
                 Effects::none().unchanged()
             } else {

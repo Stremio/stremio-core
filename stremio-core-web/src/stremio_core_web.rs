@@ -162,7 +162,7 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                         stream_presets_bucket.unwrap_or(StreamPresetsBucket::new(profile.uid()));
                     let library_folders_bucket = library_folders_bucket
                         .filter(|bucket| bucket.uid == profile.uid())
-                        .unwrap_or(LibraryFoldersBucket::new(profile.uid()));
+                        .unwrap_or_else(|| LibraryFoldersBucket::new(profile.uid()));
                     let server_urls_bucket =
                         server_urls_bucket
                             .unwrap_or(ServerUrlsBucket::new::<WebEnv>(profile.uid()));

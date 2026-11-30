@@ -1,6 +1,8 @@
-use crate::types::profile::UID;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::types::profile::UID;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +32,6 @@ impl LibraryFoldersBucket {
         }
     }
 
-    /// Generate a unique ID from a name
     fn generate_id(&self, name: &str) -> String {
         let mut id = name.to_lowercase().replace(' ', "_");
         if self.folders.contains_key(&id) {
@@ -39,7 +40,6 @@ impl LibraryFoldersBucket {
         id
     }
 
-    /// Create a folder, returning its generated id on success.
     pub fn create_folder(
         &mut self,
         name: String,

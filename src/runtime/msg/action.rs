@@ -135,22 +135,18 @@ pub enum ActionCtx {
     DeleteStreamPreset(String),
     /// Select a stream preset
     SelectStreamPreset(String),
-    /// Create a new library folder
     CreateLibraryFolder {
         name: String,
         color: Option<String>,
         icon: Option<String>,
     },
-    /// Update a library folder
     UpdateLibraryFolder {
         id: String,
         name: Option<String>,
         color: Option<String>,
         icon: Option<String>,
     },
-    /// Delete a library folder
     DeleteLibraryFolder(String),
-    /// Set the folders a library item belongs to
     SetLibraryItemFolders {
         id: String,
         folders: Vec<String>,

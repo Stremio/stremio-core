@@ -318,8 +318,8 @@ fn selectable_update<F: LibraryFilter>(
             r#type: r#type.to_owned(),
             request: LibraryRequest {
                 r#type: r#type.to_owned(),
-                folder: selected_folder.to_owned(),
-                sort: selected_sort.to_owned(),
+                folder: selected_folder.clone(),
+                sort: selected_sort.clone(),
                 page: LibraryRequestPage::default(),
             },
             selected: selected
@@ -331,8 +331,8 @@ fn selectable_update<F: LibraryFilter>(
         r#type: None,
         request: LibraryRequest {
             r#type: None,
-            folder: selected_folder.to_owned(),
-            sort: selected_sort.to_owned(),
+            folder: selected_folder.clone(),
+            sort: selected_sort.clone(),
             page: LibraryRequestPage::default(),
         },
         selected: selected
@@ -346,8 +346,8 @@ fn selectable_update<F: LibraryFilter>(
         .map(|sort| SelectableSort {
             sort: sort.to_owned(),
             request: LibraryRequest {
-                r#type: selected_type.to_owned(),
-                folder: selected_folder.to_owned(),
+                r#type: selected_type.clone(),
+                folder: selected_folder.clone(),
                 sort: sort.to_owned(),
                 page: LibraryRequestPage::default(),
             },
@@ -425,9 +425,9 @@ fn selectable_folders_update<F: LibraryFilter>(
         posters: vec![],
         selected: selected_folder.is_none(),
         request: LibraryRequest {
-            r#type: selected_type.to_owned(),
+            r#type: selected_type.clone(),
             folder: None,
-            sort: selected_sort.to_owned(),
+            sort: selected_sort.clone(),
             page: LibraryRequestPage::default(),
         },
     };
@@ -456,9 +456,9 @@ fn selectable_folders_update<F: LibraryFilter>(
                 posters,
                 selected: selected_folder.as_ref() == Some(id),
                 request: LibraryRequest {
-                    r#type: selected_type.to_owned(),
+                    r#type: selected_type.clone(),
                     folder: Some(id.to_owned()),
-                    sort: selected_sort.to_owned(),
+                    sort: selected_sort.clone(),
                     page: LibraryRequestPage::default(),
                 },
             }
