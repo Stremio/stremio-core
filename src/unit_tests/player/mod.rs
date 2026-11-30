@@ -4,6 +4,7 @@ mod next_stream;
 mod skip_gaps;
 mod stream_state;
 mod subtitle_addon_change;
+mod video_info;
 
 use crate::{
     models::{

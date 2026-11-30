@@ -8,7 +8,7 @@ use crate::{
     models::{
         common::Loadable,
         ctx::{Ctx, CtxError},
-        player::{AnalyticsContext, Player, Selected, VideoParams},
+        player::{AnalyticsContext, Player, Selected},
     },
     runtime::{
         msg::{Action, ActionPlayer, Internal, Msg},
@@ -18,6 +18,7 @@ use crate::{
         addon::{ResourcePath, ResourceRequest},
         api::{SkipGaps, SkipGapsRequest, SkipGapsResponse},
         library::LibraryItem,
+        player::VideoParams,
         profile::{Auth, AuthKey, User},
         resource::{MetaItemPreview, SeriesInfo, Stream, StreamBehaviorHints, StreamSource},
     },
