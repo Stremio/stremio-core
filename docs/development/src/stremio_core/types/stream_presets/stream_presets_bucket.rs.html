@@ -102,10 +102,7 @@
 <a href="#101" id="101">101</a>
 <a href="#102" id="102">102</a>
 <a href="#103" id="103">103</a>
-<a href="#104" id="104">104</a>
-<a href="#105" id="105">105</a>
-<a href="#106" id="106">106</a>
-<a href="#107" id="107">107</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::types::profile::UID;
+<a href="#104" id="104">104</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::types::profile::UID;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
 <span class="kw">use </span>std::collections::HashMap;
 
@@ -190,10 +187,7 @@
     </span>}
 
     <span class="kw">pub fn </span>get_active_preset(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span>String, <span class="kw-2">&amp;</span>StreamPreset)&gt; {
-        <span class="self">self</span>.presets
-            .iter()
-            .find(|(<span class="kw">_</span>, preset)| preset.selected)
-            .map(|(id, preset)| (id, preset))
+        <span class="self">self</span>.presets.iter().find(|(<span class="kw">_</span>, preset)| preset.selected)
     }
 
     <span class="kw">pub fn </span>has_active_preset(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {

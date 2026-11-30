@@ -385,7 +385,12 @@
 <a href="#384" id="384">384</a>
 <a href="#385" id="385">385</a>
 <a href="#386" id="386">386</a>
-<a href="#387" id="387">387</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, NaiveDate, Utc};
+<a href="#387" id="387">387</a>
+<a href="#388" id="388">388</a>
+<a href="#389" id="389">389</a>
+<a href="#390" id="390">390</a>
+<a href="#391" id="391">391</a>
+<a href="#392" id="392">392</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, NaiveDate, Utc};
 <span class="kw">use </span>itertools::Itertools;
 <span class="kw">use </span>serde::Serialize;
 <span class="kw">use </span>stremio_core::{
@@ -406,7 +411,7 @@
 <span class="kw">pub mod </span>model {
     <span class="kw">use super</span>::<span class="kw-2">*</span>;
 
-    <span class="doccomment">/// A slimmed down [`Video`] - no `streams`/`trailerStreams` (the guide
+    <span class="doccomment">/// A slimmed down [`Video`](stremio_core::types::resource::Video) - no `streams`/`trailerStreams` (the guide
     /// payload is large and playback goes through the deep links) and no
     /// snapshot state like "is live" that goes stale without a re-render
     /// (the frontend derives it from `startTime`/`endTime`)
@@ -485,7 +490,7 @@
     .expect(<span class="string">"JsValue from model::LiveTvGuide"</span>)
 }
 
-<span class="doccomment">/// Builds the serializable web state of the [`LiveTvGuide`] model,
+<span class="doccomment">/// Builds the serializable web state of the [`LiveTvGuide`](stremio_core::models::live_tv_guide::LiveTvGuide) model,
 /// platform-agnostic so that it is testable natively
 </span><span class="kw">pub fn </span>live_tv_guide_model&lt;<span class="lifetime">'a</span>&gt;(
     live_tv_guide: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>stremio_core::models::live_tv_guide::LiveTvGuide,
@@ -687,7 +692,12 @@
         };
         <span class="kw">let </span>page_request = ResourceRequest {
             base: base.clone(),
-            path: ResourcePath::with_extra(<span class="string">"catalog"</span>, <span class="string">"tv"</span>, <span class="string">"puretv-guide"</span>, <span class="kw-2">&amp;</span>[date_extra.clone()]),
+            path: ResourcePath::with_extra(
+                <span class="string">"catalog"</span>,
+                <span class="string">"tv"</span>,
+                <span class="string">"puretv-guide"</span>,
+                std::slice::from_ref(<span class="kw-2">&amp;</span>date_extra),
+            ),
         };
         <span class="kw">let </span>next_page_request = ResourceRequest {
             base: base.clone(),

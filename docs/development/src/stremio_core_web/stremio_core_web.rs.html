@@ -376,7 +376,15 @@
 <a href="#375" id="375">375</a>
 <a href="#376" id="376">376</a>
 <a href="#377" id="377">377</a>
-<a href="#378" id="378">378</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::sync::RwLock;
+<a href="#378" id="378">378</a>
+<a href="#379" id="379">379</a>
+<a href="#380" id="380">380</a>
+<a href="#381" id="381">381</a>
+<a href="#382" id="382">382</a>
+<a href="#383" id="383">383</a>
+<a href="#384" id="384">384</a>
+<a href="#385" id="385">385</a>
+<a href="#386" id="386">386</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::sync::RwLock;
 
 <span class="kw">use </span>futures::{future, try_join, FutureExt, StreamExt, TryFutureExt};
 <span class="kw">use </span>gloo_utils::format::JsValueSerdeExt;
@@ -575,7 +583,7 @@
                                     <span class="kw">let </span>model = runtime.model().expect(<span class="string">"model read failed"</span>);
                                     <span class="kw">let </span>path = location_hash
                                         .split(<span class="string">'#'</span>)
-                                        .last()
+                                        .next_back()
                                         .map(|path| path.to_owned())
                                         .unwrap_or_default();
                                     WebEnv::emit_to_analytics(name, data, <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);
@@ -681,7 +689,10 @@
         <span class="kw">if let </span><span class="prelude-val">Some</span>((name, data)) = WebEnv::core_action_analytics(<span class="kw-2">&amp;</span>runtime_action.action, <span class="kw-2">&amp;</span>model) {
             <span class="kw">let </span>path = location_hash
                 .and_then(|location_hash| {
-                    location_hash.split(<span class="string">'#'</span>).last().map(|path| path.to_owned())
+                    location_hash
+                        .split(<span class="string">'#'</span>)
+                        .next_back()
+                        .map(|path| path.to_owned())
                 })
                 .unwrap_or_default();
             WebEnv::emit_to_analytics(name, data, <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);
@@ -712,7 +723,12 @@
     <span class="kw">let </span>model = runtime.model().expect(<span class="string">"model read failed"</span>);
     <span class="kw">let </span>path = location_hash
         .as_string()
-        .and_then(|location_hash| location_hash.split(<span class="string">'#'</span>).last().map(|path| path.to_owned()))
+        .and_then(|location_hash| {
+            location_hash
+                .split(<span class="string">'#'</span>)
+                .next_back()
+                .map(|path| path.to_owned())
+        })
         .unwrap_or_default();
     <span class="kw">let </span>(name, data) = WebEnv::ui_event_analytics(<span class="kw-2">&amp;</span>event);
     WebEnv::emit_to_analytics(name, data, <span class="kw-2">&amp;</span>model, <span class="kw-2">&amp;</span>path);

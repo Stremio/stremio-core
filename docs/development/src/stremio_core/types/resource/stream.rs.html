@@ -1479,9 +1479,7 @@
 <a href="#1478" id="1478">1478</a>
 <a href="#1479" id="1479">1479</a>
 <a href="#1480" id="1480">1480</a>
-<a href="#1481" id="1481">1481</a>
-<a href="#1482" id="1482">1482</a>
-<a href="#1483" id="1483">1483</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#1481" id="1481">1481</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 <span class="kw">use </span>std::{collections::HashMap, io::Write};
 
 <span class="kw">use </span>tracing::trace;
@@ -1724,7 +1722,7 @@
     /// ```
     </span><span class="kw">pub fn </span>ftp_filename(url: <span class="kw-2">&amp;</span>Url) -&gt; <span class="prelude-ty">Result</span>&lt;String, EnvError&gt; {
         url.path_segments()
-            .and_then(|segments| segments.last())
+            .and_then(|<span class="kw-2">mut </span>segments| segments.next_back())
             .map(|s| s.to_string())
             .ok_or(EnvError::Other(
                 <span class="string">"Ftp(s) filepath is missing in the url"</span>.into(),
@@ -2683,13 +2681,11 @@
                 .strip_prefix(<span class="string">"dht:"</span>)
                 .unwrap_or(tracker)
         })
-        .map(|tracker| {
-            <span class="macro">format!</span>(
-                <span class="string">"&amp;tr={}"</span>,
-                utf8_percent_encode(tracker, URI_COMPONENT_ENCODE_SET)
-            )
+        .fold(String::new(), |<span class="kw-2">mut </span>trackers, tracker| {
+            trackers.push_str(<span class="string">"&amp;tr="</span>);
+            trackers.extend(utf8_percent_encode(tracker, URI_COMPONENT_ENCODE_SET));
+            trackers
         })
-        .collect()
 }
 
 <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>get_magnet_url(converted: <span class="kw-2">&amp;</span>Stream&lt;ConvertedStreamSource&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {

@@ -1109,9 +1109,7 @@
 <a href="#1108" id="1108">1108</a>
 <a href="#1109" id="1109">1109</a>
 <a href="#1110" id="1110">1110</a>
-<a href="#1111" id="1111">1111</a>
-<a href="#1112" id="1112">1112</a>
-<a href="#1113" id="1113">1113</a></pre></div><pre class="rust"><code><span class="comment">// Copyright (C) 2017-2025 Smart code 203358507
+<a href="#1111" id="1111">1111</a></pre></div><pre class="rust"><code><span class="comment">// Copyright (C) 2017-2025 Smart code 203358507
 
 </span><span class="kw">use </span>futures::{Future, FutureExt, TryFutureExt};
 <span class="kw">use </span>itertools::Itertools;
@@ -1626,14 +1624,12 @@
                     } <span class="kw">else </span>{
                         Effects::none().unchanged()
                     }
+                } <span class="kw">else if </span>!<span class="self">self</span>.profiles.is_empty() {
+                    <span class="self">self</span>.profiles.clear();
+                    <span class="self">self</span>.update_profile_data();
+                    Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
                 } <span class="kw">else </span>{
-                    <span class="kw">if </span>!<span class="self">self</span>.profiles.is_empty() {
-                        <span class="self">self</span>.profiles.clear();
-                        <span class="self">self</span>.update_profile_data();
-                        Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
-                    } <span class="kw">else </span>{
-                        Effects::none().unchanged()
-                    }
+                    Effects::none().unchanged()
                 }
             }
 
@@ -1792,7 +1788,7 @@
                 has_pin: profile_data.has_pin.unwrap_or(<span class="bool-val">false</span>),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(<span class="bool-val">true</span>),
                 locked: profile_data.locked.unwrap_or(<span class="bool-val">false</span>),
-                avatar: profile_data.avatar.clone(),
+                avatar: profile_data.avatar,
                 gravatar: profile_data.gravatar.clone(),
                 is_master: <span class="prelude-val">Some</span>(is_master),
                 selected: <span class="prelude-val">Some</span>(is_selected),

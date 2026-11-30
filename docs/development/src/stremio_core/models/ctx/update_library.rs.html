@@ -678,9 +678,7 @@
 <a href="#677" id="677">677</a>
 <a href="#678" id="678">678</a>
 <a href="#679" id="679">679</a>
-<a href="#680" id="680">680</a>
-<a href="#681" id="681">681</a>
-<a href="#682" id="682">682</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{
+<a href="#680" id="680">680</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{
     collections::{HashMap, HashSet},
     marker::PhantomData,
 };
@@ -1080,37 +1078,35 @@
             ])
             .map_ok(|<span class="kw">_</span>| ()),
         )
+    } <span class="kw">else if </span>are_items_in_recent {
+        Either::Right(Either::Left(E::set_storage(
+            LIBRARY_RECENT_STORAGE_KEY,
+            <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                uid: <span class="kw-2">&amp;</span>library.uid,
+                items: <span class="kw-2">&amp;</span>library.recent_items(),
+            }),
+        )))
     } <span class="kw">else </span>{
-        <span class="kw">if </span>are_items_in_recent {
-            Either::Right(Either::Left(E::set_storage(
-                LIBRARY_RECENT_STORAGE_KEY,
-                <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
-                    uid: <span class="kw-2">&amp;</span>library.uid,
-                    items: <span class="kw-2">&amp;</span>library.recent_items(),
-                }),
-            )))
-        } <span class="kw">else </span>{
-            <span class="kw">let </span>(recent_items, other_items) = library.split_items_by_recent();
-            Either::Right(Either::Right(
-                future::try_join_all(<span class="macro">vec!</span>[
-                    E::set_storage(
-                        LIBRARY_RECENT_STORAGE_KEY,
-                        <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
-                            uid: <span class="kw-2">&amp;</span>library.uid,
-                            items: <span class="kw-2">&amp;</span>recent_items,
-                        }),
-                    ),
-                    E::set_storage(
-                        LIBRARY_STORAGE_KEY,
-                        <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
-                            uid: <span class="kw-2">&amp;</span>library.uid,
-                            items: <span class="kw-2">&amp;</span>other_items,
-                        }),
-                    ),
-                ])
-                .map_ok(|<span class="kw">_</span>| ()),
-            ))
-        }
+        <span class="kw">let </span>(recent_items, other_items) = library.split_items_by_recent();
+        Either::Right(Either::Right(
+            future::try_join_all(<span class="macro">vec!</span>[
+                E::set_storage(
+                    LIBRARY_RECENT_STORAGE_KEY,
+                    <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                        uid: <span class="kw-2">&amp;</span>library.uid,
+                        items: <span class="kw-2">&amp;</span>recent_items,
+                    }),
+                ),
+                E::set_storage(
+                    LIBRARY_STORAGE_KEY,
+                    <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>LibraryBucketSliceRef {
+                        uid: <span class="kw-2">&amp;</span>library.uid,
+                        items: <span class="kw-2">&amp;</span>other_items,
+                    }),
+                ),
+            ])
+            .map_ok(|<span class="kw">_</span>| ()),
+        ))
     };
     EffectFuture::Sequential(
         push_to_storage_future
