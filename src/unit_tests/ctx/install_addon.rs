@@ -452,6 +452,7 @@ fn actionctx_installaddon_cannot_manage_addons() {
             name: Some("Test User".to_owned()),
             has_pin: None,
             can_manage_addons: Some(false),
+            locked: None,
             avatar: None,
             gravatar: None,
         },

@@ -86,6 +86,15 @@ impl core::fmt::Display for UserId {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserFeatures {
+    pub profiles: u32,
+    pub catalog_weights: bool,
+    pub stream_presets: bool,
+    pub downloads: bool,
+}
+
 #[serde_as]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +124,9 @@ pub struct User {
     pub premium_expire: Option<DateTime<Utc>>,
     #[serde(default)]
     pub premium_prefs: Option<PremiumPrefs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde_as(deserialize_as = "DefaultOnError")]
+    pub features: Option<UserFeatures>,
     #[serde(rename = "parent_id")]
     pub parent_id: Option<UserId>,
     #[serde(rename = "gdpr_consent")]

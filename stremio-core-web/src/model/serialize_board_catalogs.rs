@@ -82,14 +82,18 @@ pub fn serialize_board_catalogs(
 ) -> JsValue {
     use stremio_core::{
         models::common::{
-            board_plan, board_spotlight_requests, default_spotlight_requests, spotlight_items,
+            board_plan, default_spotlight_requests, spotlight_items, spotlight_requests_from_plan,
             Loadable,
         },
         types::content_settings::ContentSettingsGroup,
     };
 
-    let spotlight_requests = board_spotlight_requests(&ctx.profile, &ctx.content_settings);
-    let catalogs = board_plan(&ctx.profile, &ctx.content_settings);
+    let catalogs = if board_catalogs.catalogs.is_empty() {
+        Vec::new()
+    } else {
+        board_plan(&ctx.profile, &ctx.content_settings)
+    };
+    let spotlight_requests = spotlight_requests_from_plan(&ctx.profile, &catalogs);
     let default_requests = default_spotlight_requests(&catalogs);
     <JsValue as JsValueSerdeExt>::from_serde(&model::BoardCatalogs {
         selected: &board_catalogs.selected,

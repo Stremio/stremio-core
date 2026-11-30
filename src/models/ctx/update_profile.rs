@@ -25,8 +25,19 @@ pub fn update_profile<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_profile = Profile::default();
+        Msg::Internal(Internal::Logout(deleted)) => {
+            let (mut settings, mut inactive_settings) =
+                profile.settings_for(None, Settings::default());
+            // The saved streaming server URLs are reset on logout as well
+            settings.streaming_server_url = STREAMING_SERVER_URL.to_owned();
+            if let (true, Some(Auth { user, .. })) = (*deleted, &profile.auth) {
+                inactive_settings.remove(&user.id.0);
+            }
+            let next_profile = Profile {
+                settings,
+                inactive_settings,
+                ..Profile::default()
+            };
             if *profile != next_profile {
                 *profile = next_profile;
                 Effects::msg(Msg::Internal(Internal::ProfileChanged))
@@ -210,7 +221,7 @@ pub fn update_profile<E: Env + 'static>(
                 return addon_uninstall_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
-            if *update_all_profiles && !profile.has_premium::<E>() {
+            if *update_all_profiles && !profile.has_feature::<E>(|features| features.profiles > 1) {
                 return Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonUninstalled {
@@ -303,6 +314,14 @@ pub fn update_profile<E: Env + 'static>(
         },
         Msg::Action(Action::Ctx(ActionCtx::UpdateSettings(settings)))
         | Msg::Internal(Internal::UpdateSettings(settings)) => {
+            // The profile lock is shared by all profiles on the device and only the master can change it
+            let settings = &match &profile.auth {
+                Some(auth) if auth.user.is_profile_user() => Settings {
+                    profile_lock_timeout: profile.settings.profile_lock_timeout,
+                    ..settings.to_owned()
+                },
+                _ => settings.to_owned(),
+            };
             if !matches!(settings.streaming_server_url.scheme(), "http" | "https") {
                 Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::InvalidStreamingServerUrl),
@@ -378,12 +397,15 @@ pub fn update_profile<E: Env + 'static>(
             Effects::one(push_profile_to_storage::<E>(profile)).unchanged()
         }
         Msg::Internal(Internal::ProfileSwitched { auth, master_key }) => {
+            let (settings, inactive_settings) =
+                profile.settings_for(Some(&auth.user.id), profile.settings.clone());
             let next_profile = Profile {
                 auth: Some(auth.to_owned()),
                 master_key: master_key.to_owned(),
                 addons: vec![],
                 addons_locked: false,
-                settings: profile.settings.clone(),
+                settings,
+                inactive_settings,
             };
 
             if *profile != next_profile {
@@ -401,6 +423,10 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged()
             }
         }
+        Msg::Internal(Internal::ActiveProfileDataImported) => match profile.auth_key() {
+            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            _ => Effects::none().unchanged(),
+        },
         Msg::Internal(Internal::InstallAddon {
             addon,
             update_all_profiles,
@@ -409,7 +435,7 @@ pub fn update_profile<E: Env + 'static>(
                 return addon_install_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
-            if *update_all_profiles && !profile.has_premium::<E>() {
+            if *update_all_profiles && !profile.has_feature::<E>(|features| features.profiles > 1) {
                 return Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::PremiumAccessRequired),
                     source: Box::new(Event::AddonInstalled {
@@ -484,12 +510,17 @@ pub fn update_profile<E: Env + 'static>(
                     ..
                 }),
             ) if loading_auth_request == auth_request => {
+                let (mut settings, inactive_settings) =
+                    profile.settings_for(Some(&auth.user.id), Settings::default());
+                // The saved streaming server URLs are reset on login as well
+                settings.streaming_server_url = STREAMING_SERVER_URL.to_owned();
                 let next_profile = Profile {
                     master_key: None,
                     auth: Some(auth.to_owned()),
                     addons: addons_result.to_owned().unwrap_or(OFFICIAL_ADDONS.clone()),
                     addons_locked: addons_result.is_err(),
-                    settings: Settings::default(),
+                    settings,
+                    inactive_settings,
                 };
                 if *profile != next_profile {
                     *profile = next_profile;
@@ -558,8 +589,31 @@ pub fn update_profile<E: Env + 'static>(
             result,
             overwritten,
         }) if *overwritten || profile.auth_key() == Some(auth_key) => match result {
+            Ok(user) if *overwritten && profile.uid().as_ref() != Some(&user.id) => {
+                // Keep the current settings when there is no slot, tvOS restores them before the token login
+                (profile.settings, profile.inactive_settings) =
+                    profile.settings_for(Some(&user.id), profile.settings.clone());
+                profile.auth = Some(Auth {
+                    key: auth_key.to_owned(),
+                    user: user.to_owned(),
+                });
+                Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }))
+                    .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
+            }
             Ok(user) => match &mut profile.auth {
                 Some(auth) if auth.user != *user => {
+                    let user_profiles = |user: &User| {
+                        user.premium_prefs
+                            .as_ref()
+                            .and_then(|prefs| prefs.user_profiles.to_owned())
+                    };
+                    if let (Some(previous), Some(current)) =
+                        (user_profiles(&auth.user), user_profiles(user))
+                    {
+                        profile.inactive_settings.retain(|uid, _| {
+                            !previous.contains_key(uid) || current.contains_key(uid)
+                        });
+                    }
                     user.clone_into(&mut auth.user);
                     Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }))
                         .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))

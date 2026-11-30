@@ -8,8 +8,10 @@ mod mark_meta_item_as_watched;
 mod update_events;
 mod update_remote_config;
 mod notifications {
+    mod continue_watching;
     mod update_notifications;
 }
+mod profile_settings_slots;
 mod pull_addons_from_api;
 mod push_addons_to_api;
 mod remove_from_library;

@@ -1110,6 +1110,83 @@ fn notification_action_applies_settings_and_dismisses() {
 }
 
 #[test]
+fn notification_settings_stay_with_the_active_profile() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    set_now(now());
+    *FETCH_HANDLER.write().unwrap() = Box::new(|request: Request| match request.url.as_str() {
+        "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
+            let (auth_key, user) = if request.body.contains("\"child_1\"") {
+                ("child_auth_key", child_of("user_a", "child_1"))
+            } else {
+                ("auth_key", user("user_a"))
+            };
+            future::ok(Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                auth_key: AuthKey(auth_key.to_owned()),
+                user,
+            })) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        "https://api.strem.io/api/getUser" => {
+            future::ok(Box::new(APIResult::Ok(user("user_a"))) as Box<dyn Any + Send>).boxed_env()
+        }
+        CONFIG_URL | GEO_URL | EVENTS_URL => handler(None, None, true)(request),
+        _ => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
+    });
+    let served = config(
+        vec![notification(
+            "ntf_spotl1ght",
+            json!({ "settings": { "hideSpoilers": false } }),
+        )],
+        vec![],
+    );
+    let (runtime, _rx) = new_runtime(logged_in(user("user_a")), Some(stored_bucket(served)));
+    let switch_to = |profile_id: Option<&str>| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::SwitchProfile {
+                    profile_id: profile_id.map(Into::into),
+                    pin: None,
+                }),
+            })
+        })
+    };
+
+    switch_to(Some("child_1"));
+    dispatch(
+        &runtime,
+        ActionRemoteConfig::NotificationAction {
+            id: "ntf_spotl1ght".to_owned(),
+            button: "try".to_owned(),
+        },
+    );
+    assert!(
+        runtime.model().unwrap().ctx.profile.settings.hide_spoilers,
+        "The setting is applied to the active profile"
+    );
+
+    switch_to(None);
+    let profile = runtime.model().unwrap().ctx.profile.to_owned();
+    assert_eq!(profile.uid(), Some("user_a".into()));
+    assert!(
+        !profile.settings.hide_spoilers,
+        "The master profile keeps its own setting"
+    );
+    let stored: Profile =
+        serde_json::from_str(STORAGE.read().unwrap().get(PROFILE_STORAGE_KEY).unwrap()).unwrap();
+    assert!(
+        stored.inactive_settings["child_1"].hide_spoilers,
+        "The setting is persisted for the child profile"
+    );
+
+    switch_to(Some("child_1"));
+    assert!(
+        runtime.model().unwrap().ctx.profile.settings.hide_spoilers,
+        "The setting is restored with the child profile"
+    );
+}
+
+#[test]
 fn unsafe_settings_patches_hide_the_prompt() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     set_now(now());

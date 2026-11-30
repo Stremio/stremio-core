@@ -29,11 +29,11 @@ pub struct VideoParams {
     /// Opensubtitles hash usually retrieved from a streaming server endpoint.
     ///
     /// It's used for requesting subtitles from Opensubtitles.
-    #[serde(rename = "osHash")]
+    #[serde(rename = "osHash", alias = "hash")]
     pub hash: Option<String>,
-    #[serde(rename = "fileSize")]
+    #[serde(rename = "fileSize", alias = "size")]
     pub size: Option<u64>,
-    #[serde(rename = "fileName")]
+    #[serde(rename = "fileName", alias = "filename")]
     pub filename: Option<String>,
 }
 
