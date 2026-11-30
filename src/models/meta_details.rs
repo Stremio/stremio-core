@@ -1,5 +1,6 @@
 use std::{borrow::Cow, marker::PhantomData};
 
+use chrono::{DateTime, Duration, Utc};
 use enclose::enclose;
 use futures::FutureExt;
 use serde::{Deserialize, Serialize};
@@ -13,8 +14,9 @@ use crate::{
     },
     models::{
         common::{
-            eq_update, resources_update, resources_update_with_vector_content, Loadable,
-            ResourceLoadable, ResourcesAction,
+            addon_events_effects, eq_update, item_watched_event_path, resource_update,
+            resources_update, resources_update_with_vector_content, videos_watched_event_paths,
+            Loadable, ResourceAction, ResourceLoadable, ResourcesAction,
         },
         ctx::{Ctx, CtxError},
     },
@@ -64,12 +66,20 @@ pub struct MetaDetails {
     pub rating_info: Option<Loadable<RatingInfo, EnvError>>,
     #[serde(skip_serializing)]
     pub watched: Option<WatchedBitField>,
+    /// A background refresh keeps the displayed channel and its streams available.
+    #[serde(skip)]
+    pub live_schedule_refresh: Option<(ResourceLoadable<MetaItem>, DateTime<Utc>)>,
 }
 
 impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         match msg {
             Msg::Action(Action::Load(ActionLoad::MetaDetails(selected))) => {
+                if self.selected.as_ref().map(|selected| &selected.meta_path)
+                    != Some(&selected.meta_path)
+                {
+                    self.live_schedule_refresh = None;
+                }
                 let selected_effects = eq_update(&mut self.selected, Some(selected.to_owned()));
                 let meta_items_effects =
                     meta_items_update::<E>(&mut self.meta_items, &self.selected, &ctx.profile);
@@ -116,6 +126,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     .join(format_sorting_effects)
             }
             Msg::Action(Action::Unload) => {
+                self.live_schedule_refresh = None;
                 let selected_effects = eq_update(&mut self.selected, None);
                 let meta_items_effects = eq_update(&mut self.meta_items, vec![]);
                 let meta_streams_effects = eq_update(&mut self.meta_streams, vec![]);
@@ -134,13 +145,21 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     .join(watched_effects)
                     .join(rating_info_effects)
             }
+            Msg::Action(Action::MetaDetails(ActionMetaDetails::RefreshLive)) => {
+                live_schedule_refresh_update::<E>(self)
+            }
             Msg::Action(Action::MetaDetails(ActionMetaDetails::MarkAsWatched(is_watched))) => {
                 match &self.library_item {
                     Some(library_item) => {
                         let mut library_item = library_item.to_owned();
                         library_item.mark_as_watched::<E>(*is_watched);
+                        let addon_events = addon_events_effects::<E>(
+                            &ctx.profile.addons,
+                            vec![item_watched_event_path(&library_item, *is_watched)],
+                        );
                         Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                             .unchanged()
+                            .join(addon_events)
                     }
                     _ => Effects::none().unchanged(),
                 }
@@ -167,8 +186,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                             library_item.state.time_offset = 0;
                         }
                     }
+                    let addon_events = addon_events_effects::<E>(
+                        &ctx.profile.addons,
+                        videos_watched_event_paths(&library_item, watched, &[video], *is_watched),
+                    );
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                         .unchanged()
+                        .join(addon_events)
                 }
                 _ => Effects::none().unchanged(),
             },
@@ -177,22 +201,44 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 is_watched,
             ))) => match (&self.library_item, &self.watched) {
                 (Some(library_item), Some(watched)) => {
-                    // Find videos of given season from the first ready meta item loadable
-                    let videos = self
+                    // Find the first ready meta item and mark all videos from the requested season.
+                    let meta_item = self
                         .meta_items
                         .iter()
                         .find(|meta_item| matches!(&meta_item.content, Some(Loadable::Ready(_))))
                         .and_then(|meta_item| meta_item.content.as_ref())
-                        .and_then(|meta_item| meta_item.ready())
-                        .map(|meta_item| meta_item.videos_by_season(*season));
+                        .and_then(|meta_item| meta_item.ready());
 
-                    match videos {
-                        Some(videos) => {
+                    match meta_item {
+                        Some(meta_item) => {
+                            let videos = meta_item.videos_by_season(*season);
+                            let addon_events = addon_events_effects::<E>(
+                                &ctx.profile.addons,
+                                videos_watched_event_paths(
+                                    library_item,
+                                    watched,
+                                    &videos,
+                                    *is_watched,
+                                ),
+                            );
                             let mut library_item = library_item.to_owned();
-                            library_item.mark_videos_as_watched::<E>(watched, videos, *is_watched);
+                            let watched = library_item.mark_videos_as_watched::<E>(
+                                watched,
+                                videos,
+                                *is_watched,
+                            );
+                            if *is_watched {
+                                library_item.reconcile_series_resume_after_watched_change(
+                                    *season,
+                                    &watched,
+                                    meta_item,
+                                    &E::now(),
+                                );
+                            }
 
                             Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                                 .unchanged()
+                                .join(addon_events)
                         }
                         None => Effects::none().unchanged(),
                     }
@@ -207,6 +253,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 &self.library_item,
                 &self.watched,
                 *time,
+            ),
+            Msg::Action(Action::MetaDetails(ActionMetaDetails::ExternalPlayerStreamOpened(
+                stream,
+            ))) => external_player_stream_opened(
+                stream,
+                &self.meta_items,
+                &self.meta_streams,
+                &self.streams,
             ),
             Msg::Action(Action::MetaDetails(ActionMetaDetails::Rate(rating)))
                 if self.rating_info.is_some() =>
@@ -230,6 +284,29 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
             Msg::Internal(Internal::ResourceRequestResult(request, result))
                 if request.path.resource == META_RESOURCE_NAME =>
             {
+                let live_schedule_effects = self
+                    .live_schedule_refresh
+                    .as_mut()
+                    .map(|(refresh, _)| {
+                        let effects = resource_update::<E, MetaItem>(
+                            refresh,
+                            ResourceAction::ResourceRequestResult { request, result },
+                        );
+                        if effects.has_changed
+                            && matches!(refresh.content, Some(Loadable::Ready(_)))
+                        {
+                            self.meta_items
+                                .iter_mut()
+                                .find(|resource| resource.request == *request)
+                                .map(|resource| {
+                                    eq_update(&mut resource.content, refresh.content.clone())
+                                })
+                                .unwrap_or_else(|| Effects::none().unchanged())
+                        } else {
+                            effects.unchanged()
+                        }
+                    })
+                    .unwrap_or_else(|| Effects::none().unchanged());
                 let meta_items_effects = resources_update::<E, _>(
                     &mut self.meta_items,
                     ResourcesAction::ResourceRequestResult { request, result },
@@ -264,6 +341,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
 
                 selected_override_effects
+                    .join(live_schedule_effects)
                     .join(meta_items_effects)
                     .join(meta_streams_effects)
                     .join(streams_effects)
@@ -370,6 +448,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
             Msg::Internal(Internal::ProfileChanged) => {
                 let meta_items_effects =
                     meta_items_update::<E>(&mut self.meta_items, &self.selected, &ctx.profile);
+                let selected_override_effects =
+                    selected_guess_stream_update(&mut self.selected, &self.meta_items);
                 let meta_streams_effects =
                     meta_streams_update(&mut self.meta_streams, &self.selected, &self.meta_items);
                 let streams_effects =
@@ -397,6 +477,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     format_sorting_update::<E>(&mut self.meta_streams, &mut self.streams, ctx);
 
                 meta_items_effects
+                    .join(selected_override_effects)
                     .join(meta_streams_effects)
                     .join(streams_effects)
                     .join(last_used_stream_effects)
@@ -498,6 +579,36 @@ fn external_player_progress_update<E: Env + 'static>(
     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item))).unchanged()
 }
 
+fn external_player_stream_opened(
+    stream: &Stream,
+    meta_items: &[ResourceLoadable<MetaItem>],
+    meta_streams: &[ResourceLoadable<Vec<Stream>>],
+    streams: &[ResourceLoadable<Vec<Stream>>],
+) -> Effects {
+    let meta_item = meta_items
+        .iter()
+        .find(|meta_item| matches!(meta_item.content, Some(Loadable::Ready(_))));
+    let stream_request = meta_streams
+        .iter()
+        .chain(streams)
+        .find(|resource| match &resource.content {
+            Some(Loadable::Ready(streams)) => streams.contains(stream),
+            _ => false,
+        })
+        .map(|resource| resource.request.to_owned());
+    match (meta_item, stream_request) {
+        (Some(meta_item), Some(stream_request)) => {
+            Effects::msg(Msg::Internal(Internal::StreamLoaded {
+                stream: stream.to_owned(),
+                stream_request: Some(stream_request),
+                meta_item: meta_item.to_owned(),
+            }))
+            .unchanged()
+        }
+        _ => Effects::none().unchanged(),
+    }
+}
+
 fn library_item_sync(library_item: &Option<LibraryItem>, profile: &Profile) -> Effects {
     match (library_item, profile.auth_key()) {
         (Some(library_item), Some(auth_key)) => {
@@ -520,7 +631,8 @@ fn library_item_sync(library_item: &Option<LibraryItem>, profile: &Profile) -> E
 ///
 /// How we override the stream:
 ///
-/// 1. We find the first `MetaItem` that's successfully loaded from the addons.
+/// 1. In addon order, skip failed requests and wait for the first remaining
+///    request to load. Lower-priority requests can finish independently.
 /// 2. Selecting the video id for the stream request:
 ///    2.1 If there's a `MetaItem.preview.behavior_hints.default_video_id`
 ///    we use it for the request
@@ -542,21 +654,11 @@ fn selected_guess_stream_update(
         _ => return Effects::default(),
     };
 
-    // Wait for all requests to finish before retrieving the meta_item
-    let meta_item = if meta_items.iter().all(|meta_item| {
-        matches!(meta_item.content, Some(Loadable::Ready(..)))
-            || matches!(meta_item.content, Some(Loadable::Err(..)))
-    }) {
-        match meta_items
-            .iter()
-            .find_map(|meta_item| match &meta_item.content {
-                Some(Loadable::Ready(meta_item)) => Some(meta_item),
-                _ => None,
-            }) {
-            Some(meta_item) => meta_item,
-            _ => return Effects::default(),
-        }
-    } else {
+    let Some(meta_item) = meta_items
+        .iter()
+        .find(|item| !matches!(item.content, Some(Loadable::Err(_))))
+        .and_then(|item| item.content.as_ref().and_then(Loadable::ready))
+    else {
         return Effects::default();
     };
 
@@ -566,6 +668,14 @@ fn selected_guess_stream_update(
     ) {
         (_, Some(default_video_id)) => default_video_id.to_owned(),
         (0, None) => meta_item.preview.id.to_owned(),
+        (_, None)
+            if meta_item
+                .preview
+                .behavior_hints
+                .is_live(&meta_item.preview.r#type) =>
+        {
+            meta_item.preview.id.to_owned()
+        }
         _ => return Effects::default(),
     };
 
@@ -584,6 +694,57 @@ fn selected_guess_stream_update(
             guess_stream: false,
         }),
     )
+}
+
+fn live_schedule_refresh_update<E: Env + 'static>(details: &mut MetaDetails) -> Effects {
+    let Some((resource, meta)) = details.meta_items.iter().find_map(|resource| {
+        resource
+            .content
+            .as_ref()
+            .and_then(Loadable::ready)
+            .map(|meta| (resource, meta))
+    }) else {
+        return Effects::none().unchanged();
+    };
+    if !meta.preview.behavior_hints.is_live(&meta.preview.r#type) {
+        details.live_schedule_refresh = None;
+        return Effects::none().unchanged();
+    }
+    let now = E::now();
+    let (refresh, requested_at) = details
+        .live_schedule_refresh
+        .get_or_insert_with(|| (resource.clone(), now));
+    if refresh.request != resource.request {
+        *refresh = resource.clone();
+        *requested_at = now;
+    }
+    if matches!(refresh.content, Some(Loadable::Loading)) {
+        return Effects::none().unchanged();
+    }
+    let coverage_expired = meta
+        .videos
+        .iter()
+        .filter_map(|video| video.epg_info.as_ref())
+        .filter(|info| info.start_time < info.end_time)
+        .map(|info| info.end_time)
+        .max()
+        .is_some_and(|end| end <= now);
+    let refresh_after = if coverage_expired || matches!(refresh.content, Some(Loadable::Err(_))) {
+        Duration::minutes(1)
+    } else {
+        Duration::minutes(15)
+    };
+    if now - *requested_at < refresh_after {
+        return Effects::none().unchanged();
+    }
+    *requested_at = now;
+    refresh.content = None;
+    let request = refresh.request.clone();
+    resource_update::<E, MetaItem>(
+        refresh,
+        ResourceAction::ResourceRequested { request: &request },
+    )
+    .unchanged()
 }
 
 fn meta_items_update<E: Env + 'static>(
@@ -903,19 +1064,21 @@ fn format_sorting_update<E: Env + 'static>(
     streams: &mut [ResourceLoadable<Vec<Stream>>],
     ctx: &Ctx,
 ) -> Effects {
-    let has_premium = ctx.profile.has_premium::<E>();
+    let presets_enabled = ctx
+        .profile
+        .has_feature::<E>(|features| features.stream_presets);
 
     for meta_stream in meta_streams.iter_mut() {
         if let Some(Loadable::Ready(streams)) = &mut meta_stream.content {
-            filter_streams_by_preset(streams, &ctx.stream_presets, has_premium);
-            sort_streams_by_preset(streams, &ctx.stream_presets, has_premium);
+            filter_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
         }
     }
 
     for stream in streams.iter_mut() {
         if let Some(Loadable::Ready(streams)) = &mut stream.content {
-            filter_streams_by_preset(streams, &ctx.stream_presets, has_premium);
-            sort_streams_by_preset(streams, &ctx.stream_presets, has_premium);
+            filter_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
+            sort_streams_by_preset(streams, &ctx.stream_presets, presets_enabled);
         }
     }
 

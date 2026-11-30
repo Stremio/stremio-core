@@ -8,29 +8,6 @@ pub enum VideoScale {
     Fill,
 }
 
-#[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SubtitleSource {
-    Embedded,
-    External,
-}
-
-/// Subtitle preference for the current Player session.
-///
-/// It is preserved across Player loads and is intentionally independent from
-/// episode-specific subtitle tracks.
-#[derive(Clone, Deserialize, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SubtitlePreference {
-    pub enabled: bool,
-    /// Preferred source, or `None` to keep the client's normal source ordering.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<SubtitleSource>,
-    /// Preferred normalized language code, or `None` when it is unavailable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub language: Option<String>,
-}
-
 #[derive(Clone, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct IntroOutro {
@@ -43,7 +20,28 @@ pub struct IntroOutro {
 pub struct IntroData {
     pub from: u64,
     pub to: u64,
-    /// `Some` if the difference between the skip gap data
-    /// and stream duration ([`LibraryItem.state.duration`]) > 0!
     pub duration: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoParams {
+    /// Opensubtitles hash usually retrieved from a streaming server endpoint.
+    ///
+    /// It's used for requesting subtitles from Opensubtitles.
+    #[serde(rename = "osHash", alias = "hash")]
+    pub hash: Option<String>,
+    #[serde(rename = "fileSize", alias = "size")]
+    pub size: Option<u64>,
+    #[serde(rename = "fileName", alias = "filename")]
+    pub filename: Option<String>,
+}
+
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoInfo {
+    pub height: Option<u64>,
+    pub width: Option<u64>,
+    // in microseconds
+    pub frame_rate: Option<u64>,
 }

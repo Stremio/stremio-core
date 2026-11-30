@@ -184,7 +184,7 @@ impl DefaultTokens for ManifestBehaviorHints {
         vec![
             Token::Struct {
                 name: "ManifestBehaviorHints",
-                len: 4,
+                len: 5,
             },
             Token::Str("adult"),
             Token::Bool(false),
@@ -193,6 +193,8 @@ impl DefaultTokens for ManifestBehaviorHints {
             Token::Str("configurable"),
             Token::Bool(false),
             Token::Str("configurationRequired"),
+            Token::Bool(false),
+            Token::Str("epgProvider"),
             Token::Bool(false),
             Token::StructEnd,
         ]
@@ -380,7 +382,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 41,
+                len: 44,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -477,6 +479,24 @@ impl DefaultTokens for Settings {
             Token::StructEnd,
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(0),
+            Token::Str("profileLockLastActivity"),
+            Token::None,
+            Token::Str("boardSpotlight"),
+            Token::Struct {
+                name: "BoardSpotlight",
+                len: 3,
+            },
+            Token::Str("enabled"),
+            Token::Bool(false),
+            Token::Str("catalogs"),
+            Token::Seq { len: Some(0) },
+            Token::SeqEnd,
+            Token::Str("showCatalogRows"),
+            Token::Bool(true),
+            Token::StructEnd,
             Token::StructEnd,
         ]
     }

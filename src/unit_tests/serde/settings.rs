@@ -1,4 +1,6 @@
-use crate::types::profile::{AppearanceSettings, FrameRateMatchingStrategy, Settings};
+use crate::types::profile::{
+    AppearanceSettings, BoardSpotlight, FrameRateMatchingStrategy, Settings,
+};
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
 use url::Url;
@@ -53,11 +55,14 @@ fn settings() {
                 continue_watching_style: "standard".to_owned(),
             },
             discord_rpc_enabled: false,
+            profile_lock_timeout: Some(1),
+            profile_lock_last_activity: None,
+            board_spotlight: BoardSpotlight::default(),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 41,
+                len: 44,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -160,6 +165,24 @@ fn settings() {
             Token::StructEnd,
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(1),
+            Token::Str("profileLockLastActivity"),
+            Token::None,
+            Token::Str("boardSpotlight"),
+            Token::Struct {
+                name: "BoardSpotlight",
+                len: 3,
+            },
+            Token::Str("enabled"),
+            Token::Bool(false),
+            Token::Str("catalogs"),
+            Token::Seq { len: Some(0) },
+            Token::SeqEnd,
+            Token::Str("showCatalogRows"),
+            Token::Bool(true),
+            Token::StructEnd,
             Token::StructEnd,
         ],
     );
@@ -172,7 +195,7 @@ fn settings_de() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 39,
+                len: 40,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -253,6 +276,9 @@ fn settings_de() {
             Token::Bool(true),
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(0),
             Token::StructEnd,
         ],
     );

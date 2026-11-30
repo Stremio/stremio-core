@@ -241,6 +241,7 @@ fn library_item_deep_links_behavior_hints_default_video_id() {
             no_notif: true,
         },
         behavior_hints: MetaItemBehaviorHints {
+            is_live: false,
             default_video_id: Some("tt13622776:1:5".to_string()),
             featured_video_id: None,
             has_scheduled_videos: false,
@@ -298,9 +299,12 @@ fn library_item_deep_links_infuse_position() {
         },
         behavior_hints: Default::default(),
     };
+    let mut streams_item = TORRENT_STREAMS_ITEM.clone();
+    streams_item.stream.name = None;
+    streams_item.stream.behavior_hints.filename = Some("Ahsoka.S01E05.mkv".to_string());
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,
-        Some(&*TORRENT_STREAMS_ITEM),
+        Some(&streams_item),
         Some(&*STREAMING_SERVER_URL),
         &*INFUSE_PLAYER_SETTINGS,
     ));
@@ -313,6 +317,27 @@ fn library_item_deep_links_infuse_position() {
     assert_eq!(
         query_param(ios, "x-success"),
         "stremio:///detail/series/tt13622776/tt13622776%3A1%3A5"
+    );
+    assert_eq!(query_param(ios, "x-error"), query_param(ios, "x-success"));
+    assert_eq!(query_param(ios, "filename"), "Ahsoka.S01E05.mkv");
+    let settings = Settings {
+        player_type: Some("nativeplayer".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        LibraryItemDeepLinks::from((
+            &lib_item,
+            Some(&streams_item),
+            Some(&*STREAMING_SERVER_URL),
+            &settings
+        ))
+        .external_player
+        .unwrap()
+        .open_player,
+        Some(crate::deep_links::OpenPlayerLink {
+            tvos: Some("nativeplayer://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fdetail%2Fseries%2Ftt13622776%2Ftt13622776%253A1%253A5&x-error=stremio%3A%2F%2F%2Fdetail%2Fseries%2Ftt13622776%2Ftt13622776%253A1%253A5&url=http%3A%2F%2F127.0.0.1%3A11470%2Fdf2c94aec35f97943c4e432f25081b590cd35326%2F0%3F&position=61&filename=Ahsoka.S01E05.mkv".into()),
+            ..Default::default()
+        })
     );
 }
 
@@ -341,6 +366,7 @@ fn library_item_deep_links_state_and_behavior_hints_default_video_id() {
             no_notif: true,
         },
         behavior_hints: MetaItemBehaviorHints {
+            is_live: false,
             default_video_id: Some("bh_video_id".to_string()),
             featured_video_id: None,
             has_scheduled_videos: false,
@@ -397,6 +423,7 @@ fn library_item_deep_links_state_no_time_offset_and_behavior_hints_default_video
             no_notif: true,
         },
         behavior_hints: MetaItemBehaviorHints {
+            is_live: false,
             default_video_id: Some("bh_video_id".to_string()),
             featured_video_id: None,
             has_scheduled_videos: false,
