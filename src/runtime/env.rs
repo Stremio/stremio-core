@@ -2149,4 +2149,45 @@ mod test {
             "Profile should match"
         );
     }
+
+    #[tokio::test]
+    async fn test_migration_from_25_keeps_public_settings() {
+        let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
+        let profile_before = json!({
+            "settings": {
+                "discordRpcEnabled": true,
+                "interfaceScale": 120,
+                "gpuVideoProcessing": true,
+            }
+        });
+
+        set_profile_and_schema_version(&profile_before, 26);
+
+        migrate_storage_schema_to_v27::<TestEnv>()
+            .await
+            .expect("Should migrate");
+        migrate_storage_schema_to_v28::<TestEnv>()
+            .await
+            .expect("Should migrate");
+        migrate_storage_schema_to_v29::<TestEnv>()
+            .await
+            .expect("Should migrate");
+
+        let storage = STORAGE.read().expect("Should lock");
+
+        assert_eq!(
+            &29.to_string(),
+            storage
+                .get(SCHEMA_VERSION_STORAGE_KEY)
+                .expect("Should have the schema set"),
+            "Scheme version should now be updated"
+        );
+        assert_eq!(
+            &profile_before.to_string(),
+            storage
+                .get(PROFILE_STORAGE_KEY)
+                .expect("Should have the profile set"),
+            "Profile should match"
+        );
+    }
 }
