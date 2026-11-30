@@ -8,6 +8,7 @@ rust-version.workspace = true
 [profile.release]
 lto = true
 opt-level = 's'
+codegen-units = 1
 
 [workspace]
 resolver = "2"
@@ -33,9 +34,7 @@ hex = "0.4"
 either = "1.6"
 enclose = "1.1"
 itertools = "0.14"
-boolinator = "2.4"
 once_cell = "1"
-regex = "1.8"
 tracing = "0.1"
 
 [workspace.lints.rustdoc]
@@ -114,7 +113,6 @@ either.workspace = true
 enclose.workspace = true
 derivative = "2.2"
 derive_more = { version = "2", features = ["from", "into", "into_iterator", "try_into", "deref"] }
-boolinator.workspace = true
 strum = { version = "0.27", features = ["derive"] }
 
 lazysort = "0.2"
@@ -129,8 +127,6 @@ hex.workspace = true
 # error handling
 anyhow = "1.0"
 thiserror = "2"
-
-regex.workspace = true
 
 # local search and autocomplete functionallity
 localsearch = { version = "0.1.0", git = "https://github.com/Stremio/local-search", branch = "main" }

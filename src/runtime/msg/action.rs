@@ -6,22 +6,23 @@ use url::Url;
 use crate::{
     models::{
         addon_details::Selected as AddonDetailsSelected,
-        board_catalogs::Selected as BoardCatalogsSelected,
-        calendar::Selected as CalendarSelected,
+        board_catalogs::Selected as BoardCatalogsSelected, calendar::Selected as CalendarSelected,
         catalog_with_filters::Selected as CatalogWithFiltersSelected,
         catalogs_with_extra::Selected as CatalogsWithExtraSelected,
         installed_addons_with_filters::Selected as InstalledAddonsWithFiltersSelected,
         library_by_type::Selected as LibraryByTypeSelected,
         library_with_filters::Selected as LibraryWithFiltersSelected,
         live_tv_guide::Selected as LiveTvGuideSelected,
-        meta_details::Selected as MetaDetailsSelected,
-        player::{Selected as PlayerSelected, VideoParams},
+        meta_details::Selected as MetaDetailsSelected, player::Selected as PlayerSelected,
+        profiles_manager::Selected as ProfilesManagerSelected,
     },
     types::{
         addon::Descriptor,
         api::AuthRequest,
+        content_settings::{CatalogWeights, ContentSettingsKey},
         library::LibraryItemId,
-        profile::{AuthKey, Password, Settings as ProfileSettings},
+        player::{VideoInfo, VideoParams},
+        profile::{AuthKey, Password, Settings as ProfileSettings, UserId},
         rating::Rating,
         resource::{MetaItemId, MetaItemPreview, Stream, Video},
         streaming_server::{
@@ -39,10 +40,14 @@ pub enum ActionCtx {
     Logout,
     DeleteAccount(Password),
     InstallAddon(Descriptor),
+    /// Install addon for all profiles (master profile only)
+    InstallAddonAllProfiles(Descriptor),
     InstallTraktAddon,
     LogoutTrakt,
     UpgradeAddon(Descriptor),
     UninstallAddon(Descriptor),
+    /// Uninstall addon for all profiles (master profile only)
+    UninstallAddonAllProfiles(Descriptor),
     UpdateSettings(ProfileSettings),
     AddToLibrary(MetaItemPreview),
     RemoveFromLibrary(String),
@@ -61,6 +66,21 @@ pub enum ActionCtx {
     ToggleLibraryItemNotifications(LibraryItemId, bool),
     /// Dismiss all Notification for a given [`MetaItemId`].
     DismissNotificationItem(MetaItemId),
+    /// Update catalog content position for active account
+    UpdateContentPosition {
+        key: ContentSettingsKey,
+        position: usize,
+    },
+    /// Update catalog content visibility for active account
+    UpdateContentVisibility {
+        key: ContentSettingsKey,
+        state: bool,
+    },
+    /// Update catalog content title for active account
+    UpdateContentTitle {
+        key: ContentSettingsKey,
+        title: Option<String>,
+    },
     ClearSearchHistory,
     PushUserToAPI,
     /// # Examples
@@ -99,6 +119,8 @@ pub enum ActionCtx {
     ///
     /// [`LibraryItem`]: crate::types::library::LibraryItem
     PullNotifications,
+    /// Push content settings to API
+    PushContentSettingsToAPI,
     /// Make request to api to get the events modal
     GetEvents,
     /// Dismiss an event by id, either a Modal or Notification
@@ -107,6 +129,19 @@ pub enum ActionCtx {
     AddServerUrl(Url),
     /// Delete a server URL from the list of available streaming servers
     DeleteServerUrl(Url),
+    /// Create a new stream preset
+    CreateStreamPreset(String, Vec<String>, Vec<String>),
+    /// Delete a stream preset
+    DeleteStreamPreset(String),
+    /// Select a stream preset
+    SelectStreamPreset(String),
+    /// Switch to a profile or master account
+    /// If profile_id is provided, authenticate and switch to that profile
+    /// If profile_id is None, switch back to master account
+    SwitchProfile {
+        profile_id: Option<UserId>,
+        pin: Option<String>,
+    },
     RemoteConfig(ActionRemoteConfig),
 }
 
@@ -219,6 +254,7 @@ pub struct CastingSubtitles {
 #[serde(tag = "action", content = "args")]
 pub enum ActionStreamingServer {
     Reload,
+    SetIpcKey(String),
     RefreshPlaybackDevices,
     UpdateSettings(StreamingServerSettings),
     #[serde(rename_all = "camelCase")]
@@ -229,6 +265,13 @@ pub enum ActionStreamingServer {
     CreateTorrent(CreateTorrentArgs),
     GetStatistics(StreamingServerStatisticsRequest),
     PlayOnDevice(PlayOnDeviceArgs),
+    GetDownloads,
+    GetDownloadById(String),
+    AddDownload(String),
+    PauseDownload(String),
+    ResumeDownload(String),
+    RemoveDownload(String),
+    OpenDownload(String),
     CastToDevice(PlayOnDeviceArgs),
     SetCastingSubtitles {
         id: u64,
@@ -281,6 +324,9 @@ pub enum ActionPlayer {
         paused: bool,
     },
     /// User has clicked on the next video button.
+    ///
+    /// Used by both premium and basic users.
+    /// Collects data only from basic non-guests users
     NextVideo,
     /// Video player has ended.
     ///
@@ -296,6 +342,16 @@ pub enum ActionPlayer {
     MarkVideoAsWatched(Video, bool),
     /// Mark all videos from given season as watched
     MarkSeasonAsWatched(u32, bool),
+    PutVideoInfo {
+        #[serde(flatten)]
+        params: Option<VideoParams>,
+        #[serde(flatten)]
+        info: VideoInfo,
+    },
+    GetVideoInfo {
+        #[serde(flatten)]
+        params: Option<VideoParams>,
+    },
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -323,6 +379,8 @@ pub enum ActionLoad {
     MetaDetails(MetaDetailsSelected),
     Player(Box<PlayerSelected>),
     Link,
+    /// Loads the ProfilesManager Model for manage profiles page
+    ProfilesManager(Option<ProfilesManagerSelected>),
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -333,6 +391,96 @@ pub enum ActionSearch {
     Search {
         search_query: String,
         max_results: usize,
+    },
+}
+
+#[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "type")]
+pub enum ImportAccountTarget {
+    Existing {
+        profile_id: UserId,
+    },
+    New {
+        name: Option<String>,
+        pin: Option<String>,
+        avatar: Option<i32>,
+        gravatar_hash: Option<String>,
+        can_manage_addons: Option<bool>,
+    },
+}
+
+#[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "action", content = "args")]
+pub enum ActionProfilesManager {
+    /// Select a profile to view/edit
+    ProfileSelected { profile_id: Option<UserId> },
+
+    /// Create a new profile
+    CreateProfile {
+        name: Option<String>,
+        clone_addons: bool,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
+        gravatar_hash: Option<String>,
+    },
+
+    /// Update an existing profile
+    UpdateProfile {
+        profile_id: UserId,
+        name: Option<String>,
+        pin: Option<String>,
+        can_manage_addons: Option<bool>,
+        avatar: Option<i32>,
+        gravatar_hash: Option<String>,
+    },
+
+    /// Delete a profile
+    DeleteProfile { profile_id: UserId },
+
+    /// Import another account into a profile (master only)
+    ImportAccount {
+        source: AuthRequest,
+        target: ImportAccountTarget,
+    },
+
+    /// Install addon for a specific profile (master only)
+    InstallAddonForProfile {
+        profile_id: UserId,
+        addon: Descriptor,
+    },
+
+    /// Uninstall addon from a specific profile (master only)
+    UninstallAddonForProfile {
+        profile_id: UserId,
+        addon: Descriptor,
+    },
+
+    /// Update content settings (catalog weights) for a specific profile (master only)
+    UpdateContentSettingsForProfile {
+        profile_id: UserId,
+        catalog_weights: CatalogWeights,
+    },
+
+    /// Update catalog content position for a specific profile
+    UpdateContentPositionForProfile {
+        profile_id: UserId,
+        key: ContentSettingsKey,
+        position: usize,
+    },
+
+    /// Update catalog content visibility for a specific profile
+    UpdateContentVisibilityForProfile {
+        profile_id: UserId,
+        key: ContentSettingsKey,
+        state: bool,
+    },
+
+    /// Update catalog content title for a specific profile
+    UpdateContentTitleForProfile {
+        profile_id: UserId,
+        key: ContentSettingsKey,
+        title: Option<String>,
     },
 }
 
@@ -356,5 +504,6 @@ pub enum Action {
     Player(ActionPlayer),
     Load(ActionLoad),
     Search(ActionSearch),
+    ProfilesManager(ActionProfilesManager),
     Unload,
 }

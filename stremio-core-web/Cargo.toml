@@ -15,7 +15,7 @@ std = []
 wasm = ["env", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:gloo-utils", "dep:tracing-wasm", "dep:console_error_panic_hook", "dep:js-sys", "dep:web-sys", "getrandom?/js"]
 # Enable's the wasm Env. impl
 # (this means that `wasm` feature is a superset of this one)
-env = ["dep:http", "dep:regex", "dep:hex", "dep:getrandom", "dep:serde_path_to_error"]
+env = ["dep:http", "dep:hex", "dep:getrandom", "dep:serde_path_to_error"]
 
 # enable TRACE level of logging in the crate using `tracing`.
 log-trace = []
@@ -36,13 +36,9 @@ url.workspace = true
 chrono.workspace = true
 semver.workspace = true
 # used for Env impl
-regex = { workspace = true, optional = true }
-# used for Env impl
 hex = { workspace = true, optional = true }
 either.workspace = true
-enclose.workspace = true
 itertools.workspace = true
-boolinator.workspace = true
 
 # WASM
 wasm-bindgen = { version = "0.2", optional = true }
