@@ -513,14 +513,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ProfilesManager {
                     } else {
                         Effects::none().unchanged()
                     }
+                } else if !self.profiles.is_empty() {
+                    self.profiles.clear();
+                    self.update_profile_data();
+                    Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
                 } else {
-                    if !self.profiles.is_empty() {
-                        self.profiles.clear();
-                        self.update_profile_data();
-                        Effects::msg(Msg::Internal(Internal::ProfilesManagerChanged))
-                    } else {
-                        Effects::none().unchanged()
-                    }
+                    Effects::none().unchanged()
                 }
             }
 
@@ -679,7 +677,7 @@ fn build_profiles_from_user(user: &User, current_user_id: &UserId) -> Vec<UserPr
                 has_pin: profile_data.has_pin.unwrap_or(false),
                 can_manage_addons: profile_data.can_manage_addons.unwrap_or(true),
                 locked: profile_data.locked.unwrap_or(false),
-                avatar: profile_data.avatar.clone(),
+                avatar: profile_data.avatar,
                 gravatar: profile_data.gravatar.clone(),
                 is_master: Some(is_master),
                 selected: Some(is_selected),

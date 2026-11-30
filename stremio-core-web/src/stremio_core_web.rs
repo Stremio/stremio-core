@@ -197,7 +197,7 @@ pub async fn initialize_runtime(emit_to_ui: js_sys::Function) -> Result<(), JsVa
                                     let model = runtime.model().expect("model read failed");
                                     let path = location_hash
                                         .split('#')
-                                        .last()
+                                        .next_back()
                                         .map(|path| path.to_owned())
                                         .unwrap_or_default();
                                     WebEnv::emit_to_analytics(name, data, &model, &path);
@@ -303,7 +303,10 @@ fn dispatch_internal(
         if let Some((name, data)) = WebEnv::core_action_analytics(&runtime_action.action, &model) {
             let path = location_hash
                 .and_then(|location_hash| {
-                    location_hash.split('#').last().map(|path| path.to_owned())
+                    location_hash
+                        .split('#')
+                        .next_back()
+                        .map(|path| path.to_owned())
                 })
                 .unwrap_or_default();
             WebEnv::emit_to_analytics(name, data, &model, &path);
@@ -334,7 +337,12 @@ pub fn analytics(event: JsValue, location_hash: JsValue) {
     let model = runtime.model().expect("model read failed");
     let path = location_hash
         .as_string()
-        .and_then(|location_hash| location_hash.split('#').last().map(|path| path.to_owned()))
+        .and_then(|location_hash| {
+            location_hash
+                .split('#')
+                .next_back()
+                .map(|path| path.to_owned())
+        })
         .unwrap_or_default();
     let (name, data) = WebEnv::ui_event_analytics(&event);
     WebEnv::emit_to_analytics(name, data, &model, &path);
