@@ -1197,14 +1197,26 @@ pub(crate) fn get_magnet_url(converted: &Stream<ConvertedStreamSource>) -> Optio
             file_idx,
             announce,
             ..
-        } => build_magnet_uri(
-            info_hash.as_ref(),
-            *file_idx,
-            announce,
-            converted.name.as_ref(),
-        )
-        .parse()
-        .ok(),
+        } => {
+            let dn = converted
+                .name
+                .as_ref()
+                .map(|name| {
+                    format!(
+                        "&dn={}",
+                        utf8_percent_encode(name, URI_COMPONENT_ENCODE_SET)
+                    )
+                })
+                .unwrap_or_default();
+            let file_idx = file_idx.map_or_else(String::new, |idx| format!("&so={idx}"));
+            format!(
+                "magnet:?xt=urn:btih:{hash}{file_idx}{dn}{trackers}",
+                hash = hex::encode(info_hash.as_ref()),
+                trackers = magnet_trackers(announce),
+            )
+            .parse()
+            .ok()
+        }
         _ => None,
     }
 }
