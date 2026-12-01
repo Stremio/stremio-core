@@ -10,10 +10,10 @@ use url::Url;
 
 use crate::{
     constants::{
-        OPEN_SUBTITLES_ADDON_ID, SUBTITLES_RESOURCE_NAME,
-        SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE, SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES,
-        SUPPORTER_SUBTITLES_MAX_OFFSET_MS, SUPPORTER_SUBTITLES_OFFSET_STEP_MS,
-        SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS, URI_COMPONENT_ENCODE_SET,
+        OPEN_SUBTITLES_ADDON_ID, SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE,
+        SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES, SUPPORTER_SUBTITLES_MAX_OFFSET_MS,
+        SUPPORTER_SUBTITLES_OFFSET_STEP_MS, SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS,
+        URI_COMPONENT_ENCODE_SET,
     },
     models::{
         common::{Loadable, ResourceError, ResourceLoadable},
@@ -37,8 +37,8 @@ use crate::{
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SupporterSubtitlesAutoSyncContext {
-    pub base: Url,
-    pub path: ResourcePath,
+    pub base: Option<Url>,
+    pub path: Option<ResourcePath>,
     pub video_fps_milli: Option<u32>,
     pub video_duration_ms: Option<u64>,
     pub subtitles_language: Option<String>,
@@ -50,7 +50,7 @@ pub struct SupporterSubtitlesAutoSyncContext {
 pub struct SupporterSubtitlesAutoSyncSummary {
     pub matched_count: u32,
     pub offset_count: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub matched_offset_ms: Option<i64>,
 }
 
@@ -66,7 +66,6 @@ struct LocalCandidate {
     addon: Option<LocalAddonTarget>,
     url: Option<Url>,
     inline_cues: Option<Vec<(u64, u64)>>,
-    inline_body: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -75,7 +74,6 @@ struct LocalAutoSync {
     candidates: Vec<LocalCandidate>,
     candidate_index: usize,
     used_proxy: bool,
-    attempt_index: usize,
     evaluated_any: bool,
     last_error: Option<CtxError>,
 }
@@ -87,6 +85,7 @@ enum AutoSyncMode {
         token_refetched: bool,
     },
     Local(LocalAutoSync),
+    Failed,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -110,19 +109,16 @@ impl SupporterSubtitlesAutoSync {
             && matches!(self.mode, AutoSyncMode::Remote { .. })
     }
 
-    fn is_awaiting_local(&self, request_id: u64, attempt_index: usize) -> bool {
+    fn is_awaiting_local(&self, request_id: u64) -> bool {
         self.request_id == request_id
             && self.result.is_loading()
-            && matches!(
-                &self.mode,
-                AutoSyncMode::Local(local) if local.attempt_index == attempt_index
-            )
+            && matches!(self.mode, AutoSyncMode::Local(_))
     }
 
     fn remote_request(&self) -> Option<&ResourceRequest> {
         match &self.mode {
             AutoSyncMode::Remote { request, .. } => Some(request),
-            AutoSyncMode::Local(_) => None,
+            AutoSyncMode::Local(_) | AutoSyncMode::Failed => None,
         }
     }
 }
@@ -238,11 +234,13 @@ struct ResolvedAddonSubtitle {
 enum SubtitleLookup {
     Found(ResolvedAddonSubtitle),
     Loading,
+    Err(CtxError),
     NotFound,
 }
 
 enum AutoSyncPlan {
     Waiting,
+    Err(SupporterSubtitlesAutoSyncContext, CtxError),
     Remote {
         context: SupporterSubtitlesAutoSyncContext,
         request: ResourceRequest,
@@ -266,10 +264,11 @@ impl Player {
         }
         video_params.embedded_subtitle_signature.is_some()
             && self.subtitles.iter().any(|resource| {
-                matches!(
-                    resource.content.as_ref(),
-                    Some(Loadable::Ready(subtitles)) if !subtitles.is_empty()
-                )
+                !is_open_subtitles_base(profile, &resource.request.base)
+                    && matches!(
+                        resource.content.as_ref(),
+                        Some(Loadable::Ready(subtitles)) if !subtitles.is_empty()
+                    )
             })
     }
 
@@ -285,26 +284,6 @@ impl Player {
         let Some(pending) = self.supporter_subtitles.pending_auto_sync.clone() else {
             return Effects::none().unchanged();
         };
-
-        if let Some(auto_sync) = self.supporter_subtitles.auto_sync.as_mut() {
-            let resource_error = self
-                .subtitles
-                .iter()
-                .find(|resource| {
-                    resource.request.base == auto_sync.context.base
-                        && resource.request.path.eq_no_extra(&auto_sync.context.path)
-                })
-                .and_then(|resource| resource.content.as_ref())
-                .and_then(Loadable::err);
-            if let Some(error) = resource_error {
-                auto_sync.result = Loadable::Err(match error {
-                    ResourceError::Env(error) => CtxError::from(error.clone()),
-                    error => CtxError::from(EnvError::AddonTransport(error.to_string())),
-                });
-                self.supporter_subtitles.pending_auto_sync = None;
-                return Effects::none();
-            }
-        }
 
         self.run_auto_sync::<E>(profile, pending.args, false)
     }
@@ -398,35 +377,40 @@ impl Player {
             }
         }
 
-        auto_sync.result = match result {
-            Ok(ResourceResponse::Subtitles {
-                subtitles: evidence,
-            }) => {
-                let Some(subtitles) = self
-                    .subtitles
-                    .iter_mut()
-                    .filter(|resource| {
-                        resource.request.base == context.base
-                            && resource.request.path.eq_no_extra(&context.path)
-                    })
-                    .find_map(|resource| match resource.content.as_mut() {
-                        Some(Loadable::Ready(subtitles)) => Some(subtitles),
-                        _ => None,
-                    })
-                else {
-                    return Effects::none().unchanged();
-                };
-                merge_evidence(subtitles, evidence);
-                Loadable::Ready(evidence_summary(
-                    evidence,
-                    context.subtitles_language.as_deref(),
-                ))
-            }
-            Ok(_) => Loadable::Err(CtxError::from(EnvError::AddonTransport(
-                "expected subtitles response".to_owned(),
-            ))),
-            Err(error) => Loadable::Err(error.clone()),
-        };
+        auto_sync.result =
+            match result {
+                Ok(ResourceResponse::Subtitles {
+                    subtitles: evidence,
+                }) => {
+                    let Some(subtitles) =
+                        context.base.as_ref().zip(context.path.as_ref()).and_then(
+                            |(base, path)| {
+                                self.subtitles
+                                    .iter_mut()
+                                    .filter(|resource| {
+                                        resource.request.base == *base
+                                            && resource.request.path.eq_no_extra(path)
+                                    })
+                                    .find_map(|resource| match resource.content.as_mut() {
+                                        Some(Loadable::Ready(subtitles)) => Some(subtitles),
+                                        _ => None,
+                                    })
+                            },
+                        )
+                    else {
+                        return Effects::none().unchanged();
+                    };
+                    merge_evidence(subtitles, evidence);
+                    Loadable::Ready(evidence_summary(
+                        evidence,
+                        context.subtitles_language.as_deref(),
+                    ))
+                }
+                Ok(_) => Loadable::Err(CtxError::from(EnvError::AddonTransport(
+                    "expected subtitles response".to_owned(),
+                ))),
+                Err(error) => Loadable::Err(error.clone()),
+            };
 
         Effects::none()
     }
@@ -435,82 +419,18 @@ impl Player {
         &mut self,
         profile: &Profile,
         request_id: u64,
-        attempt_index: usize,
         result: &Result<String, CtxError>,
     ) -> Effects {
-        let Some(auto_sync) = self
+        if !self
             .supporter_subtitles
             .auto_sync
-            .as_mut()
-            .filter(|auto_sync| auto_sync.is_awaiting_local(request_id, attempt_index))
-        else {
+            .as_ref()
+            .is_some_and(|auto_sync| auto_sync.is_awaiting_local(request_id))
+        {
             return Effects::none().unchanged();
-        };
-
-        let AutoSyncMode::Local(local) = &mut auto_sync.mode else {
-            return Effects::none().unchanged();
-        };
-
-        let Some(candidate) = local.candidates.get(local.candidate_index) else {
-            return Effects::none().unchanged();
-        };
-
-        let proxy_url = if !local.used_proxy {
-            candidate.url.as_ref().and_then(|url| {
-                streaming_server_subtitles_vtt_url(&profile.settings.streaming_server_url, url)
-                    .filter(|proxy_url| proxy_url != url)
-            })
-        } else {
-            None
-        };
-
-        match result {
-            Ok(body) => {
-                let cues = parse_subtitle_cues(body);
-                if cues.is_empty() {
-                    if let Some(proxy_url) = proxy_url {
-                        local.used_proxy = true;
-                        local.attempt_index += 1;
-                        return Effects::one(fetch_local_subtitle::<E>(
-                            request_id,
-                            local.attempt_index,
-                            &proxy_url,
-                        ))
-                        .unchanged();
-                    }
-                    local.evaluated_any = true;
-                    local.candidate_index += 1;
-                    local.used_proxy = false;
-                } else {
-                    local.evaluated_any = true;
-                    if let Some(offset_ms) = align_cues(&local.references, &cues) {
-                        let addon = candidate.addon.clone();
-                        apply_local_match(&mut self.subtitles, addon.as_ref(), offset_ms);
-                        auto_sync.result = Loadable::Ready(local_match_summary(offset_ms));
-                        return Effects::none();
-                    }
-                    local.candidate_index += 1;
-                    local.used_proxy = false;
-                }
-            }
-            Err(error) => {
-                if let Some(proxy_url) = proxy_url {
-                    local.used_proxy = true;
-                    local.attempt_index += 1;
-                    return Effects::one(fetch_local_subtitle::<E>(
-                        request_id,
-                        local.attempt_index,
-                        &proxy_url,
-                    ))
-                    .unchanged();
-                }
-                local.last_error = Some(error.clone());
-                local.candidate_index += 1;
-                local.used_proxy = false;
-            }
         }
 
-        self.step_local_auto_sync::<E>(false)
+        self.step_local_auto_sync::<E>(profile, Some(result), false)
     }
 
     fn run_auto_sync<E: Env + 'static>(
@@ -520,6 +440,18 @@ impl Player {
         deduplicate: bool,
     ) -> Effects {
         let Some(plan) = self.resolve_auto_sync_plan(profile, args.as_ref()) else {
+            if !deduplicate {
+                self.supporter_subtitles.pending_auto_sync = None;
+                if let Some(auto_sync) = self
+                    .supporter_subtitles
+                    .auto_sync
+                    .as_mut()
+                    .filter(|auto_sync| auto_sync.result.is_loading())
+                {
+                    auto_sync.result = Loadable::Ready(empty_summary());
+                    return Effects::none();
+                }
+            }
             return Effects::none().unchanged();
         };
 
@@ -528,6 +460,17 @@ impl Player {
                 self.supporter_subtitles.pending_auto_sync =
                     Some(SupporterSubtitlesAutoSyncPending { args });
                 Effects::none().unchanged()
+            }
+            AutoSyncPlan::Err(context, error) => {
+                self.supporter_subtitles.pending_auto_sync = None;
+                self.supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
+                    request_id: self.supporter_subtitles.next_request_id(),
+                    context,
+                    result: Loadable::Err(error),
+                    args,
+                    mode: AutoSyncMode::Failed,
+                });
+                Effects::none()
             }
             AutoSyncPlan::Remote { context, request } => {
                 if deduplicate
@@ -583,69 +526,53 @@ impl Player {
     ) -> Effects {
         self.supporter_subtitles.pending_auto_sync = None;
         let request_id = self.supporter_subtitles.next_request_id();
-
-        if let Err(error) = supporter_auth_key::<E>(profile) {
-            self.supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
-                request_id,
-                context,
-                result: Loadable::Err(error),
-                args,
-                mode: AutoSyncMode::Local(LocalAutoSync {
-                    references: Vec::new(),
-                    candidates,
-                    candidate_index: 0,
-                    used_proxy: false,
-                    attempt_index: 0,
-                    evaluated_any: false,
-                    last_error: None,
-                }),
-            });
-            return Effects::none();
-        }
-
-        let references = context
-            .embedded_subtitle_signature
-            .as_deref()
-            .and_then(decode_signature);
-        let Some(references) = references else {
-            self.supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
-                request_id,
-                context,
-                result: Loadable::Ready(empty_summary()),
-                args,
-                mode: AutoSyncMode::Local(LocalAutoSync {
-                    references: Vec::new(),
-                    candidates,
-                    candidate_index: 0,
-                    used_proxy: false,
-                    attempt_index: 0,
-                    evaluated_any: false,
-                    last_error: None,
-                }),
-            });
-            return Effects::none();
+        let auth_result = supporter_auth_key::<E>(profile);
+        let references = auth_result
+            .is_ok()
+            .then(|| {
+                context
+                    .embedded_subtitle_signature
+                    .as_deref()
+                    .and_then(decode_signature)
+            })
+            .flatten();
+        let result = match (&auth_result, &references) {
+            (Err(error), _) => Loadable::Err(error.clone()),
+            (Ok(_), None) => {
+                clear_non_open_subtitles_evidence(&mut self.subtitles, profile);
+                Loadable::Ready(empty_summary())
+            }
+            (Ok(_), Some(_)) => Loadable::Loading,
         };
-
+        let is_loading = result.is_loading();
         self.supporter_subtitles.auto_sync = Some(SupporterSubtitlesAutoSync {
             request_id,
             context,
-            result: Loadable::Loading,
+            result,
             args,
             mode: AutoSyncMode::Local(LocalAutoSync {
-                references,
+                references: references.unwrap_or_default(),
                 candidates,
                 candidate_index: 0,
                 used_proxy: false,
-                attempt_index: 0,
                 evaluated_any: false,
                 last_error: None,
             }),
         });
 
-        self.step_local_auto_sync::<E>(true)
+        if is_loading {
+            self.step_local_auto_sync::<E>(profile, None, true)
+        } else {
+            Effects::none()
+        }
     }
 
-    fn step_local_auto_sync<E: Env + 'static>(&mut self, mark_loading_changed: bool) -> Effects {
+    fn step_local_auto_sync<E: Env + 'static>(
+        &mut self,
+        profile: &Profile,
+        mut fetched: Option<&Result<String, CtxError>>,
+        mark_loading_changed: bool,
+    ) -> Effects {
         let Some(auto_sync) = self.supporter_subtitles.auto_sync.as_mut() else {
             return Effects::none().unchanged();
         };
@@ -655,43 +582,58 @@ impl Player {
         };
 
         while let Some(candidate) = local.candidates.get(local.candidate_index) {
-            let inline_cues = if let Some(cues) = candidate.inline_cues.as_deref() {
-                Some(cues.to_vec())
-            } else {
-                candidate.inline_body.as_deref().map(parse_subtitle_cues)
-            };
-
-            if let Some(cues) = inline_cues {
-                local.evaluated_any = true;
-                if let Some(offset_ms) = align_cues(&local.references, &cues) {
-                    let addon = candidate.addon.clone();
-                    apply_local_match(&mut self.subtitles, addon.as_ref(), offset_ms);
-                    auto_sync.result = Loadable::Ready(local_match_summary(offset_ms));
-                    return Effects::none();
+            let cues = if let Some(result) = fetched.take() {
+                let parsed = result.as_ref().ok().map(|body| parse_subtitle_cues(body));
+                if parsed.as_ref().map_or(true, Vec::is_empty) {
+                    if !local.used_proxy {
+                        if let Some(proxy_url) = candidate.url.as_ref().and_then(|url| {
+                            streaming_server_subtitles_vtt_url(
+                                &profile.settings.streaming_server_url,
+                                url,
+                            )
+                        }) {
+                            local.used_proxy = true;
+                            return Effects::one(fetch_local_subtitle::<E>(request_id, &proxy_url))
+                                .unchanged();
+                        }
+                    }
+                    match result {
+                        Ok(_) => local.evaluated_any = true,
+                        Err(error) => local.last_error = Some(error.clone()),
+                    }
+                    local.candidate_index += 1;
+                    local.used_proxy = false;
+                    continue;
                 }
-                local.candidate_index += 1;
-                local.used_proxy = false;
-                continue;
-            }
-
-            if let Some(url) = candidate.url.clone() {
-                local.attempt_index += 1;
-                let effects = Effects::one(fetch_local_subtitle::<E>(
-                    request_id,
-                    local.attempt_index,
-                    &url,
-                ));
+                parsed
+            } else if candidate.inline_cues.is_some() {
+                candidate.inline_cues.clone()
+            } else if let Some(url) = candidate.url.clone() {
+                let effects = Effects::one(fetch_local_subtitle::<E>(request_id, &url));
                 return if mark_loading_changed {
                     effects
                 } else {
                     effects.unchanged()
                 };
+            } else {
+                None
+            };
+
+            if let Some(cues) = cues {
+                local.evaluated_any = true;
+                if let Some(offset_ms) = align_cues(&local.references, &cues) {
+                    let addon = candidate.addon.clone();
+                    apply_local_match(&mut self.subtitles, profile, addon.as_ref(), offset_ms);
+                    auto_sync.result = Loadable::Ready(local_match_summary(offset_ms));
+                    return Effects::none();
+                }
             }
 
             local.candidate_index += 1;
             local.used_proxy = false;
         }
 
+        clear_non_open_subtitles_evidence(&mut self.subtitles, profile);
         auto_sync.result = if local.evaluated_any {
             Loadable::Ready(empty_summary())
         } else if let Some(error) = local.last_error.clone() {
@@ -708,9 +650,11 @@ impl Player {
         args: Option<&SupporterSubtitlesAutoSyncArgs>,
     ) -> Option<AutoSyncPlan> {
         let subtitles_language = auto_sync_language(args);
-        let inline_cues = args.and_then(|args| args.subtitle_cues.clone());
-        let inline_body = args.and_then(|args| args.subtitle_body.clone());
-        let has_inline = inline_cues.is_some() || inline_body.is_some();
+        let inline_cues = args.and_then(|args| {
+            args.subtitle_cues
+                .clone()
+                .or_else(|| args.subtitle_body.as_deref().map(parse_subtitle_cues))
+        });
         let explicit_addon = args.and_then(|args| args.addon_transport_url.as_ref());
         let explicit_id = args
             .and_then(|args| args.subtitle_id.as_deref())
@@ -719,135 +663,67 @@ impl Player {
         let has_explicit_target =
             explicit_addon.is_some() || explicit_id.is_some() || explicit_url.is_some();
 
-        if has_inline {
-            if self.video_params.is_none() {
-                return Some(AutoSyncPlan::Waiting);
-            }
-            let lookup = if has_explicit_target {
-                self.resolve_explicit_subtitle(
-                    explicit_addon,
-                    explicit_id,
-                    explicit_url,
-                    subtitles_language.as_deref(),
-                )
-            } else {
-                self.resolve_active_track_subtitle()
-            };
-            let resolved = match lookup {
-                SubtitleLookup::Loading => return Some(AutoSyncPlan::Waiting),
-                SubtitleLookup::Found(sub) if !is_open_subtitles_base(profile, &sub.base) => {
-                    Some(sub)
-                }
-                _ => None,
-            };
-            return Some(self.build_local_plan(
-                profile,
-                resolved,
-                explicit_url.cloned(),
-                inline_cues,
-                inline_body,
-                subtitles_language,
-            ));
+        if explicit_addon.is_some_and(|url| is_open_subtitles_base(profile, url))
+            || (!has_explicit_target
+                && inline_cues.is_none()
+                && open_subtitles_transport_url(profile).is_some())
+        {
+            return self.resolve_remote_plan(profile, subtitles_language);
         }
 
-        if has_explicit_target {
-            if explicit_addon.is_some_and(|url| is_open_subtitles_base(profile, url)) {
-                return self.resolve_remote_plan(profile, subtitles_language);
-            }
-            match self.resolve_explicit_subtitle(
+        let lookup = if has_explicit_target {
+            self.resolve_explicit_subtitle(
                 explicit_addon,
                 explicit_id,
                 explicit_url,
                 subtitles_language.as_deref(),
-            ) {
-                SubtitleLookup::Found(sub) => {
-                    if is_open_subtitles_base(profile, &sub.base) {
-                        return self.resolve_remote_plan(profile, subtitles_language);
-                    }
-                    if self.video_params.is_none() {
-                        return Some(AutoSyncPlan::Waiting);
-                    }
-                    return Some(self.build_local_plan(
-                        profile,
-                        Some(sub),
-                        None,
-                        None,
-                        None,
-                        subtitles_language,
-                    ));
-                }
-                SubtitleLookup::Loading => return Some(AutoSyncPlan::Waiting),
-                SubtitleLookup::NotFound => {
-                    if let Some(url) = explicit_url {
-                        if self.video_params.is_none() {
-                            return Some(AutoSyncPlan::Waiting);
-                        }
-                        return Some(self.build_local_plan(
-                            profile,
-                            None,
-                            Some(url.clone()),
-                            None,
-                            None,
-                            subtitles_language,
-                        ));
-                    }
-                    return None;
-                }
-            }
-        }
+            )
+        } else if inline_cues.is_none() {
+            self.find_subtitle(
+                |resource| !is_open_subtitles_base(profile, &resource.request.base),
+                |subtitle| language_matches(subtitle, subtitles_language.as_deref()),
+                false,
+            )
+        } else {
+            SubtitleLookup::NotFound
+        };
 
-        match self.resolve_active_track_subtitle() {
-            SubtitleLookup::Found(sub) if !is_open_subtitles_base(profile, &sub.base) => {
-                if self.video_params.is_none() {
-                    return Some(AutoSyncPlan::Waiting);
+        let resolved = match lookup {
+            SubtitleLookup::Loading => return Some(AutoSyncPlan::Waiting),
+            SubtitleLookup::Found(sub) if is_open_subtitles_base(profile, &sub.base) => {
+                if inline_cues.is_none() {
+                    return self.resolve_remote_plan(profile, subtitles_language);
                 }
-                return Some(self.build_local_plan(
-                    profile,
-                    Some(sub),
-                    None,
-                    None,
-                    None,
-                    subtitles_language,
+                None
+            }
+            SubtitleLookup::Found(sub) => Some(sub),
+            SubtitleLookup::Err(error) if inline_cues.is_none() && explicit_url.is_none() => {
+                return Some(AutoSyncPlan::Err(
+                    self.auto_sync_context(explicit_addon.cloned(), None, subtitles_language),
+                    error,
                 ));
             }
-            SubtitleLookup::Loading => return Some(AutoSyncPlan::Waiting),
-            _ => {}
+            SubtitleLookup::Err(_) | SubtitleLookup::NotFound => {
+                if inline_cues.is_none() && explicit_url.is_none() {
+                    return self
+                        .waiting_for_video_params_subtitles()
+                        .then_some(AutoSyncPlan::Waiting);
+                }
+                None
+            }
+        };
+
+        if self.video_params.is_none() {
+            return Some(AutoSyncPlan::Waiting);
         }
 
-        if open_subtitles_transport_url(profile).is_some() {
-            return self.resolve_remote_plan(profile, subtitles_language);
-        }
-
-        match self.resolve_first_non_open_subtitles(profile, subtitles_language.as_deref()) {
-            SubtitleLookup::Found(sub) => {
-                if self.video_params.is_none() {
-                    return Some(AutoSyncPlan::Waiting);
-                }
-                Some(self.build_local_plan(
-                    profile,
-                    Some(sub),
-                    None,
-                    None,
-                    None,
-                    subtitles_language,
-                ))
-            }
-            SubtitleLookup::Loading => Some(AutoSyncPlan::Waiting),
-            SubtitleLookup::NotFound => {
-                if self.video_params.is_none()
-                    && self.subtitles.is_empty()
-                    && self
-                        .selected
-                        .as_ref()
-                        .and_then(|selected| selected.subtitles_path.as_ref())
-                        .is_some()
-                {
-                    Some(AutoSyncPlan::Waiting)
-                } else {
-                    None
-                }
-            }
-        }
+        Some(self.build_local_plan(
+            profile,
+            resolved,
+            explicit_url.cloned(),
+            inline_cues,
+            subtitles_language,
+        ))
     }
 
     fn resolve_remote_plan(
@@ -855,14 +731,65 @@ impl Player {
         profile: &Profile,
         subtitles_language: Option<String>,
     ) -> Option<AutoSyncPlan> {
-        let resource = self.auto_sync_resource(profile)?;
+        let Some(resource) = self.auto_sync_resource(profile) else {
+            return self
+                .waiting_for_video_params_subtitles()
+                .then_some(AutoSyncPlan::Waiting);
+        };
         match resource.content.as_ref() {
             None | Some(Loadable::Loading) => Some(AutoSyncPlan::Waiting),
             Some(Loadable::Ready(_)) if self.video_params.is_none() => Some(AutoSyncPlan::Waiting),
             Some(Loadable::Ready(_)) => self
                 .auto_sync_request(profile, subtitles_language)
                 .map(|(context, request)| AutoSyncPlan::Remote { context, request }),
-            Some(Loadable::Err(_)) => None,
+            Some(Loadable::Err(error)) => Some(AutoSyncPlan::Err(
+                self.auto_sync_context(
+                    Some(resource.request.base.clone()),
+                    Some(ResourcePath::without_extra(
+                        &resource.request.path.resource,
+                        &resource.request.path.r#type,
+                        &resource.request.path.id,
+                    )),
+                    subtitles_language,
+                ),
+                resource_error_to_ctx_error(error),
+            )),
+        }
+    }
+
+    fn waiting_for_video_params_subtitles(&self) -> bool {
+        self.video_params.is_none()
+            && self
+                .selected
+                .as_ref()
+                .and_then(|selected| selected.subtitles_path.as_ref())
+                .is_some()
+    }
+
+    fn auto_sync_context(
+        &self,
+        base: Option<Url>,
+        path: Option<ResourcePath>,
+        subtitles_language: Option<String>,
+    ) -> SupporterSubtitlesAutoSyncContext {
+        SupporterSubtitlesAutoSyncContext {
+            base,
+            path,
+            video_fps_milli: self
+                .video_params
+                .as_ref()
+                .and_then(|params| params.fps_milli)
+                .filter(|fps_milli| *fps_milli > 0),
+            video_duration_ms: self
+                .library_item
+                .as_ref()
+                .map(|library_item| library_item.state.duration)
+                .filter(|duration_ms| *duration_ms > 0),
+            subtitles_language,
+            embedded_subtitle_signature: self
+                .video_params
+                .as_ref()
+                .and_then(|params| params.embedded_subtitle_signature.clone()),
         }
     }
 
@@ -872,28 +799,12 @@ impl Player {
         resolved: Option<ResolvedAddonSubtitle>,
         fallback_url: Option<Url>,
         inline_cues: Option<Vec<(u64, u64)>>,
-        inline_body: Option<String>,
         subtitles_language: Option<String>,
     ) -> AutoSyncPlan {
-        let video_fps_milli = self
-            .video_params
-            .as_ref()
-            .and_then(|params| params.fps_milli)
-            .filter(|fps_milli| *fps_milli > 0);
-        let video_duration_ms = self
-            .library_item
-            .as_ref()
-            .map(|library_item| library_item.state.duration)
-            .filter(|duration_ms| *duration_ms > 0);
-        let embedded_subtitle_signature = self
-            .video_params
-            .as_ref()
-            .and_then(|params| params.embedded_subtitle_signature.clone());
-
         let (base, path, active_candidate) = match &resolved {
             Some(sub) => (
-                sub.base.clone(),
-                sub.path.clone(),
+                Some(sub.base.clone()),
+                Some(sub.path.clone()),
                 LocalCandidate {
                     addon: Some(LocalAddonTarget {
                         base: sub.base.clone(),
@@ -902,32 +813,22 @@ impl Player {
                     }),
                     url: Some(sub.url.clone()),
                     inline_cues,
-                    inline_body,
                 },
             ),
-            None => {
-                let base = fallback_url
-                    .clone()
-                    .unwrap_or_else(|| Url::parse("local://subtitles").expect("local url"));
-                let path = self
-                    .selected
+            None => (
+                fallback_url.clone(),
+                self.selected
                     .as_ref()
                     .and_then(|selected| selected.subtitles_path.as_ref())
-                    .map(|path| ResourcePath::without_extra(&path.resource, &path.r#type, &path.id))
-                    .unwrap_or_else(|| {
-                        ResourcePath::without_extra(SUBTITLES_RESOURCE_NAME, "local", "local")
-                    });
-                (
-                    base,
-                    path,
-                    LocalCandidate {
-                        addon: None,
-                        url: fallback_url,
-                        inline_cues,
-                        inline_body,
-                    },
-                )
-            }
+                    .map(|path| {
+                        ResourcePath::without_extra(&path.resource, &path.r#type, &path.id)
+                    }),
+                LocalCandidate {
+                    addon: None,
+                    url: fallback_url,
+                    inline_cues,
+                },
+            ),
         };
 
         let mut candidates = vec![active_candidate];
@@ -935,17 +836,8 @@ impl Player {
             candidates.extend(self.same_language_fallback_candidates(profile, active));
         }
 
-        let context = SupporterSubtitlesAutoSyncContext {
-            base,
-            path,
-            video_fps_milli,
-            video_duration_ms,
-            subtitles_language,
-            embedded_subtitle_signature,
-        };
-
         AutoSyncPlan::Local {
-            context,
+            context: self.auto_sync_context(base, path, subtitles_language),
             candidates,
         }
     }
@@ -959,95 +851,62 @@ impl Player {
             return Vec::new();
         }
 
-        let mut seen_ids = HashSet::new();
-        seen_ids.insert((active.base.clone(), active.id.clone()));
-        let mut seen_urls = HashSet::new();
-        seen_urls.insert(active.url.clone());
+        let same_addon = self
+            .subtitles
+            .get(active.resource_index)
+            .into_iter()
+            .flat_map(|resource| {
+                let subtitles = resource
+                    .content
+                    .as_ref()
+                    .and_then(Loadable::ready)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                (active.subtitle_index + 1..subtitles.len())
+                    .chain(0..active.subtitle_index)
+                    .map(move |index| (resource, &subtitles[index]))
+            });
 
-        let mut fallbacks = Vec::with_capacity(SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES);
+        let other_addons = self
+            .subtitles
+            .iter()
+            .enumerate()
+            .filter(|(index, resource)| {
+                *index != active.resource_index
+                    && !is_open_subtitles_base(profile, &resource.request.base)
+            })
+            .flat_map(|(_, resource)| {
+                resource
+                    .content
+                    .as_ref()
+                    .and_then(Loadable::ready)
+                    .into_iter()
+                    .flatten()
+                    .map(move |subtitle| (resource, subtitle))
+            });
 
-        if let Some(resource) = self.subtitles.get(active.resource_index) {
-            if let Some(Loadable::Ready(subtitles)) = resource.content.as_ref() {
-                let path = ResourcePath::without_extra(
-                    &resource.request.path.resource,
-                    &resource.request.path.r#type,
-                    &resource.request.path.id,
-                );
-                let ordered =
-                    (active.subtitle_index + 1..subtitles.len()).chain(0..active.subtitle_index);
-                for index in ordered {
-                    if fallbacks.len() >= SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES {
-                        break;
-                    }
-                    let subtitle = &subtitles[index];
-                    if !subtitle.lang.eq_ignore_ascii_case(&active.lang) {
-                        continue;
-                    }
-                    if seen_ids.contains(&(resource.request.base.clone(), subtitle.id.clone()))
-                        || seen_urls.contains(&subtitle.url)
-                    {
-                        continue;
-                    }
-                    seen_ids.insert((resource.request.base.clone(), subtitle.id.clone()));
-                    seen_urls.insert(subtitle.url.clone());
-                    fallbacks.push(LocalCandidate {
-                        addon: Some(LocalAddonTarget {
-                            base: resource.request.base.clone(),
-                            path: path.clone(),
-                            subtitle_id: subtitle.id.clone(),
-                        }),
-                        url: Some(subtitle.url.clone()),
-                        inline_cues: None,
-                        inline_body: None,
-                    });
-                }
-            }
-        }
-
-        if fallbacks.len() < SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES {
-            for (resource_index, resource) in self.subtitles.iter().enumerate() {
-                if resource_index == active.resource_index
-                    || is_open_subtitles_base(profile, &resource.request.base)
-                {
-                    continue;
-                }
-                let Some(Loadable::Ready(subtitles)) = resource.content.as_ref() else {
-                    continue;
-                };
-                let path = ResourcePath::without_extra(
-                    &resource.request.path.resource,
-                    &resource.request.path.r#type,
-                    &resource.request.path.id,
-                );
-                for subtitle in subtitles {
-                    if fallbacks.len() >= SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES {
-                        return fallbacks;
-                    }
-                    if !subtitle.lang.eq_ignore_ascii_case(&active.lang) {
-                        continue;
-                    }
-                    if seen_ids.contains(&(resource.request.base.clone(), subtitle.id.clone()))
-                        || seen_urls.contains(&subtitle.url)
-                    {
-                        continue;
-                    }
-                    seen_ids.insert((resource.request.base.clone(), subtitle.id.clone()));
-                    seen_urls.insert(subtitle.url.clone());
-                    fallbacks.push(LocalCandidate {
-                        addon: Some(LocalAddonTarget {
-                            base: resource.request.base.clone(),
-                            path: path.clone(),
-                            subtitle_id: subtitle.id.clone(),
-                        }),
-                        url: Some(subtitle.url.clone()),
-                        inline_cues: None,
-                        inline_body: None,
-                    });
-                }
-            }
-        }
-
-        fallbacks
+        let mut seen_urls = HashSet::from([active.url.as_str()]);
+        same_addon
+            .chain(other_addons)
+            .filter(|(_, subtitle)| {
+                subtitle.lang.eq_ignore_ascii_case(&active.lang)
+                    && seen_urls.insert(subtitle.url.as_str())
+            })
+            .take(SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES)
+            .map(|(resource, subtitle)| LocalCandidate {
+                addon: Some(LocalAddonTarget {
+                    base: resource.request.base.clone(),
+                    path: ResourcePath::without_extra(
+                        &resource.request.path.resource,
+                        &resource.request.path.r#type,
+                        &resource.request.path.id,
+                    ),
+                    subtitle_id: subtitle.id.clone(),
+                }),
+                url: Some(subtitle.url.clone()),
+                inline_cues: None,
+            })
+            .collect()
     }
 
     fn resolve_explicit_subtitle(
@@ -1057,204 +916,94 @@ impl Player {
         subtitle_url: Option<&Url>,
         language: Option<&str>,
     ) -> SubtitleLookup {
+        let addon_matches = |resource: &ResourceLoadable<Vec<Subtitles>>| {
+            addon_url.map_or(true, |url| resource.request.base == *url)
+        };
         if let Some(id) = subtitle_id {
-            match self.resolve_subtitle_by_id(addon_url, id) {
+            match self.find_subtitle(
+                addon_matches,
+                |subtitle| subtitle.id == id,
+                addon_url.is_none(),
+            ) {
                 SubtitleLookup::NotFound => {}
                 lookup => return lookup,
             }
         }
         if let Some(url) = subtitle_url {
-            match self.resolve_subtitle_by_url(addon_url, url) {
+            match self.find_subtitle(addon_matches, |subtitle| subtitle.url == *url, false) {
                 SubtitleLookup::NotFound => {}
                 lookup => return lookup,
             }
         }
-        if let Some(addon_url) = addon_url {
-            if subtitle_id.is_none() && subtitle_url.is_none() {
-                return self.resolve_first_in_addon(addon_url, language);
-            }
+        if addon_url.is_some() && subtitle_id.is_none() && subtitle_url.is_none() {
+            return self.find_subtitle(
+                addon_matches,
+                |subtitle| language_matches(subtitle, language),
+                false,
+            );
         }
         SubtitleLookup::NotFound
     }
 
-    fn resolve_active_track_subtitle(&self) -> SubtitleLookup {
-        let Some(track) = self
-            .stream_state
-            .as_ref()
-            .and_then(|state| state.subtitle_track.as_ref())
-            .filter(|track| !track.embedded && !track.id.is_empty())
-        else {
-            return SubtitleLookup::NotFound;
-        };
-
-        self.resolve_subtitle_by_id(None, &track.id)
-    }
-
-    fn resolve_subtitle_by_id(&self, addon_url: Option<&Url>, id: &str) -> SubtitleLookup {
-        for (resource_index, resource) in self.subtitles.iter().enumerate() {
-            if addon_url.is_some_and(|url| *url != resource.request.base) {
-                continue;
-            }
-            if let Some(position) = id
-                .strip_prefix(resource.request.base.as_str())
-                .and_then(|rest| rest.strip_prefix('_'))
-                .and_then(|suffix| suffix.parse::<usize>().ok())
-            {
-                match resource.content.as_ref() {
-                    None | Some(Loadable::Loading) => return SubtitleLookup::Loading,
-                    Some(Loadable::Ready(subtitles)) => {
-                        if let Some(subtitle) = subtitles.get(position) {
-                            return SubtitleLookup::Found(resolved_subtitle(
-                                resource_index,
-                                position,
-                                resource,
-                                subtitle,
-                            ));
-                        }
-                    }
-                    Some(Loadable::Err(_)) => {}
-                }
-            }
-        }
-
-        let mut saw_loading = false;
-        for (resource_index, resource) in self.subtitles.iter().enumerate() {
-            if addon_url.is_some_and(|url| *url != resource.request.base) {
-                continue;
-            }
-            match resource.content.as_ref() {
-                Some(Loadable::Ready(subtitles)) => {
-                    if let Some((subtitle_index, subtitle)) = subtitles
-                        .iter()
-                        .enumerate()
-                        .find(|(_, subtitle)| subtitle.id == id)
-                    {
-                        return SubtitleLookup::Found(resolved_subtitle(
-                            resource_index,
-                            subtitle_index,
-                            resource,
-                            subtitle,
-                        ));
-                    }
-                }
-                None | Some(Loadable::Loading) => saw_loading = true,
-                Some(Loadable::Err(_)) => {}
-            }
-        }
-
-        if saw_loading {
-            SubtitleLookup::Loading
-        } else {
-            SubtitleLookup::NotFound
-        }
-    }
-
-    fn resolve_subtitle_by_url(&self, addon_url: Option<&Url>, url: &Url) -> SubtitleLookup {
-        let mut saw_loading = false;
-        for (resource_index, resource) in self.subtitles.iter().enumerate() {
-            if addon_url.is_some_and(|addon_url| *addon_url != resource.request.base) {
-                continue;
-            }
-            match resource.content.as_ref() {
-                Some(Loadable::Ready(subtitles)) => {
-                    if let Some((subtitle_index, subtitle)) = subtitles
-                        .iter()
-                        .enumerate()
-                        .find(|(_, subtitle)| subtitle.url == *url)
-                    {
-                        return SubtitleLookup::Found(resolved_subtitle(
-                            resource_index,
-                            subtitle_index,
-                            resource,
-                            subtitle,
-                        ));
-                    }
-                }
-                None | Some(Loadable::Loading) => saw_loading = true,
-                Some(Loadable::Err(_)) => {}
-            }
-        }
-
-        if saw_loading {
-            SubtitleLookup::Loading
-        } else {
-            SubtitleLookup::NotFound
-        }
-    }
-
-    fn resolve_first_in_addon(&self, addon_url: &Url, language: Option<&str>) -> SubtitleLookup {
-        let mut saw_loading = false;
-        for (resource_index, resource) in self.subtitles.iter().enumerate() {
-            if resource.request.base != *addon_url {
-                continue;
-            }
-            match resource.content.as_ref() {
-                Some(Loadable::Ready(subtitles)) => {
-                    let subtitle = match language {
-                        Some(language) => subtitles
-                            .iter()
-                            .enumerate()
-                            .find(|(_, subtitle)| subtitle.lang.eq_ignore_ascii_case(language)),
-                        None => subtitles.first().map(|subtitle| (0, subtitle)),
-                    };
-                    if let Some((subtitle_index, subtitle)) = subtitle {
-                        return SubtitleLookup::Found(resolved_subtitle(
-                            resource_index,
-                            subtitle_index,
-                            resource,
-                            subtitle,
-                        ));
-                    }
-                }
-                None | Some(Loadable::Loading) => saw_loading = true,
-                Some(Loadable::Err(_)) => {}
-            }
-        }
-
-        if saw_loading {
-            SubtitleLookup::Loading
-        } else {
-            SubtitleLookup::NotFound
-        }
-    }
-
-    fn resolve_first_non_open_subtitles(
+    fn find_subtitle(
         &self,
-        profile: &Profile,
-        language: Option<&str>,
+        resource_filter: impl Fn(&ResourceLoadable<Vec<Subtitles>>) -> bool,
+        subtitle_filter: impl Fn(&Subtitles) -> bool,
+        require_unique: bool,
     ) -> SubtitleLookup {
+        let mut found = None;
         let mut saw_loading = false;
+        let mut saw_ready = false;
+        let mut first_error = None;
         for (resource_index, resource) in self.subtitles.iter().enumerate() {
-            if is_open_subtitles_base(profile, &resource.request.base) {
+            if !resource_filter(resource) {
                 continue;
             }
             match resource.content.as_ref() {
                 Some(Loadable::Ready(subtitles)) => {
-                    let subtitle = match language {
-                        Some(language) => subtitles
-                            .iter()
-                            .enumerate()
-                            .find(|(_, subtitle)| subtitle.lang.eq_ignore_ascii_case(language)),
-                        None => subtitles.first().map(|subtitle| (0, subtitle)),
-                    };
-                    if let Some((subtitle_index, subtitle)) = subtitle {
-                        return SubtitleLookup::Found(resolved_subtitle(
+                    saw_ready = true;
+                    for (subtitle_index, subtitle) in subtitles.iter().enumerate() {
+                        if !subtitle_filter(subtitle) {
+                            continue;
+                        }
+                        let resolved = ResolvedAddonSubtitle {
                             resource_index,
                             subtitle_index,
-                            resource,
-                            subtitle,
-                        ));
+                            base: resource.request.base.clone(),
+                            path: ResourcePath::without_extra(
+                                &resource.request.path.resource,
+                                &resource.request.path.r#type,
+                                &resource.request.path.id,
+                            ),
+                            id: subtitle.id.clone(),
+                            lang: subtitle.lang.clone(),
+                            url: subtitle.url.clone(),
+                        };
+                        if !require_unique {
+                            return SubtitleLookup::Found(resolved);
+                        }
+                        if found.is_some() {
+                            return SubtitleLookup::NotFound;
+                        }
+                        found = Some(resolved);
                     }
                 }
                 None | Some(Loadable::Loading) => saw_loading = true,
-                Some(Loadable::Err(_)) => {}
+                Some(Loadable::Err(error)) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
             }
         }
 
-        if saw_loading {
-            SubtitleLookup::Loading
-        } else {
-            SubtitleLookup::NotFound
+        match (found, saw_loading) {
+            (Some(resolved), false) => SubtitleLookup::Found(resolved),
+            (_, true) => SubtitleLookup::Loading,
+            (None, false) => match first_error.filter(|_| !saw_ready) {
+                Some(error) => SubtitleLookup::Err(resource_error_to_ctx_error(error)),
+                None => SubtitleLookup::NotFound,
+            },
         }
     }
 
@@ -1272,17 +1021,19 @@ impl Player {
         profile: &Profile,
         subtitles_language: Option<String>,
     ) -> Option<(SupporterSubtitlesAutoSyncContext, ResourceRequest)> {
-        let video_params = self.video_params.as_ref()?;
+        self.video_params.as_ref()?;
         let resource = self
             .auto_sync_resource(profile)
             .filter(|resource| matches!(resource.content, Some(Loadable::Ready(_))))?;
-        let video_fps_milli = video_params.fps_milli.filter(|fps_milli| *fps_milli > 0);
-        let video_duration_ms = self
-            .library_item
-            .as_ref()
-            .map(|library_item| library_item.state.duration)
-            .filter(|duration_ms| *duration_ms > 0);
-        let embedded_subtitle_signature = video_params.embedded_subtitle_signature.clone();
+        let context = self.auto_sync_context(
+            Some(resource.request.base.clone()),
+            Some(ResourcePath::without_extra(
+                &resource.request.path.resource,
+                &resource.request.path.r#type,
+                &resource.request.path.id,
+            )),
+            subtitles_language,
+        );
 
         let mut request = resource.request.clone();
         for (name, value) in [
@@ -1290,33 +1041,25 @@ impl Player {
             ("populateGroupsUpToSeconds", Some("5".to_owned())),
             (
                 "videoFpsMilli",
-                video_fps_milli.map(|fps_milli| fps_milli.to_string()),
+                context
+                    .video_fps_milli
+                    .map(|fps_milli| fps_milli.to_string()),
             ),
             (
                 "videoDurationMs",
-                video_duration_ms.map(|duration_ms| duration_ms.to_string()),
+                context
+                    .video_duration_ms
+                    .map(|duration_ms| duration_ms.to_string()),
             ),
             ("subtitlesLanguage", None),
             (
                 "embeddedSubtitleSignature",
-                embedded_subtitle_signature.clone(),
+                context.embedded_subtitle_signature.clone(),
             ),
             ("authKey", None),
         ] {
             replace_extra(&mut request.path.extra, name, value);
         }
-        let context = SupporterSubtitlesAutoSyncContext {
-            base: request.base.clone(),
-            path: ResourcePath::without_extra(
-                &request.path.resource,
-                &request.path.r#type,
-                &request.path.id,
-            ),
-            video_fps_milli,
-            video_duration_ms,
-            subtitles_language,
-            embedded_subtitle_signature,
-        };
 
         Some((context, request))
     }
@@ -1334,24 +1077,16 @@ fn is_open_subtitles_base(profile: &Profile, base: &Url) -> bool {
     open_subtitles_transport_url(profile) == Some(base)
 }
 
-fn resolved_subtitle(
-    resource_index: usize,
-    subtitle_index: usize,
-    resource: &ResourceLoadable<Vec<Subtitles>>,
-    subtitle: &Subtitles,
-) -> ResolvedAddonSubtitle {
-    ResolvedAddonSubtitle {
-        resource_index,
-        subtitle_index,
-        base: resource.request.base.clone(),
-        path: ResourcePath::without_extra(
-            &resource.request.path.resource,
-            &resource.request.path.r#type,
-            &resource.request.path.id,
-        ),
-        id: subtitle.id.clone(),
-        lang: subtitle.lang.clone(),
-        url: subtitle.url.clone(),
+fn language_matches(subtitle: &Subtitles, language: Option<&str>) -> bool {
+    language.map_or(true, |language| {
+        subtitle.lang.eq_ignore_ascii_case(language)
+    })
+}
+
+fn resource_error_to_ctx_error(error: &ResourceError) -> CtxError {
+    match error {
+        ResourceError::Env(error) => CtxError::from(error.clone()),
+        error => CtxError::from(EnvError::AddonTransport(error.to_string())),
     }
 }
 
@@ -1373,10 +1108,11 @@ fn local_match_summary(offset_ms: i64) -> SupporterSubtitlesAutoSyncSummary {
 
 fn apply_local_match(
     subtitles: &mut [ResourceLoadable<Vec<Subtitles>>],
+    profile: &Profile,
     addon: Option<&LocalAddonTarget>,
     offset_ms: i64,
 ) {
-    clear_evidence(subtitles);
+    clear_non_open_subtitles_evidence(subtitles, profile);
     let Some(target) = addon else {
         return;
     };
@@ -1449,8 +1185,25 @@ fn replace_extra(extra: &mut Vec<ExtraValue>, name: &str, value: Option<String>)
 }
 
 fn clear_evidence(subtitles: &mut [ResourceLoadable<Vec<Subtitles>>]) -> bool {
+    clear_evidence_where(subtitles, |_| true)
+}
+
+fn clear_non_open_subtitles_evidence(
+    subtitles: &mut [ResourceLoadable<Vec<Subtitles>>],
+    profile: &Profile,
+) -> bool {
+    let os_base = open_subtitles_transport_url(profile);
+    clear_evidence_where(subtitles, |resource| {
+        Some(&resource.request.base) != os_base
+    })
+}
+
+fn clear_evidence_where(
+    subtitles: &mut [ResourceLoadable<Vec<Subtitles>>],
+    predicate: impl Fn(&ResourceLoadable<Vec<Subtitles>>) -> bool,
+) -> bool {
     let mut changed = false;
-    for resource in subtitles {
+    for resource in subtitles.iter_mut().filter(|resource| predicate(resource)) {
         if let Some(Loadable::Ready(subtitles)) = &mut resource.content {
             for subtitle in subtitles {
                 changed |= subtitle.sub_group.take().is_some();
@@ -1527,10 +1280,9 @@ fn evidence_summary(
     let mut counted_ids = HashSet::new();
     let mut summary = empty_summary();
     for subtitle in evidence {
-        let language_matches = subtitles_language.map_or(true, |language| {
-            subtitle.lang.eq_ignore_ascii_case(language)
-        });
-        if !counted_ids.insert(subtitle.id.as_str()) || !language_matches {
+        if !counted_ids.insert(subtitle.id.as_str())
+            || !language_matches(subtitle, subtitles_language)
+        {
             continue;
         }
 
@@ -1544,20 +1296,14 @@ fn evidence_summary(
     summary
 }
 
-fn fetch_local_subtitle<E: Env + 'static>(
-    request_id: u64,
-    attempt_index: usize,
-    url: &Url,
-) -> Effect {
+fn fetch_local_subtitle<E: Env + 'static>(request_id: u64, url: &Url) -> Effect {
     match Request::get(url.as_str()).body(()) {
         Ok(request) => EffectFuture::Concurrent(
             E::fetch_text(request)
                 .map_err(CtxError::from)
                 .map(move |result| {
                     Msg::Internal(Internal::SupporterSubtitlesLocalFetchResult(
-                        request_id,
-                        attempt_index,
-                        result,
+                        request_id, result,
                     ))
                 })
                 .boxed_env(),
@@ -1566,7 +1312,6 @@ fn fetch_local_subtitle<E: Env + 'static>(
         Err(error) => Effect::Msg(Box::new(Msg::Internal(
             Internal::SupporterSubtitlesLocalFetchResult(
                 request_id,
-                attempt_index,
                 Err(CtxError::from(EnvError::Fetch(error.to_string()))),
             ),
         ))),

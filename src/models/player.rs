@@ -1196,16 +1196,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 auth_key,
                 result,
             ),
-            Msg::Internal(Internal::SupporterSubtitlesLocalFetchResult(
-                request_id,
-                attempt_index,
-                result,
-            )) => self.auto_sync_local_fetch_result::<E>(
-                &ctx.profile,
-                *request_id,
-                *attempt_index,
-                result,
-            ),
+            Msg::Internal(Internal::SupporterSubtitlesLocalFetchResult(request_id, result)) => {
+                self.auto_sync_local_fetch_result::<E>(&ctx.profile, *request_id, result)
+            }
             Msg::Internal(Internal::GetVideoInfoResult(_request, result)) => {
                 let video_info_next = match result.to_owned() {
                     Ok(response) => Loadable::Ready(response),
