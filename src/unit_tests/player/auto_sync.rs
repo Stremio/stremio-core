@@ -1,4 +1,4 @@
-use std::{any::Any, io::Write};
+use std::{any::Any, fmt::Write as _, io::Write};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::Duration;
@@ -12,10 +12,7 @@ use crate::{
     models::{
         common::Loadable,
         ctx::{Ctx, CtxError, OtherError},
-        player::{
-            subtitle_alignment::{align_cues, decode_signature, parse_subtitle_cues},
-            Player, Selected, SupporterSubtitlesAutoSyncSummary,
-        },
+        player::{Player, Selected, SupporterSubtitlesAutoSyncSummary},
     },
     runtime::{
         msg::{Action, ActionLoad, ActionPlayer},
@@ -34,10 +31,18 @@ use crate::{
         },
         streams::{StreamItemState, SubtitleTrack},
     },
-    unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, REQUESTS},
+    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS},
 };
 
 type Response = TryEnvFuture<Box<dyn Any + Send>>;
+type TestRuntime = Runtime<TestEnv, TestModel>;
+
+const OS_MANIFEST: &str = "https://opensubtitles.example/manifest.json";
+const COMMUNITY_MANIFEST: &str = "https://community.example/manifest.json";
+const ADDON_A_MANIFEST: &str = "https://addon-a.example/manifest.json";
+const ADDON_B_MANIFEST: &str = "https://addon-b.example/manifest.json";
+const PROXY_C2_URL: &str =
+    "http://127.0.0.1:11470/subtitles.vtt?from=https%3A%2F%2Fcommunity.example%2Fc2.srt";
 
 #[derive(Model, Default, Clone, Debug)]
 #[model(TestEnv)]
@@ -46,21 +51,44 @@ struct TestModel {
     player: Player,
 }
 
-fn subtitle(id: &str, sub_group: Option<u32>, sub_group_offset: Option<i64>) -> Subtitles {
+fn sub_item(id: &str, lang: &str, url: &str) -> Subtitles {
     Subtitles {
         id: id.to_owned(),
-        lang: "eng".to_owned(),
-        url: format!("https://subtitles.example/{id}.srt")
-            .parse()
-            .unwrap(),
+        lang: lang.to_owned(),
+        url: url.parse().unwrap(),
+        ..Default::default()
+    }
+}
+
+fn subtitle(id: &str, sub_group: Option<u32>, sub_group_offset: Option<i64>) -> Subtitles {
+    Subtitles {
         sub_group,
         sub_group_offset,
-        ..Default::default()
+        ..sub_item(id, "eng", &format!("https://subtitles.example/{id}.srt"))
+    }
+}
+
+fn host_subs(host: &str, items: &[(&str, &str)]) -> Vec<Subtitles> {
+    items
+        .iter()
+        .map(|&(id, lang)| sub_item(id, lang, &format!("https://{host}/{id}.srt")))
+        .collect()
+}
+
+fn tagged(sub: Subtitles, offset_ms: i64) -> Subtitles {
+    Subtitles {
+        sub_group: Some(0),
+        sub_group_offset: Some(offset_ms),
+        ..sub
     }
 }
 
 fn respond<T: Send + 'static>(response: T) -> Response {
     future::ok(Box::new(response) as Box<dyn Any + Send>).boxed_env()
+}
+
+fn fetch_err(message: &str) -> Response {
+    future::err(EnvError::Fetch(message.to_owned())).boxed_env()
 }
 
 fn evidence() -> Response {
@@ -75,27 +103,35 @@ fn evidence() -> Response {
 }
 
 fn rejection() -> Response {
-    future::err(EnvError::Fetch(
-        "Unexpected HTTP status code 401".to_owned(),
-    ))
-    .boxed_env()
+    fetch_err("Unexpected HTTP status code 401")
 }
 
-fn runtime(premium: bool, subsync: fn() -> Response) -> (Runtime<TestEnv, TestModel>, impl Sized) {
-    *FETCH_HANDLER.write().unwrap() = Box::new(move |request| match request.url.as_str() {
-        "https://opensubtitles.example/subsync" => subsync(),
-        url if url.ends_with("/supporterToken") => respond(APIResult::Ok(SupporterTokenResponse {
-            token: "token".to_owned(),
-            expires_in: 600,
-        })),
-        url if url.starts_with("https://opensubtitles.example/subtitles/") => {
-            respond(ResourceResponse::Subtitles {
-                subtitles: vec![subtitle("1", None, None), subtitle("2", None, None)],
-            })
-        }
-        _ => default_fetch_handler(request),
-    });
+fn addon(id: &str, transport_url: &str, official: bool) -> Descriptor {
+    Descriptor {
+        transport_url: transport_url.parse().unwrap(),
+        manifest: Manifest {
+            id: id.to_owned(),
+            types: vec!["movie".to_owned()],
+            resources: vec![ManifestResource::Short(SUBTITLES_RESOURCE_NAME.to_owned())],
+            ..Default::default()
+        },
+        flags: DescriptorFlags {
+            official,
+            ..Default::default()
+        },
+    }
+}
 
+fn runtime_with<F>(
+    premium: bool,
+    addons: Vec<Descriptor>,
+    with_meta: bool,
+    handler: F,
+) -> (TestRuntime, impl Sized)
+where
+    F: Fn(Request) -> Response + Send + Sync + 'static,
+{
+    *FETCH_HANDLER.write().unwrap() = Box::new(handler);
     let mut model = TestModel::default();
     model.ctx.profile.auth = Some(Auth {
         key: AuthKey("auth-key".to_owned()),
@@ -104,22 +140,14 @@ fn runtime(premium: bool, subsync: fn() -> Response) -> (Runtime<TestEnv, TestMo
             ..Default::default()
         },
     });
-    model.ctx.profile.addons = vec![Descriptor {
-        transport_url: "https://opensubtitles.example/manifest.json"
-            .parse()
-            .unwrap(),
-        manifest: Manifest {
-            id: OPEN_SUBTITLES_ADDON_ID.to_owned(),
-            types: vec!["movie".to_owned()],
-            resources: vec![ManifestResource::Short(SUBTITLES_RESOURCE_NAME.to_owned())],
-            ..Default::default()
-        },
-        flags: DescriptorFlags {
-            official: true,
-            ..Default::default()
-        },
-    }];
+    model.ctx.profile.addons = addons;
     let (runtime, rx) = Runtime::<TestEnv, _>::new(model, vec![], 1000);
+    let req = |url: &str, res| {
+        ResourceRequest::new(
+            url.parse().unwrap(),
+            ResourcePath::without_extra(res, "movie", "tt1234567"),
+        )
+    };
     dispatch(
         &runtime,
         Action::Load(ActionLoad::Player(Box::new(Selected {
@@ -136,8 +164,10 @@ fn runtime(premium: bool, subsync: fn() -> Response) -> (Runtime<TestEnv, TestMo
                     ..Default::default()
                 },
             },
-            stream_request: None,
-            meta_request: None,
+            stream_request: with_meta
+                .then(|| req("https://streams.example/manifest.json", "stream")),
+            meta_request: with_meta
+                .then(|| req("https://cinemeta.example/manifest.json", META_RESOURCE_NAME)),
             subtitles_path: Some(ResourcePath::without_extra(
                 SUBTITLES_RESOURCE_NAME,
                 "movie",
@@ -145,11 +175,66 @@ fn runtime(premium: bool, subsync: fn() -> Response) -> (Runtime<TestEnv, TestMo
             )),
         }))),
     );
-
     (runtime, rx)
 }
 
-fn dispatch(runtime: &Runtime<TestEnv, TestModel>, action: Action) {
+fn subtitles_handler(
+    lists: Vec<(&'static str, Vec<Subtitles>)>,
+    texts: Vec<(&'static str, Result<String, &'static str>)>,
+) -> impl Fn(Request) -> Response + Send + Sync + 'static {
+    move |request| {
+        if let Some((_, subtitles)) = lists.iter().find(|(p, _)| request.url.starts_with(p)) {
+            return respond(ResourceResponse::Subtitles {
+                subtitles: subtitles.clone(),
+            });
+        }
+        if let Some((_, body)) = texts.iter().find(|(u, _)| request.url.starts_with(u)) {
+            return match body {
+                Ok(text) => respond(text.clone()),
+                Err(error) => fetch_err(error),
+            };
+        }
+        default_fetch_handler(request)
+    }
+}
+
+fn community_runtime(
+    premium: bool,
+    subs: Vec<Subtitles>,
+    texts: Vec<(&'static str, Result<String, &'static str>)>,
+) -> (TestRuntime, impl Sized) {
+    runtime_with(
+        premium,
+        vec![addon("org.community.subs", COMMUNITY_MANIFEST, false)],
+        false,
+        subtitles_handler(vec![("https://community.example/subtitles/", subs)], texts),
+    )
+}
+
+fn runtime(premium: bool, subsync: fn() -> Response) -> (TestRuntime, impl Sized) {
+    runtime_with(
+        premium,
+        vec![addon(OPEN_SUBTITLES_ADDON_ID, OS_MANIFEST, true)],
+        false,
+        move |request| match request.url.as_str() {
+            "https://opensubtitles.example/subsync" => subsync(),
+            url if url.ends_with("/supporterToken") => {
+                respond(APIResult::Ok(SupporterTokenResponse {
+                    token: "token".to_owned(),
+                    expires_in: 600,
+                }))
+            }
+            url if url.starts_with("https://opensubtitles.example/subtitles/") => {
+                respond(ResourceResponse::Subtitles {
+                    subtitles: vec![subtitle("1", None, None), subtitle("2", None, None)],
+                })
+            }
+            _ => default_fetch_handler(request),
+        },
+    )
+}
+
+fn dispatch(runtime: &TestRuntime, action: Action) {
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
             field: None,
@@ -158,7 +243,7 @@ fn dispatch(runtime: &Runtime<TestEnv, TestModel>, action: Action) {
     });
 }
 
-fn change_video_params(runtime: &Runtime<TestEnv, TestModel>, hash: &str) {
+fn set_video_params(runtime: &TestRuntime, hash: &str, signature: Option<String>) {
     dispatch(
         runtime,
         Action::Player(ActionPlayer::VideoParamsChanged {
@@ -167,19 +252,69 @@ fn change_video_params(runtime: &Runtime<TestEnv, TestModel>, hash: &str) {
                 size: Some(1024),
                 filename: Some("film.mp4".to_owned()),
                 fps_milli: Some(23_976),
-                embedded_subtitle_signature: Some("v1.Abc_-01".to_owned()),
+                embedded_subtitle_signature: signature,
             }),
         }),
     );
 }
 
-fn press_auto_sync(runtime: &Runtime<TestEnv, TestModel>, args: Option<Value>) {
+fn change_video_params(runtime: &TestRuntime, hash: &str) {
+    set_video_params(runtime, hash, Some("v1.Abc_-01".to_owned()));
+}
+
+fn press_auto_sync(runtime: &TestRuntime, args: Option<Value>) {
     let mut action = json!({ "action": "SupporterSubtitlesAutoSync" });
     if let Some(args) = args {
         action["args"] = args;
     }
-    let action = json!({ "action": "Player", "args": action });
-    dispatch(runtime, serde_json::from_value(action).unwrap());
+    dispatch(
+        runtime,
+        serde_json::from_value(json!({ "action": "Player", "args": action })).unwrap(),
+    );
+}
+
+fn auto_sync_result(
+    runtime: &TestRuntime,
+) -> Loadable<SupporterSubtitlesAutoSyncSummary, CtxError> {
+    runtime
+        .model()
+        .unwrap()
+        .player
+        .supporter_subtitles
+        .auto_sync
+        .as_ref()
+        .unwrap()
+        .result
+        .clone()
+}
+
+fn ready_summary(
+    matched_count: u32,
+    offset_count: u32,
+    matched_offset_ms: Option<i64>,
+) -> Loadable<SupporterSubtitlesAutoSyncSummary, CtxError> {
+    Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
+        matched_count,
+        offset_count,
+        matched_offset_ms,
+    })
+}
+
+fn matched(offset_ms: i64) -> Loadable<SupporterSubtitlesAutoSyncSummary, CtxError> {
+    ready_summary(1, u32::from(offset_ms != 0), Some(offset_ms))
+}
+
+fn no_match() -> Loadable<SupporterSubtitlesAutoSyncSummary, CtxError> {
+    ready_summary(0, 0, None)
+}
+
+fn subs_at(
+    runtime: &TestRuntime,
+    index: usize,
+) -> Option<Loadable<Vec<Subtitles>, crate::models::common::ResourceError>> {
+    runtime.model().unwrap().player.subtitles[index]
+        .content
+        .clone()
 }
 
 fn request_bodies(url_suffix: &str) -> Vec<Value> {
@@ -187,9 +322,152 @@ fn request_bodies(url_suffix: &str) -> Vec<Value> {
         .read()
         .unwrap()
         .iter()
-        .filter(|request| request.url.ends_with(url_suffix))
-        .map(|request| serde_json::from_str(&request.body).unwrap())
+        .filter(|r| r.url.ends_with(url_suffix))
+        .map(|r| serde_json::from_str(&r.body).unwrap())
         .collect()
+}
+
+fn fetched_urls(predicate: impl Fn(&str) -> bool) -> Vec<String> {
+    REQUESTS
+        .read()
+        .unwrap()
+        .iter()
+        .filter(|r| predicate(&r.url))
+        .map(|r| r.url.clone())
+        .collect()
+}
+
+fn sample_cues() -> Vec<(u64, u64)> {
+    let gaps = [
+        1_750u64, 3_250, 2_500, 4_750, 1_500, 5_500, 2_250, 3_750, 1_250, 6_000,
+    ];
+    let durs = [1_500u64, 2_000, 1_250, 2_500, 1_750, 2_250, 1_000];
+    let mut cursor = 40_000u64;
+    (0..40)
+        .map(|i| {
+            let d = durs[i % durs.len()];
+            let cue = (cursor, cursor + d);
+            cursor += d + gaps[i % gaps.len()];
+            cue
+        })
+        .collect()
+}
+
+fn shift_cues(cues: &[(u64, u64)], shift_ms: i64) -> Vec<(u64, u64)> {
+    cues.iter()
+        .map(|&(s, e)| ((s as i64 + shift_ms) as u64, (e as i64 + shift_ms) as u64))
+        .collect()
+}
+
+fn unmatched_cues() -> Vec<(u64, u64)> {
+    let mut cursor = 500_000u64;
+    (0..40)
+        .map(|i| {
+            let d = 1_250 + ((i % 3) as u64) * 500;
+            let cue = (cursor, cursor + d);
+            cursor += d + 2_750 + ((i % 5) as u64) * 1_000;
+            cue
+        })
+        .collect()
+}
+
+fn range_bins(cues: &[(u64, u64)]) -> Vec<i64> {
+    let mut bins: Vec<i64> = cues
+        .iter()
+        .flat_map(|&(s, e)| (s / 250) as i64..=((e - 1) / 250) as i64)
+        .collect();
+    bins.sort_unstable();
+    bins.dedup();
+    bins
+}
+
+fn encode_signature(tracks: &[(u8, &[i64])]) -> String {
+    let mut raw = vec![tracks.len() as u8];
+    for &(mode, bins) in tracks {
+        let max_bin = bins.iter().copied().max().unwrap_or(0) as usize;
+        let mut bitmap = vec![0u8; max_bin / 8 + 1];
+        for &bin in bins {
+            bitmap[bin as usize / 8] |= 1u8 << (bin as usize % 8);
+        }
+        raw.push(mode);
+        raw.extend_from_slice(&(bitmap.len() as u32).to_be_bytes());
+        raw.extend_from_slice(&bitmap);
+    }
+    let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+    enc.write_all(&raw).unwrap();
+    format!("v1.{}", URL_SAFE_NO_PAD.encode(enc.finish().unwrap()))
+}
+
+fn hms(ms: u64) -> (u64, u64, u64, u64) {
+    (
+        ms / 3_600_000,
+        (ms / 60_000) % 60,
+        (ms / 1_000) % 60,
+        ms % 1_000,
+    )
+}
+
+fn cues_to_srt(cues: &[(u64, u64)]) -> String {
+    let ts = |ms| {
+        let (h, m, s, rem) = hms(ms);
+        format!("{h:02}:{m:02}:{s:02},{rem:03}")
+    };
+    let mut out = String::new();
+    for (i, &(s, e)) in cues.iter().enumerate() {
+        let _ = write!(
+            out,
+            "{}\r\n{} --> {}\r\nLine {}\r\n\r\n",
+            i + 1,
+            ts(s),
+            ts(e),
+            i + 1
+        );
+    }
+    out
+}
+
+fn cues_to_vtt(cues: &[(u64, u64)], short: bool) -> String {
+    let ts = |ms| {
+        let (h, m, s, rem) = hms(ms);
+        if short && h == 0 {
+            format!("{m:02}:{s:02}.{rem:03}")
+        } else {
+            format!("{h:02}:{m:02}:{s:02}.{rem:03}")
+        }
+    };
+    let mut out = String::from("\u{feff}WEBVTT\n\n");
+    for (i, &(s, e)) in cues.iter().enumerate() {
+        let _ = write!(
+            out,
+            "{} --> {} align:start\nLine {}\n\n",
+            ts(s),
+            ts(e),
+            i + 1
+        );
+    }
+    out
+}
+
+fn cues_to_ass(cues: &[(u64, u64)]) -> String {
+    let ts = |ms, centis| {
+        let (h, m, s, rem) = hms(ms);
+        if centis {
+            format!("{h}:{m:02}:{s:02}.{:02}", rem / 10)
+        } else {
+            format!("{h}:{m:02}:{s:02}.{rem:03}")
+        }
+    };
+    let mut out = String::from("[Events]\n");
+    for (i, &(s, e)) in cues.iter().enumerate() {
+        let tag = if i % 2 == 0 { "Dialogue" } else { "dialogue" };
+        let _ = writeln!(
+            out,
+            "{tag}: 0,{},{},Default,,0,0,0,,L{i}",
+            ts(s, i % 2 == 0),
+            ts(e, i % 2 == 0)
+        );
+    }
+    out
 }
 
 #[test]
@@ -225,31 +503,15 @@ fn auto_sync_sends_a_supporter_token_to_the_official_addon_and_merges_its_eviden
             },
         })]
     );
-    {
-        let model = runtime.model().unwrap();
-        let player = &model.player;
-        assert_eq!(
-            player
-                .supporter_subtitles
-                .auto_sync
-                .as_ref()
-                .unwrap()
-                .result,
-            Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-                matched_count: 3,
-                offset_count: 2,
-                matched_offset_ms: None,
-            })
-        );
-        assert_eq!(
-            player.subtitles[0].content,
-            Some(Loadable::Ready(vec![
-                subtitle("1", Some(0), Some(0)),
-                subtitle("2", Some(1), Some(1_500)),
-                subtitle("3", Some(2), Some(-250)),
-            ]))
-        );
-    }
+    assert_eq!(auto_sync_result(&runtime), ready_summary(3, 2, None));
+    assert_eq!(
+        subs_at(&runtime, 0),
+        Some(Loadable::Ready(vec![
+            subtitle("1", Some(0), Some(0)),
+            subtitle("2", Some(1), Some(1_500)),
+            subtitle("3", Some(2), Some(-250)),
+        ]))
+    );
 
     press_auto_sync(&runtime, None);
 
@@ -267,15 +529,8 @@ fn auto_sync_is_refused_without_supporter_access() {
 
     assert!(request_bodies("/supporterToken").is_empty());
     assert!(request_bodies("/subsync").is_empty());
-    let model = runtime.model().unwrap();
     assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
+        auto_sync_result(&runtime),
         Loadable::Err(CtxError::from(OtherError::PremiumAccessRequired))
     );
 }
@@ -290,15 +545,8 @@ fn a_rejected_supporter_token_is_refetched_only_once() {
 
     assert_eq!(request_bodies("/supporterToken").len(), 2);
     assert_eq!(request_bodies("/subsync").len(), 2);
-    let model = runtime.model().unwrap();
     assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
+        auto_sync_result(&runtime),
         Loadable::Err(CtxError::from(EnvError::Fetch(
             "Unexpected HTTP status code 401".to_owned()
         )))
@@ -316,644 +564,69 @@ fn auto_sync_waits_for_video_params_and_reruns_when_they_change() {
     change_video_params(&runtime, "0123456789abcdef");
     change_video_params(&runtime, "fedcba9876543210");
 
-    let video_hashes = request_bodies("/subsync")
+    let video_hashes: Vec<Value> = request_bodies("/subsync")
         .iter()
         .map(|body| body["extra"]["videoHash"].clone())
-        .collect::<Vec<_>>();
+        .collect();
     assert_eq!(video_hashes, ["0123456789abcdef", "fedcba9876543210"]);
 }
 
-fn sample_cues() -> Vec<(u64, u64)> {
-    let gaps = [
-        1_750u64, 3_250, 2_500, 4_750, 1_500, 5_500, 2_250, 3_750, 1_250, 6_000,
-    ];
-    let durations = [1_500u64, 2_000, 1_250, 2_500, 1_750, 2_250, 1_000];
-    let mut cues = Vec::with_capacity(40);
-    let mut cursor = 40_000u64;
-    for index in 0..40 {
-        let duration = durations[index % durations.len()];
-        cues.push((cursor, cursor + duration));
-        cursor += duration + gaps[index % gaps.len()];
-    }
-    cues
-}
-
-fn shift_cues(cues: &[(u64, u64)], shift_ms: i64) -> Vec<(u64, u64)> {
-    cues.iter()
-        .map(|&(start, end)| {
-            (
-                (start as i64 + shift_ms) as u64,
-                (end as i64 + shift_ms) as u64,
-            )
-        })
-        .collect()
-}
-
-fn unmatched_cues() -> Vec<(u64, u64)> {
-    let mut cues = Vec::with_capacity(40);
-    let mut cursor = 500_000u64;
-    for index in 0..40 {
-        let duration = 1_250 + ((index % 3) as u64) * 500;
-        cues.push((cursor, cursor + duration));
-        cursor += duration + 2_750 + ((index % 5) as u64) * 1_000;
-    }
-    cues
-}
-
-fn range_bins_from_cues(cues: &[(u64, u64)]) -> Vec<i64> {
-    let mut bins = Vec::new();
-    for &(start, end) in cues {
-        let start_bin = (start / 250) as i64;
-        let end_bin = ((end - 1) / 250) as i64;
-        bins.extend(start_bin..=end_bin);
-    }
-    bins.sort_unstable();
-    bins.dedup();
-    bins
-}
-
-fn encode_signature(tracks: &[(u8, &[i64])]) -> String {
-    let mut raw = Vec::new();
-    raw.push(tracks.len() as u8);
-    for &(mode, bins) in tracks {
-        let max_bin = bins.iter().copied().max().unwrap_or(0) as usize;
-        let mut bitmap = vec![0u8; max_bin / 8 + 1];
-        for &bin in bins {
-            let bit = bin as usize;
-            bitmap[bit / 8] |= 1u8 << (bit % 8);
-        }
-        raw.push(mode);
-        raw.extend_from_slice(&(bitmap.len() as u32).to_be_bytes());
-        raw.extend_from_slice(&bitmap);
-    }
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(&raw).unwrap();
-    let compressed = encoder.finish().unwrap();
-    format!("v1.{}", URL_SAFE_NO_PAD.encode(compressed))
-}
-
-fn format_hms(ms: u64, decimal: char) -> String {
-    let hours = ms / 3_600_000;
-    let minutes = (ms / 60_000) % 60;
-    let seconds = (ms / 1_000) % 60;
-    let millis = ms % 1_000;
-    format!("{hours:02}:{minutes:02}:{seconds:02}{decimal}{millis:03}")
-}
-
-fn cues_to_srt(cues: &[(u64, u64)]) -> String {
-    let mut out = String::new();
-    for (index, &(start, end)) in cues.iter().enumerate() {
-        out.push_str(&format!(
-            "{}\n{} --> {}\nLine {}\n\n",
-            index + 1,
-            format_hms(start, ','),
-            format_hms(end, ','),
-            index + 1
-        ));
-    }
-    out
-}
-
-fn cues_to_vtt(cues: &[(u64, u64)]) -> String {
-    let mut out = String::from("WEBVTT\n\n");
-    for (index, &(start, end)) in cues.iter().enumerate() {
-        out.push_str(&format!(
-            "{} --> {} align:start position:0%\nLine {}\n\n",
-            format_hms(start, '.'),
-            format_hms(end, '.'),
-            index + 1
-        ));
-    }
-    out
-}
-
-fn subtitle_with(id: &str, lang: &str, url: &str) -> Subtitles {
-    Subtitles {
-        id: id.to_owned(),
-        lang: lang.to_owned(),
-        url: url.parse().unwrap(),
-        ..Default::default()
-    }
-}
-
-fn addon_descriptor(id: &str, transport_url: &str, official: bool) -> Descriptor {
-    Descriptor {
-        transport_url: transport_url.parse().unwrap(),
-        manifest: Manifest {
-            id: id.to_owned(),
-            types: vec!["movie".to_owned()],
-            resources: vec![ManifestResource::Short(SUBTITLES_RESOURCE_NAME.to_owned())],
-            ..Default::default()
-        },
-        flags: DescriptorFlags {
-            official,
-            ..Default::default()
-        },
-    }
-}
-
-fn runtime_with_addons<F>(
-    premium: bool,
-    addons: Vec<Descriptor>,
-    include_meta_and_stream: bool,
-    handler: F,
-) -> (Runtime<TestEnv, TestModel>, impl Sized)
-where
-    F: Fn(crate::unit_tests::Request) -> Response + Send + Sync + 'static,
-{
-    *FETCH_HANDLER.write().unwrap() = Box::new(handler);
-
-    let mut model = TestModel::default();
-    model.ctx.profile.auth = Some(Auth {
-        key: AuthKey("auth-key".to_owned()),
-        user: User {
-            premium_expire: premium.then(|| TestEnv::now() + Duration::days(1)),
-            ..Default::default()
-        },
-    });
-    model.ctx.profile.addons = addons;
-    let (runtime, rx) = Runtime::<TestEnv, _>::new(model, vec![], 1000);
-    let meta_request = include_meta_and_stream.then(|| {
-        ResourceRequest::new(
-            "https://cinemeta.example/manifest.json".parse().unwrap(),
-            ResourcePath::without_extra(META_RESOURCE_NAME, "movie", "tt1234567"),
-        )
-    });
-    let stream_request = include_meta_and_stream.then(|| {
-        ResourceRequest::new(
-            "https://streams.example/manifest.json".parse().unwrap(),
-            ResourcePath::without_extra("stream", "movie", "tt1234567"),
-        )
-    });
-    dispatch(
-        &runtime,
-        Action::Load(ActionLoad::Player(Box::new(Selected {
-            stream: Stream {
-                source: StreamSource::Url {
-                    url: "https://media.example/film.mp4".parse().unwrap(),
-                },
-                name: None,
-                description: None,
-                thumbnail: None,
-                subtitles: vec![],
-                behavior_hints: StreamBehaviorHints {
-                    filename: Some("film.mp4".to_owned()),
-                    ..Default::default()
-                },
-            },
-            stream_request,
-            meta_request,
-            subtitles_path: Some(ResourcePath::without_extra(
-                SUBTITLES_RESOURCE_NAME,
-                "movie",
-                "tt1234567",
-            )),
-        }))),
-    );
-
-    (runtime, rx)
-}
-
-fn change_video_params_with_signature(
-    runtime: &Runtime<TestEnv, TestModel>,
-    hash: &str,
-    signature: Option<String>,
-) {
-    dispatch(
-        runtime,
-        Action::Player(ActionPlayer::VideoParamsChanged {
-            video_params: Some(VideoParams {
-                hash: Some(hash.to_owned()),
-                size: Some(1024),
-                filename: Some("film.mp4".to_owned()),
-                fps_milli: Some(23_976),
-                embedded_subtitle_signature: signature,
-            }),
-        }),
-    );
-}
-
 #[test]
-fn subtitle_alignment_matches_positive_and_negative_range_offsets() {
-    let reference_cues = sample_cues();
-    let reference_bins = range_bins_from_cues(&reference_cues);
-    let signature = encode_signature(&[(0, &reference_bins)]);
-    let references = decode_signature(&signature).expect("valid v1 signature");
-
-    let early_candidate = shift_cues(&reference_cues, -2_500);
-    assert_eq!(align_cues(&references, &early_candidate), Some(2_500));
-
-    let late_candidate = shift_cues(&reference_cues, 1_750);
-    assert_eq!(align_cues(&references, &late_candidate), Some(-1_750));
-
-    assert_eq!(align_cues(&references, &unmatched_cues()), None);
-}
-
-#[test]
-fn subtitle_alignment_matches_event_mode_and_rejects_drift() {
-    let mut ref_starts = Vec::with_capacity(90);
-    let mut cursor = 15_000u64;
-    let gaps = [1_500u64, 2_000, 1_750, 2_250, 1_500, 2_000, 1_750];
-    for index in 0..90 {
-        ref_starts.push(cursor);
-        cursor += gaps[index % gaps.len()];
-    }
-    let event_bins = ref_starts
-        .iter()
-        .map(|&start| (start / 250) as i64)
-        .collect::<Vec<_>>();
-    let signature = encode_signature(&[(1, &event_bins)]);
-    let references = decode_signature(&signature).expect("valid event signature");
-
-    let constant_cues = ref_starts
-        .iter()
-        .map(|&start| (start - 3_000, start - 2_000))
-        .collect::<Vec<_>>();
-    assert_eq!(align_cues(&references, &constant_cues), Some(3_000));
-
-    let mid = ref_starts[ref_starts.len() / 2] as f64;
-    let drifted_cues = ref_starts
-        .iter()
-        .map(|&start| {
-            let drift = ((start as f64 - mid) * 0.005).round() as i64;
-            let shifted = (start as i64 + drift - 1_000) as u64;
-            (shifted, shifted + 1_000)
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(align_cues(&references, &drifted_cues), None);
-
-    let range_cues = sample_cues();
-    let range_sig = encode_signature(&[(0, &range_bins_from_cues(&range_cues))]);
-    let range_refs = decode_signature(&range_sig).unwrap();
-    let drifted_range_cues = range_cues
-        .iter()
-        .map(|&(start, end)| {
-            (
-                ((start as f64) * 1.0427) as u64,
-                ((end as f64) * 1.0427) as u64,
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(align_cues(&range_refs, &drifted_range_cues), None);
-}
-
-#[test]
-fn subtitle_alignment_parses_srt_vtt_and_ass_formats() {
-    let srt = "\u{feff}1\r\n00:01:02,345 --> 00:01:04,567\r\nHello\r\n\r\n2\n00:02:00,000 --> 00:01:59,000\nInvalid\n";
-    assert_eq!(parse_subtitle_cues(srt), vec![(62_345, 64_567)]);
-
-    let vtt = "WEBVTT\n\n00:10.500 --> 00:12.750 align:start\nShort\n\n01:02:03.125 --> 01:02:05.000\nLong\n";
-    assert_eq!(
-        parse_subtitle_cues(vtt),
-        vec![(10_500, 12_750), (3_723_125, 3_725_000)]
-    );
-
-    let ass = "[Events]\nDialogue: 0,0:00:10.25,0:00:12.50,Default,,0,0,0,,Line 1\ndialogue: 1,1:00:00.00,1:00:02.05,Default,,0,0,0,,Line 2\n";
-    assert_eq!(
-        parse_subtitle_cues(ass),
-        vec![(10_250, 12_500), (3_600_000, 3_602_050)]
-    );
-}
-
-#[test]
-fn subtitle_alignment_rejects_invalid_truncated_and_zip_bomb_signatures() {
-    assert!(decode_signature("v2.AAAA").is_none());
-    assert!(decode_signature("v1.").is_none());
-    assert!(decode_signature("v1.***invalid***").is_none());
-    assert!(decode_signature("v1.AAAA").is_none());
-
-    let short_bins: Vec<i64> = (0..29).collect();
-    assert!(decode_signature(&encode_signature(&[(0, &short_bins)])).is_none());
-
-    let valid_bins: Vec<i64> = (0..40).collect();
-    assert!(decode_signature(&encode_signature(&[(2, &valid_bins)])).is_none());
-
-    let mut trailing = vec![1u8, 0u8];
-    trailing.extend_from_slice(&5u32.to_be_bytes());
-    trailing.extend_from_slice(&[0xff; 5]);
-    trailing.push(0x00);
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(&trailing).unwrap();
-    let trailing_sig = format!("v1.{}", URL_SAFE_NO_PAD.encode(encoder.finish().unwrap()));
-    assert!(decode_signature(&trailing_sig).is_none());
-
-    let mut bomb_encoder = DeflateEncoder::new(Vec::new(), Compression::best());
-    bomb_encoder.write_all(&vec![0u8; 400_000]).unwrap();
-    let bomb_compressed = bomb_encoder.finish().unwrap();
-    assert!(bomb_compressed.len() <= 6 * 1024);
-    let bomb_sig = format!("v1.{}", URL_SAFE_NO_PAD.encode(bomb_compressed));
-    assert!(decode_signature(&bomb_sig).is_none());
-}
-
-#[test]
-fn local_auto_sync_aligns_non_opensubtitles_addon_with_inline_cues() {
+fn legacy_press_stays_on_opensubtitles_with_third_party_track_and_reports_os_error() {
     let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let candidate_cues = shift_cues(&reference_cues, -2_000);
+    let ref_cues = sample_cues();
+    let sig = encode_signature(&[(0, &range_bins(&ref_cues))]);
 
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![addon_descriptor(
-            "org.community.subs",
-            "https://community.example/manifest.json",
-            false,
-        )],
-        false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.srt",
-                    )],
-                })
-            }
-            _ => default_fetch_handler(request),
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
-    let requests_before = REQUESTS.read().unwrap().len();
-
-    press_auto_sync(
-        &runtime,
-        Some(json!({
-            "addonTransportUrl": "https://community.example/manifest.json",
-            "subtitleId": "c1",
-            "subtitleCues": candidate_cues,
-        })),
-    );
-
-    assert_eq!(REQUESTS.read().unwrap().len(), requests_before);
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(2_000),
-        })
-    );
-    assert_eq!(
-        model.player.subtitles[0].content,
-        Some(Loadable::Ready(vec![Subtitles {
-            sub_group: Some(0),
-            sub_group_offset: Some(2_000),
-            ..subtitle_with("c1", "eng", "https://community.example/c1.srt")
-        }]))
-    );
-}
-
-#[test]
-fn local_auto_sync_aligns_inline_body_and_standalone_local_srt() {
-    let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let vtt_body = cues_to_vtt(&shift_cues(&reference_cues, 1_500));
-    let srt_body = cues_to_srt(&shift_cues(&reference_cues, -1_250));
-
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![addon_descriptor(
-            "org.community.subs",
-            "https://community.example/manifest.json",
-            false,
-        )],
-        false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.vtt",
-                    )],
-                })
-            }
-            _ => default_fetch_handler(request),
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
-    let requests_before = REQUESTS.read().unwrap().len();
-
-    press_auto_sync(
-        &runtime,
-        Some(json!({
-            "subtitleId": "https://community.example/manifest.json_0",
-            "subtitleBody": vtt_body,
-        })),
-    );
-    assert_eq!(REQUESTS.read().unwrap().len(), requests_before);
-    {
-        let model = runtime.model().unwrap();
-        assert_eq!(
-            model
-                .player
-                .supporter_subtitles
-                .auto_sync
-                .as_ref()
-                .unwrap()
-                .result,
-            Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-                matched_count: 1,
-                offset_count: 1,
-                matched_offset_ms: Some(-1_500),
-            })
-        );
-        assert_eq!(
-            model.player.subtitles[0].content,
-            Some(Loadable::Ready(vec![Subtitles {
-                sub_group: Some(0),
-                sub_group_offset: Some(-1_500),
-                ..subtitle_with("c1", "eng", "https://community.example/c1.vtt")
-            }]))
-        );
-    }
-
-    press_auto_sync(
-        &runtime,
-        Some(json!({
-            "subtitleId": "LOCAL_SUBTITLE",
-            "subtitleBody": srt_body,
-        })),
-    );
-    assert_eq!(REQUESTS.read().unwrap().len(), requests_before);
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(1_250),
-        })
-    );
-    assert_eq!(
-        model.player.subtitles[0].content,
-        Some(Loadable::Ready(vec![subtitle_with(
-            "c1",
-            "eng",
-            "https://community.example/c1.vtt"
-        )]))
-    );
-}
-
-#[test]
-fn local_auto_sync_fetches_text_and_falls_back_to_streaming_server_vtt_proxy() {
-    let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let proxied_vtt = cues_to_vtt(&shift_cues(&reference_cues, -750));
-
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![addon_descriptor(
-            "org.community.subs",
-            "https://community.example/manifest.json",
-            false,
-        )],
-        false,
-        move |request| {
-            match request.url.as_str() {
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.srt",
-                    )],
-                })
-            }
-            "https://community.example/c1.srt" => {
-                future::err(EnvError::Fetch("CORS blocked".to_owned())).boxed_env()
-            }
-            "http://127.0.0.1:11470/subtitles.vtt?from=https%3A%2F%2Fcommunity.example%2Fc1.srt" => {
-                respond(proxied_vtt.clone())
-            }
-            _ => default_fetch_handler(request),
-        }
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
-    press_auto_sync(&runtime, Some(json!({ "subtitlesLanguage": "eng" })));
-
-    let fetched_urls = REQUESTS
-        .read()
-        .unwrap()
-        .iter()
-        .filter(|req| !req.url.contains("/subtitles/"))
-        .map(|req| req.url.clone())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        fetched_urls,
-        vec![
-            "https://community.example/c1.srt",
-            "http://127.0.0.1:11470/subtitles.vtt?from=https%3A%2F%2Fcommunity.example%2Fc1.srt",
-        ]
-    );
-
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(750),
-        })
-    );
-    assert_eq!(
-        model.player.subtitles[0].content,
-        Some(Loadable::Ready(vec![Subtitles {
-            sub_group: Some(0),
-            sub_group_offset: Some(750),
-            ..subtitle_with("c1", "eng", "https://community.example/c1.srt")
-        }]))
-    );
-}
-
-#[test]
-fn local_auto_sync_detects_active_non_opensubtitles_track_from_stream_state() {
-    let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let community_srt = cues_to_srt(&shift_cues(&reference_cues, -500));
-
-    let (runtime, _rx) = runtime_with_addons(
+    let (runtime, _rx) = runtime_with(
         true,
         vec![
-            addon_descriptor(
-                OPEN_SUBTITLES_ADDON_ID,
-                "https://opensubtitles.example/manifest.json",
-                true,
-            ),
-            addon_descriptor(
-                "org.community.subs",
-                "https://community.example/manifest.json",
-                false,
-            ),
+            addon(OPEN_SUBTITLES_ADDON_ID, OS_MANIFEST, true),
+            addon("org.community.subs", COMMUNITY_MANIFEST, false),
         ],
         true,
         move |request| match request.url.as_str() {
-            url if url.starts_with("https://cinemeta.example/meta/") => {
+            "https://opensubtitles.example/subsync" => evidence(),
+            u if u.ends_with("/supporterToken") => respond(APIResult::Ok(SupporterTokenResponse {
+                token: "token".to_owned(),
+                expires_in: 600,
+            })),
+            u if u.starts_with("https://cinemeta.example/meta/") => {
                 respond(ResourceResponse::Meta {
                     meta: MetaItem {
                         preview: MetaItemPreview {
                             id: "tt1234567".to_owned(),
                             r#type: "movie".to_owned(),
-                            name: "Film".to_owned(),
                             ..Default::default()
                         },
                         videos: vec![],
                     },
                 })
             }
-            url if url.starts_with("https://opensubtitles.example/subtitles/") => {
+            u if u.starts_with("https://opensubtitles.example/subtitles/") => {
+                if u.contains("videoHash=os-err") {
+                    fetch_err("opensubtitles unavailable")
+                } else {
+                    respond(ResourceResponse::Subtitles {
+                        subtitles: vec![subtitle("1", None, None)],
+                    })
+                }
+            }
+            u if u.starts_with("https://community.example/subtitles/") => {
                 respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle("os1", None, None)],
+                    subtitles: host_subs("community.example", &[("c1", "eng")]),
                 })
             }
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.srt",
-                    )],
-                })
-            }
-            "https://community.example/c1.srt" => respond(community_srt.clone()),
             _ => default_fetch_handler(request),
         },
     );
 
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
+    set_video_params(&runtime, "0123456789abcdef", Some(sig.clone()));
     dispatch(
         &runtime,
         Action::Player(ActionPlayer::StreamStateChanged {
             state: StreamItemState {
                 subtitle_track: Some(SubtitleTrack {
-                    id: "https://community.example/manifest.json_0".to_owned(),
+                    id: format!("{COMMUNITY_MANIFEST}_0"),
                     embedded: false,
                     language: Some("eng".to_owned()),
                 }),
@@ -963,265 +636,355 @@ fn local_auto_sync_detects_active_non_opensubtitles_track_from_stream_state() {
     );
 
     press_auto_sync(&runtime, None);
-
-    assert!(request_bodies("/subsync").is_empty());
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(500),
-        })
+    press_auto_sync(
+        &runtime,
+        Some(json!({ "addonTransportUrl": OS_MANIFEST, "subtitleBody": cues_to_srt(&ref_cues) })),
     );
+    assert_eq!(request_bodies("/subsync").len(), 2);
+    assert!(fetched_urls(|u| u.ends_with(".srt")).is_empty());
+
+    set_video_params(&runtime, "os-err", Some(sig));
+    press_auto_sync(&runtime, None);
     assert_eq!(
-        model.player.subtitles[1].content,
-        Some(Loadable::Ready(vec![Subtitles {
-            sub_group: Some(0),
-            sub_group_offset: Some(500),
-            ..subtitle_with("c1", "eng", "https://community.example/c1.srt")
-        }]))
+        auto_sync_result(&runtime),
+        Loadable::Err(CtxError::from(EnvError::Fetch(
+            "opensubtitles unavailable".to_owned()
+        )))
     );
 }
 
 #[test]
-fn auto_sync_ready_supports_non_opensubtitles_addons_only_with_signature() {
+fn local_auto_sync_rejects_invalid_malformed_and_zip_bomb_signatures() {
     let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
+    let cues = sample_cues();
+    let (runtime, _rx) = runtime_with(true, vec![], false, default_fetch_handler);
+    let short_bins: Vec<i64> = (0..29).collect();
+    let valid_bins: Vec<i64> = (0..40).collect();
+    let deflate = |raw: &[u8], level| {
+        let mut enc = DeflateEncoder::new(Vec::new(), level);
+        enc.write_all(raw).unwrap();
+        let bytes = enc.finish().unwrap();
+        assert!(bytes.len() <= 6 * 1024);
+        format!("v1.{}", URL_SAFE_NO_PAD.encode(bytes))
+    };
+    let mut trailing = vec![1u8, 0u8];
+    trailing.extend_from_slice(&5u32.to_be_bytes());
+    trailing.extend_from_slice(&[0xff; 5]);
+    trailing.push(0x00);
 
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![addon_descriptor(
-            "org.community.subs",
-            "https://community.example/manifest.json",
-            false,
-        )],
-        false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.srt",
-                    )],
-                })
-            }
-            _ => default_fetch_handler(request),
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", None);
+    for (i, sig) in [
+        "v2.AAAA".to_owned(),
+        "v1.".to_owned(),
+        "v1.***invalid***".to_owned(),
+        "v1.AAAA".to_owned(),
+        encode_signature(&[(0, &short_bins)]),
+        encode_signature(&[(2, &valid_bins)]),
+        deflate(&trailing, Compression::default()),
+        deflate(&vec![0u8; 400_000], Compression::best()),
+    ]
+    .into_iter()
+    .enumerate()
     {
-        let model = runtime.model().unwrap();
-        assert!(!model.player.auto_sync_ready(&model.ctx.profile));
+        set_video_params(&runtime, &format!("sig-{i}"), Some(sig));
+        press_auto_sync(&runtime, Some(json!({ "subtitleCues": cues })));
+        assert_eq!(auto_sync_result(&runtime), no_match());
+    }
+}
+
+#[test]
+fn local_auto_sync_matches_range_event_containment_parity_and_rejects_drift() {
+    let _guard = TestEnv::reset().unwrap();
+    let (runtime, _rx) = runtime_with(true, vec![], false, default_fetch_handler);
+
+    let range_cues = sample_cues();
+    set_video_params(
+        &runtime,
+        "range",
+        Some(encode_signature(&[(0, &range_bins(&range_cues))])),
+    );
+    let drifted_range: Vec<_> = range_cues
+        .iter()
+        .map(|&(s, e)| ((s as f64 * 1.0427) as u64, (e as f64 * 1.0427) as u64))
+        .collect();
+    for (cues, expected) in [
+        (shift_cues(&range_cues, -2_500), matched(2_500)),
+        (shift_cues(&range_cues, 1_750), matched(-1_750)),
+        (drifted_range, no_match()),
+    ] {
+        press_auto_sync(&runtime, Some(json!({ "subtitleCues": cues })));
+        assert_eq!(auto_sync_result(&runtime), expected);
     }
 
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
-    let model = runtime.model().unwrap();
-    assert!(model.player.auto_sync_ready(&model.ctx.profile));
+    let gaps = [1_750u64, 3_250, 2_500, 4_750, 1_500, 5_500, 2_250, 3_750];
+    let mut cursor = 40_000u64;
+    let (mut cref, mut ccand) = (Vec::new(), Vec::new());
+    for i in 0..40 {
+        cref.push((cursor, cursor + 2_500));
+        ccand.push((cursor + 2_000, cursor + 4_000));
+        cursor += 2_500 + gaps[i % gaps.len()];
+    }
+    set_video_params(
+        &runtime,
+        "containment-parity",
+        Some(encode_signature(&[(0, &range_bins(&cref))])),
+    );
+    press_auto_sync(&runtime, Some(json!({ "subtitleCues": ccand })));
+    assert_eq!(auto_sync_result(&runtime), matched(-2_000));
+
+    let event_gaps = [1_500u64, 2_000, 1_750, 2_250, 1_500, 2_000, 1_750];
+    let mut cursor = 15_000u64;
+    let starts: Vec<u64> = (0..90)
+        .map(|i| {
+            let s = cursor;
+            cursor += event_gaps[i % event_gaps.len()];
+            s
+        })
+        .collect();
+    let event_bins: Vec<i64> = starts.iter().map(|&s| (s / 250) as i64).collect();
+    set_video_params(
+        &runtime,
+        "event",
+        Some(encode_signature(&[(1, &event_bins)])),
+    );
+
+    let constant: Vec<_> = starts.iter().map(|&s| (s - 3_000, s - 2_000)).collect();
+    press_auto_sync(&runtime, Some(json!({ "subtitleCues": constant })));
+    assert_eq!(auto_sync_result(&runtime), matched(3_000));
+
+    let mid = starts[starts.len() / 2] as f64;
+    let drifted: Vec<_> = starts
+        .iter()
+        .map(|&s| {
+            let t = (s as i64 + ((s as f64 - mid) * 0.005).round() as i64 - 1_000) as u64;
+            (t, t + 1_000)
+        })
+        .collect();
+    press_auto_sync(&runtime, Some(json!({ "subtitleCues": drifted })));
+    assert_eq!(auto_sync_result(&runtime), no_match());
 }
 
 #[test]
-fn local_auto_sync_requires_supporter_access() {
+fn local_auto_sync_aligns_inline_cues_srt_vtt_ass_and_standalone_local() {
     let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
+    let ref_cues = sample_cues();
+    let sig = encode_signature(&[(0, &range_bins(&ref_cues))]);
+    let c1 = sub_item("c1", "eng", "https://community.example/c1.vtt");
+    let (runtime, _rx) = community_runtime(true, vec![c1.clone()], vec![]);
 
-    let (runtime, _rx) = runtime_with_addons(
-        false,
-        vec![addon_descriptor(
-            "org.community.subs",
-            "https://community.example/manifest.json",
-            false,
-        )],
-        false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.srt",
-                    )],
-                })
-            }
-            _ => default_fetch_handler(request),
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
+    set_video_params(&runtime, "0123456789abcdef", Some(sig));
     let requests_before = REQUESTS.read().unwrap().len();
 
-    press_auto_sync(&runtime, Some(json!({ "subtitleId": "c1" })));
-
-    assert_eq!(REQUESTS.read().unwrap().len(), requests_before);
-    let model = runtime.model().unwrap();
+    press_auto_sync(
+        &runtime,
+        Some(json!({
+            "addonTransportUrl": COMMUNITY_MANIFEST,
+            "subtitleId": "c1",
+            "subtitleCues": shift_cues(&ref_cues, -2_000),
+        })),
+    );
+    assert_eq!(auto_sync_result(&runtime), matched(2_000));
     assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Err(CtxError::from(OtherError::PremiumAccessRequired))
+        subs_at(&runtime, 0),
+        Some(Loadable::Ready(vec![tagged(c1.clone(), 2_000)]))
+    );
+
+    press_auto_sync(
+        &runtime,
+        Some(json!({
+            "subtitleUrl": "https://community.example/c1.vtt",
+            "subtitleBody": cues_to_vtt(&shift_cues(&ref_cues, 1_500), true),
+        })),
+    );
+    assert_eq!(auto_sync_result(&runtime), matched(-1_500));
+    assert_eq!(
+        subs_at(&runtime, 0),
+        Some(Loadable::Ready(vec![tagged(c1.clone(), -1_500)]))
+    );
+
+    press_auto_sync(
+        &runtime,
+        Some(json!({ "subtitleBody": cues_to_ass(&shift_cues(&ref_cues, -750)) })),
+    );
+    assert_eq!(auto_sync_result(&runtime), matched(750));
+
+    let srt = format!(
+        "\u{feff}{}99\r\n00:02:00,000 --> 00:01:59,000\r\nBad\r\n",
+        cues_to_srt(&shift_cues(&ref_cues, -1_250))
+    );
+    press_auto_sync(
+        &runtime,
+        Some(json!({ "subtitleId": "LOCAL_SUBTITLE", "subtitleBody": srt })),
+    );
+    assert_eq!(REQUESTS.read().unwrap().len(), requests_before);
+    assert_eq!(auto_sync_result(&runtime), matched(1_250));
+    assert_eq!(subs_at(&runtime, 0), Some(Loadable::Ready(vec![c1])));
+}
+
+#[test]
+fn local_auto_sync_fetches_text_directly_and_falls_back_to_vtt_proxy() {
+    let _guard = TestEnv::reset().unwrap();
+    let ref_cues = sample_cues();
+    let sig = encode_signature(&[(0, &range_bins(&ref_cues))]);
+    let subs = host_subs("community.example", &[("c1", "eng"), ("c2", "eng")]);
+    let (runtime, _rx) = community_runtime(
+        true,
+        subs.clone(),
+        vec![
+            (
+                "https://community.example/c1.srt",
+                Ok(cues_to_srt(&shift_cues(&ref_cues, -500))),
+            ),
+            ("https://community.example/c2.srt", Err("CORS blocked")),
+            (
+                PROXY_C2_URL,
+                Ok(cues_to_vtt(&shift_cues(&ref_cues, -750), false)),
+            ),
+        ],
+    );
+    set_video_params(&runtime, "0123456789abcdef", Some(sig));
+
+    press_auto_sync(&runtime, Some(json!({ "subtitleId": "c1" })));
+    assert_eq!(auto_sync_result(&runtime), matched(500));
+
+    press_auto_sync(&runtime, Some(json!({ "subtitleId": "c2" })));
+    assert_eq!(
+        fetched_urls(|u| !u.contains("/subtitles/")),
+        vec![
+            "https://community.example/c1.srt",
+            "https://community.example/c2.srt",
+            PROXY_C2_URL,
+        ]
+    );
+    assert_eq!(auto_sync_result(&runtime), matched(750));
+    assert_eq!(
+        subs_at(&runtime, 0),
+        Some(Loadable::Ready(vec![
+            subs[0].clone(),
+            tagged(subs[1].clone(), 750),
+        ]))
     );
 }
 
 #[test]
-fn local_auto_sync_defers_and_resumes_when_signature_arrives_later() {
+fn local_auto_sync_ready_defers_resumes_and_resolves_when_target_disappears() {
     let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let matching_srt = cues_to_srt(&shift_cues(&reference_cues, -1_000));
+    let ref_cues = sample_cues();
+    let sig = encode_signature(&[(0, &range_bins(&ref_cues))]);
+    let matching_srt = cues_to_srt(&shift_cues(&ref_cues, -1_000));
 
-    let (runtime, _rx) = runtime_with_addons(
+    let (runtime, _rx) = runtime_with(
         true,
-        vec![addon_descriptor(
-            "org.community.subs",
-            "https://community.example/manifest.json",
-            false,
-        )],
+        vec![addon("org.community.subs", COMMUNITY_MANIFEST, false)],
         false,
         move |request| match request.url.as_str() {
-            url if url.starts_with("https://community.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with(
-                        "c1",
-                        "eng",
-                        "https://community.example/c1.srt",
-                    )],
-                })
+            u if u.starts_with("https://community.example/subtitles/") => {
+                let items = if u.contains("videoHash=hash-no-match") {
+                    host_subs("community.example", &[("c2", "fra")])
+                } else {
+                    host_subs("community.example", &[("c1", "eng")])
+                };
+                respond(ResourceResponse::Subtitles { subtitles: items })
             }
             "https://community.example/c1.srt" => respond(matching_srt.clone()),
             _ => default_fetch_handler(request),
         },
     );
 
-    change_video_params_with_signature(&runtime, "0123456789abcdef", None);
-    press_auto_sync(&runtime, Some(json!({ "subtitleId": "c1" })));
+    set_video_params(&runtime, "hash-initial", None);
     {
-        let model = runtime.model().unwrap();
-        assert_eq!(
-            model
-                .player
-                .supporter_subtitles
-                .auto_sync
-                .as_ref()
-                .unwrap()
-                .result,
-            Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-                matched_count: 0,
-                offset_count: 0,
-                matched_offset_ms: None,
-            })
-        );
+        let m = runtime.model().unwrap();
+        assert!(!m.player.auto_sync_ready(&m.ctx.profile));
     }
 
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(1_000),
-        })
-    );
+    press_auto_sync(&runtime, Some(json!({ "subtitleId": "c1" })));
+    assert_eq!(auto_sync_result(&runtime), no_match());
+
+    set_video_params(&runtime, "hash-initial", Some(sig.clone()));
+    {
+        let m = runtime.model().unwrap();
+        assert!(m.player.auto_sync_ready(&m.ctx.profile));
+    }
+    assert_eq!(auto_sync_result(&runtime), matched(1_000));
+
+    set_video_params(&runtime, "hash-no-match", Some(sig.clone()));
+    assert_eq!(auto_sync_result(&runtime), no_match());
+
+    set_video_params(&runtime, "hash-initial", Some(sig.clone()));
+    press_auto_sync(&runtime, Some(json!({ "subtitlesLanguage": "eng" })));
+    assert_eq!(auto_sync_result(&runtime), matched(1_000));
+
+    set_video_params(&runtime, "hash-no-match", Some(sig));
+    assert_eq!(auto_sync_result(&runtime), no_match());
 }
 
 #[test]
-fn local_auto_sync_falls_back_sequentially_wrapping_same_addon_then_other_non_os_addon() {
+fn local_auto_sync_fallback_wrapping_overflow_cap_inline_and_fetch_errors() {
     let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
+    let ref_cues = sample_cues();
+    let sig = encode_signature(&[(0, &range_bins(&ref_cues))]);
     let wrong_srt = cues_to_srt(&unmatched_cues());
-    let right_srt = cues_to_srt(&shift_cues(&reference_cues, -2_250));
+    let right_b0 = cues_to_srt(&shift_cues(&ref_cues, -2_250));
+    let subs_b = host_subs(
+        "addon-b.example",
+        &[
+            ("b0", "eng"),
+            ("b1", "eng"),
+            ("b2", "eng"),
+            ("b3", "eng"),
+            ("b4", "eng"),
+            ("b5", "eng"),
+        ],
+    );
 
-    let (runtime, _rx) = runtime_with_addons(
+    let (runtime, _rx) = runtime_with(
         true,
         vec![
-            addon_descriptor(
-                OPEN_SUBTITLES_ADDON_ID,
-                "https://opensubtitles.example/manifest.json",
-                true,
-            ),
-            addon_descriptor(
-                "org.addon.a",
-                "https://addon-a.example/manifest.json",
-                false,
-            ),
-            addon_descriptor(
-                "org.addon.b",
-                "https://addon-b.example/manifest.json",
-                false,
-            ),
+            addon(OPEN_SUBTITLES_ADDON_ID, OS_MANIFEST, true),
+            addon("org.addon.a", ADDON_A_MANIFEST, false),
+            addon("org.addon.b", ADDON_B_MANIFEST, false),
         ],
         false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://opensubtitles.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with("os1", "eng", "https://os.example/os1.srt")],
-                })
-            }
-            url if url.starts_with("https://addon-a.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![
-                        subtitle_with("a0", "eng", "https://addon-a.example/a0.srt"),
-                        subtitle_with("a1", "spa", "https://addon-a.example/a1.srt"),
-                        subtitle_with("a2", "ENG", "https://addon-a.example/a2.srt"),
-                        subtitle_with("a3", "eng", "https://addon-a.example/a3.srt"),
-                    ],
-                })
-            }
-            url if url.starts_with("https://addon-b.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![
-                        subtitle_with("b0", "eng", "https://addon-b.example/b0.srt"),
-                        subtitle_with("b1", "eng", "https://addon-b.example/b1.srt"),
-                    ],
-                })
-            }
-            "https://addon-a.example/a2.srt"
-            | "https://addon-a.example/a3.srt"
-            | "https://addon-a.example/a0.srt" => respond(wrong_srt.clone()),
-            "https://addon-b.example/b0.srt" => respond(right_srt.clone()),
-            _ => default_fetch_handler(request),
-        },
+        subtitles_handler(
+            vec![
+                (
+                    "https://opensubtitles.example/subtitles/",
+                    host_subs("os.example", &[("os1", "eng")]),
+                ),
+                (
+                    "https://addon-a.example/subtitles/",
+                    host_subs(
+                        "addon-a.example",
+                        &[
+                            ("a0", "eng"),
+                            ("a1", "spa"),
+                            ("a2", "ENG"),
+                            ("a3", "eng"),
+                            ("e0", "fra"),
+                        ],
+                    ),
+                ),
+                ("https://addon-b.example/subtitles/", subs_b.clone()),
+            ],
+            vec![
+                ("https://addon-a.example/e0.srt", Err("network down")),
+                (
+                    "http://127.0.0.1:11470/subtitles.vtt?from=",
+                    Err("network down"),
+                ),
+                ("https://addon-b.example/b0.srt", Ok(right_b0)),
+                ("https://addon-a.example/", Ok(wrong_srt.clone())),
+                ("https://addon-b.example/", Ok(wrong_srt)),
+            ],
+        ),
     );
+    set_video_params(&runtime, "0123456789abcdef", Some(sig));
 
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
     press_auto_sync(
         &runtime,
-        Some(json!({
-            "addonTransportUrl": "https://addon-a.example/manifest.json",
-            "subtitleId": "a2",
-        })),
+        Some(json!({ "addonTransportUrl": ADDON_A_MANIFEST, "subtitleId": "a2" })),
     );
-
-    let fetched_urls = REQUESTS
-        .read()
-        .unwrap()
-        .iter()
-        .filter(|req| req.url.ends_with(".srt"))
-        .map(|req| req.url.clone())
-        .collect::<Vec<_>>();
     assert_eq!(
-        fetched_urls,
+        fetched_urls(|u| u.ends_with(".srt")),
         vec![
             "https://addon-a.example/a2.srt",
             "https://addon-a.example/a3.srt",
@@ -1229,249 +992,73 @@ fn local_auto_sync_falls_back_sequentially_wrapping_same_addon_then_other_non_os
             "https://addon-b.example/b0.srt",
         ]
     );
+    assert_eq!(auto_sync_result(&runtime), matched(2_250));
+    let mut expected_b = subs_b;
+    expected_b[0] = tagged(expected_b[0].clone(), 2_250);
+    assert_eq!(subs_at(&runtime, 2), Some(Loadable::Ready(expected_b)));
 
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(2_250),
-        })
-    );
-    assert_eq!(
-        model.player.subtitles[2].content,
-        Some(Loadable::Ready(vec![
-            Subtitles {
-                sub_group: Some(0),
-                sub_group_offset: Some(2_250),
-                ..subtitle_with("b0", "eng", "https://addon-b.example/b0.srt")
-            },
-            subtitle_with("b1", "eng", "https://addon-b.example/b1.srt"),
-        ]))
-    );
-}
-
-#[test]
-fn local_auto_sync_caps_fallbacks_at_three_and_skips_other_languages_and_opensubtitles() {
-    let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let wrong_srt = cues_to_srt(&unmatched_cues());
-
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![
-            addon_descriptor(
-                OPEN_SUBTITLES_ADDON_ID,
-                "https://opensubtitles.example/manifest.json",
-                true,
-            ),
-            addon_descriptor(
-                "org.addon.a",
-                "https://addon-a.example/manifest.json",
-                false,
-            ),
-        ],
-        false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://opensubtitles.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![subtitle_with("os1", "eng", "https://os.example/os1.srt")],
-                })
-            }
-            url if url.starts_with("https://addon-a.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![
-                        subtitle_with("a0", "eng", "https://addon-a.example/a0.srt"),
-                        subtitle_with("a1", "fra", "https://addon-a.example/a1.srt"),
-                        subtitle_with("a2", "eng", "https://addon-a.example/a2.srt"),
-                        subtitle_with("a3", "eng", "https://addon-a.example/a3.srt"),
-                        subtitle_with("a4", "eng", "https://addon-a.example/a4.srt"),
-                        subtitle_with("a5", "eng", "https://addon-a.example/a5.srt"),
-                    ],
-                })
-            }
-            url if url.ends_with(".srt") => respond(wrong_srt.clone()),
-            _ => default_fetch_handler(request),
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
+    REQUESTS.write().unwrap().clear();
     press_auto_sync(
         &runtime,
-        Some(json!({
-            "addonTransportUrl": "https://addon-a.example/manifest.json",
-            "subtitleId": "a0",
-        })),
+        Some(json!({ "addonTransportUrl": ADDON_B_MANIFEST, "subtitleId": "b1" })),
     );
-
-    let fetched_urls = REQUESTS
-        .read()
-        .unwrap()
-        .iter()
-        .filter(|req| req.url.ends_with(".srt"))
-        .map(|req| req.url.clone())
-        .collect::<Vec<_>>();
     assert_eq!(
-        fetched_urls,
+        fetched_urls(|u| u.ends_with(".srt")),
         vec![
-            "https://addon-a.example/a0.srt",
-            "https://addon-a.example/a2.srt",
-            "https://addon-a.example/a3.srt",
-            "https://addon-a.example/a4.srt",
+            "https://addon-b.example/b1.srt",
+            "https://addon-b.example/b2.srt",
+            "https://addon-b.example/b3.srt",
+            "https://addon-b.example/b4.srt",
         ]
     );
+    assert_eq!(auto_sync_result(&runtime), no_match());
 
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 0,
-            offset_count: 0,
-            matched_offset_ms: None,
-        })
-    );
-}
-
-#[test]
-fn local_auto_sync_inline_no_match_advances_into_fallback_fetch() {
-    let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-    let right_srt = cues_to_srt(&shift_cues(&reference_cues, -1_500));
-
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![addon_descriptor(
-            "org.addon.a",
-            "https://addon-a.example/manifest.json",
-            false,
-        )],
-        false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://addon-a.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![
-                        subtitle_with("a0", "eng", "https://addon-a.example/a0.srt"),
-                        subtitle_with("a1", "eng", "https://addon-a.example/a1.srt"),
-                        subtitle_with("a2", "eng", "https://addon-a.example/a2.srt"),
-                    ],
-                })
-            }
-            "https://addon-a.example/a1.srt" => respond(right_srt.clone()),
-            _ => default_fetch_handler(request),
-        },
-    );
-
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
+    REQUESTS.write().unwrap().clear();
     press_auto_sync(
         &runtime,
         Some(json!({
-            "addonTransportUrl": "https://addon-a.example/manifest.json",
-            "subtitleId": "a0",
+            "addonTransportUrl": ADDON_A_MANIFEST,
+            "subtitleId": "a3",
             "subtitleCues": unmatched_cues(),
         })),
     );
-
-    let fetched_urls = REQUESTS
-        .read()
-        .unwrap()
-        .iter()
-        .filter(|req| req.url.ends_with(".srt"))
-        .map(|req| req.url.clone())
-        .collect::<Vec<_>>();
-    assert_eq!(fetched_urls, vec!["https://addon-a.example/a1.srt"]);
-
-    let model = runtime.model().unwrap();
     assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
-            matched_count: 1,
-            offset_count: 1,
-            matched_offset_ms: Some(1_500),
-        })
+        fetched_urls(|u| u.ends_with(".srt")),
+        vec![
+            "https://addon-a.example/a0.srt",
+            "https://addon-a.example/a2.srt",
+            "https://addon-b.example/b0.srt",
+        ]
+    );
+    assert_eq!(auto_sync_result(&runtime), matched(2_250));
+
+    press_auto_sync(
+        &runtime,
+        Some(json!({ "addonTransportUrl": ADDON_A_MANIFEST, "subtitleId": "e0" })),
     );
     assert_eq!(
-        model.player.subtitles[0].content,
-        Some(Loadable::Ready(vec![
-            subtitle_with("a0", "eng", "https://addon-a.example/a0.srt"),
-            Subtitles {
-                sub_group: Some(0),
-                sub_group_offset: Some(1_500),
-                ..subtitle_with("a1", "eng", "https://addon-a.example/a1.srt")
-            },
-            subtitle_with("a2", "eng", "https://addon-a.example/a2.srt"),
-        ]))
+        auto_sync_result(&runtime),
+        Loadable::Err(CtxError::from(EnvError::Fetch("network down".to_owned())))
     );
 }
 
 #[test]
-fn local_auto_sync_returns_error_when_all_candidates_fail_to_fetch() {
+fn local_auto_sync_requires_supporter_access() {
     let _guard = TestEnv::reset().unwrap();
-    let reference_cues = sample_cues();
-    let signature = encode_signature(&[(0, &range_bins_from_cues(&reference_cues))]);
-
-    let (runtime, _rx) = runtime_with_addons(
-        true,
-        vec![addon_descriptor(
-            "org.addon.a",
-            "https://addon-a.example/manifest.json",
-            false,
-        )],
+    let sig = encode_signature(&[(0, &range_bins(&sample_cues()))]);
+    let (runtime, _rx) = community_runtime(
         false,
-        move |request| match request.url.as_str() {
-            url if url.starts_with("https://addon-a.example/subtitles/") => {
-                respond(ResourceResponse::Subtitles {
-                    subtitles: vec![
-                        subtitle_with("a0", "eng", "https://addon-a.example/a0.srt"),
-                        subtitle_with("a1", "eng", "https://addon-a.example/a1.srt"),
-                    ],
-                })
-            }
-            url if url.ends_with(".srt") || url.contains("/subtitles.vtt?from=") => {
-                future::err(EnvError::Fetch("network down".to_owned())).boxed_env()
-            }
-            _ => default_fetch_handler(request),
-        },
+        host_subs("community.example", &[("c1", "eng")]),
+        vec![],
     );
+    set_video_params(&runtime, "0123456789abcdef", Some(sig));
+    let requests_before = REQUESTS.read().unwrap().len();
 
-    change_video_params_with_signature(&runtime, "0123456789abcdef", Some(signature));
-    press_auto_sync(
-        &runtime,
-        Some(json!({
-            "addonTransportUrl": "https://addon-a.example/manifest.json",
-            "subtitleId": "a0",
-        })),
-    );
+    press_auto_sync(&runtime, Some(json!({ "subtitleId": "c1" })));
 
-    let model = runtime.model().unwrap();
+    assert_eq!(REQUESTS.read().unwrap().len(), requests_before);
     assert_eq!(
-        model
-            .player
-            .supporter_subtitles
-            .auto_sync
-            .as_ref()
-            .unwrap()
-            .result,
-        Loadable::Err(CtxError::from(EnvError::Fetch("network down".to_owned())))
+        auto_sync_result(&runtime),
+        Loadable::Err(CtxError::from(OtherError::PremiumAccessRequired))
     );
 }
