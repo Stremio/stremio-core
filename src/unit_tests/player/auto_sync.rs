@@ -158,7 +158,7 @@ fn change_video_params(runtime: &Runtime<TestEnv, TestModel>, hash: &str) {
                 size: Some(1024),
                 filename: Some("film.mp4".to_owned()),
                 fps_milli: Some(23_976),
-                embedded_subtitle_signature: Some("v2.Abc_-01".to_owned()),
+                embedded_subtitle_signature: Some("v1.Abc_-01".to_owned()),
             }),
         }),
     );
@@ -211,7 +211,7 @@ fn auto_sync_sends_a_supporter_token_to_the_official_addon_and_merges_its_eviden
                 "autoSync": "true",
                 "populateGroupsUpToSeconds": "5",
                 "videoFpsMilli": "23976",
-                "embeddedSubtitleSignature": "v2.Abc_-01",
+                "embeddedSubtitleSignature": "v1.Abc_-01",
                 "supporterToken": "token",
             },
         })]
