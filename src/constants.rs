@@ -64,7 +64,6 @@ pub const OPEN_SUBTITLES_ADDON_ID: &str = "org.stremio.opensubtitlesv3";
 pub const SUPPORTER_SUBTITLES_MAX_OFFSET_MS: i64 = 30_000;
 pub const SUPPORTER_SUBTITLES_OFFSET_STEP_MS: i64 = 250;
 pub const SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE: usize = 3;
-pub const SUPPORTER_SUBTITLES_MAX_SIGNATURE_LENGTH: usize = 6 * 1024;
 pub const SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS: i64 = 60;
 
 /// A `LibraryItem` is considered watched once we've watched more than the `duration * threshold`:

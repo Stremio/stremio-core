@@ -10,8 +10,8 @@ use url::Url;
 use crate::{
     constants::{
         OPEN_SUBTITLES_ADDON_ID, SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE,
-        SUPPORTER_SUBTITLES_MAX_OFFSET_MS, SUPPORTER_SUBTITLES_MAX_SIGNATURE_LENGTH,
-        SUPPORTER_SUBTITLES_OFFSET_STEP_MS, SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS,
+        SUPPORTER_SUBTITLES_MAX_OFFSET_MS, SUPPORTER_SUBTITLES_OFFSET_STEP_MS,
+        SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS,
     },
     models::{
         common::{Loadable, ResourceError, ResourceLoadable},
@@ -379,11 +379,7 @@ impl Player {
             .as_ref()
             .map(|library_item| library_item.state.duration)
             .filter(|duration_ms| *duration_ms > 0);
-        let embedded_subtitle_signature = video_params
-            .embedded_subtitle_signature
-            .as_deref()
-            .filter(|signature| is_embedded_subtitle_signature(signature))
-            .map(str::to_owned);
+        let embedded_subtitle_signature = video_params.embedded_subtitle_signature.clone();
 
         let mut request = resource.request.clone();
         for (name, value) in [
@@ -446,21 +442,6 @@ fn is_token_rejection(result: &Result<ResourceResponse, CtxError>) -> bool {
                 "Unexpected HTTP status code 401" | "Unexpected HTTP status code 403"
             )
     )
-}
-
-fn is_embedded_subtitle_signature(signature: &str) -> bool {
-    signature.len() <= SUPPORTER_SUBTITLES_MAX_SIGNATURE_LENGTH
-        && signature
-            .strip_prefix('v')
-            .and_then(|versioned| versioned.split_once('.'))
-            .is_some_and(|(version, body)| {
-                !version.is_empty()
-                    && version.bytes().all(|byte| byte.is_ascii_digit())
-                    && !body.is_empty()
-                    && body
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-            })
 }
 
 fn replace_extra(extra: &mut Vec<ExtraValue>, name: &str, value: Option<String>) {
