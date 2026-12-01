@@ -57,12 +57,13 @@ fn settings() {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
+            show_clock_in_player: true,
             board_spotlight: BoardSpotlight::default(),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 45,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -170,6 +171,8 @@ fn settings() {
             Token::U32(1),
             Token::Str("profileLockLastActivity"),
             Token::None,
+            Token::Str("showClockInPlayer"),
+            Token::Bool(true),
             Token::Str("boardSpotlight"),
             Token::Struct {
                 name: "BoardSpotlight",
@@ -281,5 +284,15 @@ fn settings_de() {
             Token::U32(0),
             Token::StructEnd,
         ],
+    );
+}
+
+#[test]
+fn old_settings_default_to_hidden_clock() {
+    let mut stored = serde_json::to_value(Settings::default()).unwrap();
+    stored.as_object_mut().unwrap().remove("showClockInPlayer");
+    assert_eq!(
+        serde_json::from_value::<Settings>(stored).unwrap(),
+        Settings::default()
     );
 }
