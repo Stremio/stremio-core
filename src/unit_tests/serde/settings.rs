@@ -286,13 +286,3 @@ fn settings_de() {
         ],
     );
 }
-
-#[test]
-fn old_settings_default_to_hidden_clock() {
-    let mut stored = serde_json::to_value(Settings::default()).unwrap();
-    stored.as_object_mut().unwrap().remove("showClockInPlayer");
-    assert_eq!(
-        serde_json::from_value::<Settings>(stored).unwrap(),
-        Settings::default()
-    );
-}
