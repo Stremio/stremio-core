@@ -203,6 +203,7 @@ pub enum Internal {
         AuthKey,
         Result<SupporterTokenResponse, CtxError>,
     ),
+    SupporterSubtitlesLocalFetchResult(u64, usize, Result<String, CtxError>),
     /// Result for PutVideoInfo request
     PutVideoInfoResult(PutVideoInfoRequest, Result<SuccessResponse, EnvError>),
     /// Result for GetVideoInfo request

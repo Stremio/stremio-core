@@ -286,12 +286,23 @@ pub enum ActionLink {
     ReadData,
 }
 
-#[derive(Clone, Default, Deserialize, Debug)]
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SupporterSubtitlesAutoSyncArgs {
+    #[serde(default)]
     pub subtitles_language: Option<String>,
     #[serde(default)]
     pub subtitles_disabled: bool,
+    #[serde(default)]
+    pub addon_transport_url: Option<Url>,
+    #[serde(default)]
+    pub subtitle_id: Option<String>,
+    #[serde(default)]
+    pub subtitle_url: Option<Url>,
+    #[serde(default)]
+    pub subtitle_cues: Option<Vec<(u64, u64)>>,
+    #[serde(default)]
+    pub subtitle_body: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Debug)]

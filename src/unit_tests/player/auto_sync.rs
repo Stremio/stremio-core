@@ -229,6 +229,7 @@ fn auto_sync_sends_a_supporter_token_to_the_official_addon_and_merges_its_eviden
             Loadable::Ready(SupporterSubtitlesAutoSyncSummary {
                 matched_count: 3,
                 offset_count: 2,
+                matched_offset_ms: None,
             })
         );
         assert_eq!(
