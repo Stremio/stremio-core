@@ -3,6 +3,7 @@ use crate::types::profile::{
 };
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
+use std::collections::BTreeMap;
 use url::Url;
 
 #[test]
@@ -58,11 +59,12 @@ fn settings() {
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
             board_spotlight: BoardSpotlight::default(),
+            audio_device_delays: BTreeMap::from([("Headphones".to_owned(), -300)]),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 45,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -183,6 +185,11 @@ fn settings() {
             Token::Str("showCatalogRows"),
             Token::Bool(true),
             Token::StructEnd,
+            Token::Str("audioDeviceDelays"),
+            Token::Map { len: Some(1) },
+            Token::Str("Headphones"),
+            Token::I64(-300),
+            Token::MapEnd,
             Token::StructEnd,
         ],
     );

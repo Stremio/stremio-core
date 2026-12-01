@@ -129,6 +129,7 @@ fn switch_profile_restores_its_own_settings() {
     update_settings(Settings {
         hardware_decoding: false,
         board_spotlight: spotlight.to_owned(),
+        audio_device_delays: [("Headphones".to_owned(), -300)].into(),
         ..subtitles("bul")
     });
     switch_to(Some("profile_b"));
@@ -146,6 +147,7 @@ fn switch_profile_restores_its_own_settings() {
     update_settings(Settings {
         hardware_decoding: true,
         board_spotlight: BoardSpotlight::default(),
+        audio_device_delays: [("Speakers".to_owned(), 200)].into(),
         ..subtitles("jpn")
     });
     switch_to(None);
@@ -164,6 +166,11 @@ fn switch_profile_restores_its_own_settings() {
     assert!(
         profile.settings.hardware_decoding,
         "device-wide setting kept across profiles"
+    );
+    assert_eq!(
+        profile.settings.audio_device_delays,
+        [("Speakers".to_owned(), 200)].into(),
+        "audio device delays kept across profiles"
     );
     assert_eq!(
         profile.inactive_settings.keys().collect::<Vec<_>>(),
@@ -194,6 +201,7 @@ fn login_restores_archived_settings() {
         settings: Settings {
             streaming_server_url: Url::parse("http://192.168.0.10:11470/").unwrap(),
             audio_passthrough: true,
+            audio_device_delays: [("Headphones".to_owned(), -300)].into(),
             ..Default::default()
         },
         inactive_settings: [("master_a".to_owned(), subtitles("bul"))].into(),
@@ -214,6 +222,11 @@ fn login_restores_archived_settings() {
     assert!(
         profile.settings.audio_passthrough,
         "device-wide setting kept"
+    );
+    assert_eq!(
+        profile.settings.audio_device_delays,
+        [("Headphones".to_owned(), -300)].into(),
+        "audio device delays kept"
     );
     assert_eq!(
         profile.settings.streaming_server_url,

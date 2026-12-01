@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::constants::STREAMING_SERVER_URL;
 use crate::types::addon::ResourceRequest;
 use chrono::{DateTime, Utc};
@@ -61,6 +63,9 @@ pub struct Settings {
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
     pub board_spotlight: BoardSpotlight,
+    /// Audio delay in milliseconds per output device name
+    #[serde(default)]
+    pub audio_device_delays: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +161,7 @@ impl Default for Settings {
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
             board_spotlight: BoardSpotlight::default(),
+            audio_device_delays: BTreeMap::new(),
         }
     }
 }
