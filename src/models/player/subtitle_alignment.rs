@@ -1,4 +1,7 @@
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    io::Read,
+};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use flate2::read::DeflateDecoder;
@@ -458,9 +461,9 @@ fn estimate_alignment(
         let mut fine = (center - OFFSET_PEAK_RADIUS).max(-MAX_OFFSET_MS);
         let fine_end = (center + OFFSET_PEAK_RADIUS).min(MAX_OFFSET_MS);
         while fine <= fine_end {
-            if !scores.contains_key(&fine) {
+            if let Entry::Vacant(entry) = scores.entry(fine) {
                 let result = score_at(fine);
-                scores.insert(fine, result);
+                entry.insert(result);
                 if is_better_score(result, best) {
                     best = result;
                 }
@@ -762,7 +765,7 @@ fn strip_ascii_prefix_ignore_case<'a>(input: &'a str, prefix: &str) -> Option<&'
 
 fn parse_srt_or_vtt_timing(left: &str, right: &str) -> Option<(u64, u64)> {
     let start = parse_srt_or_vtt_timestamp(left.trim())?;
-    let end_token = right.trim_start().split_whitespace().next()?;
+    let end_token = right.split_whitespace().next()?;
     let end = parse_srt_or_vtt_timestamp(end_token)?;
     Some((start, end))
 }
