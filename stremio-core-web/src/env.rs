@@ -402,6 +402,57 @@ impl Env for WebEnv {
         .boxed_local()
     }
 
+    fn fetch_text(request: Request<()>) -> TryEnvFuture<String> {
+        let (parts, _) = request.into_parts();
+        let url = parts.uri.to_string();
+        let method = parts.method.as_str();
+        let mut request_options = web_sys::RequestInit::new();
+        request_options.method(method);
+        if !parts.headers.is_empty() {
+            let mut headers = HashMap::new();
+            for (key, value) in parts.headers.iter() {
+                let key = key.as_str().to_owned();
+                let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
+                headers.entry(key).or_insert_with(Vec::new).push(value);
+            }
+            let headers = <JsValue as JsValueSerdeExt>::from_serde(&headers)
+                .expect("WebEnv::fetch_text: JsValue from Headers failed to be built");
+            request_options.headers(&headers);
+        }
+
+        let request = web_sys::Request::new_with_str_and_init(&url, &request_options)
+            .expect("request builder failed");
+
+        let promise = global().fetch_with_request(&request);
+        async move {
+            let resp = JsFuture::from(promise).await.map_err(js_fetch_error)?;
+            let resp = resp
+                .dyn_into::<web_sys::Response>()
+                .expect("WebEnv::fetch_text: Response into web_sys::Response failed to be built");
+            let status = resp.status();
+            let text = JsFuture::from(
+                resp.text()
+                    .expect("WebEnv::fetch_text: Response text failed to be retrieved"),
+            )
+            .map_err(js_fetch_error)
+            .await
+            .and_then(|js_value| {
+                js_value
+                    .dyn_into::<js_sys::JsString>()
+                    .map_err(js_fetch_error)
+            })?;
+            if ![200, 201].contains(&status) {
+                return Err(EnvError::Fetch(format!(
+                    "Unexpected HTTP status code {}",
+                    status
+                )));
+            }
+
+            Ok(String::from(text))
+        }
+        .boxed_local()
+    }
+
     fn get_storage<T>(key: &str) -> TryEnvFuture<Option<T>>
     where
         for<'de> T: Deserialize<'de> + 'static,
@@ -580,6 +631,15 @@ fn global() -> WorkerGlobalScope {
     js_sys::global()
         .dyn_into::<WorkerGlobalScope>()
         .expect("worker global scope is not available")
+}
+
+fn js_fetch_error(error: JsValue) -> EnvError {
+    EnvError::Fetch(
+        error
+            .dyn_into::<js_sys::Error>()
+            .map(|error| String::from(error.message()))
+            .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
+    )
 }
 
 fn response_deserialize<OUT>(response: js_sys::JsString) -> Result<OUT, EnvError>
