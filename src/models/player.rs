@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 
 use once_cell::sync::Lazy;
 
+pub(crate) mod subtitle_alignment;
 mod supporter_subtitles;
 pub use supporter_subtitles::{
     SupporterSubtitles, SupporterSubtitlesAutoSync, SupporterSubtitlesAutoSyncContext,
