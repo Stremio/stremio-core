@@ -1,6 +1,7 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
     io::Read,
+    ops::RangeInclusive,
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -8,8 +9,6 @@ use flate2::read::DeflateDecoder;
 
 use crate::constants::{SUPPORTER_SUBTITLES_MAX_OFFSET_MS, SUPPORTER_SUBTITLES_OFFSET_STEP_MS};
 
-const BIN_MS: i64 = SUPPORTER_SUBTITLES_OFFSET_STEP_MS;
-const MAX_OFFSET_MS: i64 = SUPPORTER_SUBTITLES_MAX_OFFSET_MS;
 const MAX_CUE_MS: u64 = 24 * 60 * 60 * 1000;
 const MAX_COMPRESSED_BYTES: usize = 6 * 1024;
 const MAX_BITMAP_BYTES: usize = 24 * 60 * 60 * 1000 / 250 / 8;
@@ -39,12 +38,12 @@ const CORROBORATE_MIN_REFERENCES: usize = 2;
 const CORROBORATE_MAX_OFFSET_DELTA_MS: i64 = 500;
 
 #[derive(Clone, PartialEq, Debug)]
-pub(crate) enum Reference {
+pub(super) enum Reference {
     Range { active: Vec<i64> },
     Event { active: Vec<i64>, events: Vec<f64> },
 }
 
-pub(crate) fn decode_signature(value: &str) -> Option<Vec<Reference>> {
+pub(super) fn decode_signature(value: &str) -> Option<Vec<Reference>> {
     let encoded = value.strip_prefix("v1.")?;
     if encoded.is_empty() {
         return None;
@@ -111,7 +110,10 @@ pub(crate) fn decode_signature(value: &str) -> Option<Vec<Reference>> {
         if mode == 1 {
             let events = bins
                 .iter()
-                .map(|&bin| (bin * BIN_MS) as f64 + BIN_MS as f64 / 2.0)
+                .map(|&bin| {
+                    (bin * SUPPORTER_SUBTITLES_OFFSET_STEP_MS) as f64
+                        + SUPPORTER_SUBTITLES_OFFSET_STEP_MS as f64 / 2.0
+                })
                 .collect();
             references.push(Reference::Event {
                 active: dilate_bins(&bins),
@@ -129,7 +131,7 @@ pub(crate) fn decode_signature(value: &str) -> Option<Vec<Reference>> {
     Some(references)
 }
 
-pub(crate) fn parse_subtitle_cues(body: &str) -> Vec<(u64, u64)> {
+pub(super) fn parse_subtitle_cues(body: &str) -> Vec<(u64, u64)> {
     let body = body.strip_prefix('\u{feff}').unwrap_or(body);
     let mut cues = Vec::new();
 
@@ -153,7 +155,7 @@ pub(crate) fn parse_subtitle_cues(body: &str) -> Vec<(u64, u64)> {
     cues
 }
 
-pub(crate) fn align_cues(references: &[Reference], cues: &[(u64, u64)]) -> Option<i64> {
+pub(super) fn align_cues(references: &[Reference], cues: &[(u64, u64)]) -> Option<i64> {
     if references.is_empty() {
         return None;
     }
@@ -200,7 +202,6 @@ pub(crate) fn align_cues(references: &[Reference], cues: &[(u64, u64)]) -> Optio
                 best.tier = AlignmentTier::Corroborated;
                 best.score = best.containment;
                 best.offset_ms = best.containment_offset_ms;
-                best.overlap = best.containment_overlap;
             }
         }
     }
@@ -208,15 +209,16 @@ pub(crate) fn align_cues(references: &[Reference], cues: &[(u64, u64)]) -> Optio
     let best = alignments
         .into_iter()
         .filter(|alignment| alignment.tier != AlignmentTier::None)
-        .max_by(|left, right| {
-            left.score
-                .total_cmp(&right.score)
-                .then_with(|| left.overlap.cmp(&right.overlap))
-                .then_with(|| right.offset_ms.abs().cmp(&left.offset_ms.abs()))
-                .then_with(|| right.offset_ms.cmp(&left.offset_ms))
+        .reduce(|best, alignment| {
+            if alignment.score > best.score {
+                alignment
+            } else {
+                best
+            }
         })?;
 
-    ((-MAX_OFFSET_MS..=MAX_OFFSET_MS).contains(&best.offset_ms)
+    ((-SUPPORTER_SUBTITLES_MAX_OFFSET_MS..=SUPPORTER_SUBTITLES_MAX_OFFSET_MS)
+        .contains(&best.offset_ms)
         && best.offset_ms % SUPPORTER_SUBTITLES_OFFSET_STEP_MS == 0)
         .then_some(best.offset_ms)
 }
@@ -239,8 +241,8 @@ impl CandidateData {
             }
             let start_ms = start_ms as i64;
             let end_ms = end_ms as i64;
-            let start_bin = start_ms / BIN_MS;
-            let end_bin = (end_ms - 1) / BIN_MS;
+            let start_bin = start_ms / SUPPORTER_SUBTITLES_OFFSET_STEP_MS;
+            let end_bin = (end_ms - 1) / SUPPORTER_SUBTITLES_OFFSET_STEP_MS;
             intervals.push((start_bin, end_bin));
             starts.push(start_ms);
             start_activity.push(start_bin);
@@ -275,8 +277,9 @@ impl CandidateData {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum AlignmentTier {
+    #[default]
     None,
     Jaccard,
     Containment,
@@ -284,15 +287,34 @@ enum AlignmentTier {
     Corroborated,
 }
 
+#[derive(Default)]
 struct CandidateAlignment {
     tier: AlignmentTier,
     score: f64,
     offset_ms: i64,
-    overlap: i64,
     containment: f64,
     containment_offset_ms: i64,
     containment_overlap: i64,
     cmargin: f64,
+}
+
+impl CandidateAlignment {
+    fn from_estimated(
+        tier: AlignmentTier,
+        score: f64,
+        offset_ms: i64,
+        alignment: &EstimatedAlignment,
+    ) -> Self {
+        Self {
+            tier,
+            score,
+            offset_ms,
+            containment: alignment.containment,
+            containment_offset_ms: alignment.containment_offset_ms,
+            containment_overlap: alignment.containment_overlap,
+            cmargin: alignment.cmargin,
+        }
+    }
 }
 
 struct BinSet {
@@ -381,13 +403,7 @@ fn is_better_score(candidate: OffsetScore, current: OffsetScore) -> bool {
 }
 
 fn is_better_containment(candidate: OffsetScore, current: OffsetScore) -> bool {
-    if candidate.containment != current.containment {
-        candidate.containment > current.containment
-    } else if candidate.offset_ms.abs() != current.offset_ms.abs() {
-        candidate.offset_ms.abs() < current.offset_ms.abs()
-    } else {
-        candidate.offset_ms < current.offset_ms
-    }
+    candidate.containment > current.containment
 }
 
 fn estimate_alignment(
@@ -407,7 +423,8 @@ fn estimate_alignment(
         reference.len().min(candidate.len()) as i64
     };
     let score_at = |offset_ms: i64| -> OffsetScore {
-        let intersection = ref_set.shifted_intersection(&cand_set, offset_ms / BIN_MS);
+        let intersection =
+            ref_set.shifted_intersection(&cand_set, offset_ms / SUPPORTER_SUBTITLES_OFFSET_STEP_MS);
         let union = reference.len() as i64 + candidate.len() as i64 - intersection;
         OffsetScore {
             offset_ms,
@@ -429,8 +446,8 @@ fn estimate_alignment(
     let mut best: Option<OffsetScore> = None;
     let mut best_contain: Option<OffsetScore> = None;
 
-    let mut offset_ms = -MAX_OFFSET_MS;
-    while offset_ms <= MAX_OFFSET_MS {
+    let mut offset_ms = -SUPPORTER_SUBTITLES_MAX_OFFSET_MS;
+    while offset_ms <= SUPPORTER_SUBTITLES_MAX_OFFSET_MS {
         let result = score_at(offset_ms);
         scores.insert(offset_ms, result);
         if best.map_or(true, |current| is_better_score(result, current)) {
@@ -458,8 +475,8 @@ fn estimate_alignment(
     };
 
     for center in centers {
-        let mut fine = (center - OFFSET_PEAK_RADIUS).max(-MAX_OFFSET_MS);
-        let fine_end = (center + OFFSET_PEAK_RADIUS).min(MAX_OFFSET_MS);
+        let mut fine = (center - OFFSET_PEAK_RADIUS).max(-SUPPORTER_SUBTITLES_MAX_OFFSET_MS);
+        let fine_end = (center + OFFSET_PEAK_RADIUS).min(SUPPORTER_SUBTITLES_MAX_OFFSET_MS);
         while fine <= fine_end {
             if let Entry::Vacant(entry) = scores.entry(fine) {
                 let result = score_at(fine);
@@ -471,7 +488,7 @@ fn estimate_alignment(
                     best_contain = result;
                 }
             }
-            fine += BIN_MS;
+            fine += SUPPORTER_SUBTITLES_OFFSET_STEP_MS;
         }
     }
 
@@ -504,75 +521,36 @@ fn estimate_alignment(
 
 fn align_candidate(reference: &Reference, candidate: &CandidateData) -> CandidateAlignment {
     match reference {
-        Reference::Event { active, events } => {
-            if let Some((match_ratio, offset_ms)) = event_verify(active, events, candidate) {
-                let overlap = round_half_up(match_ratio * candidate.starts.len() as f64) as i64;
-                CandidateAlignment {
-                    tier: AlignmentTier::Event,
-                    score: match_ratio,
-                    offset_ms,
-                    overlap,
-                    containment: match_ratio,
-                    containment_offset_ms: offset_ms,
-                    containment_overlap: overlap,
-                    cmargin: 1.0,
-                }
-            } else {
-                CandidateAlignment {
-                    tier: AlignmentTier::None,
-                    score: 0.0,
-                    offset_ms: 0,
-                    overlap: 0,
-                    containment: 0.0,
-                    containment_offset_ms: 0,
-                    containment_overlap: 0,
-                    cmargin: 0.0,
-                }
-            }
-        }
+        Reference::Event { active, events } => match event_verify(active, events, candidate) {
+            Some((score, offset_ms)) => CandidateAlignment {
+                tier: AlignmentTier::Event,
+                score,
+                offset_ms,
+                ..Default::default()
+            },
+            None => CandidateAlignment::default(),
+        },
         Reference::Range { active } => {
             let alignment = estimate_alignment(active, &candidate.activity, false);
-            if alignment.overlap >= OFFSET_MIN_OVERLAP
+            let (tier, score, offset_ms) = if alignment.overlap >= OFFSET_MIN_OVERLAP
                 && alignment.score >= OFFSET_MIN_SCORE
                 && alignment.margin >= OFFSET_MIN_MARGIN
             {
-                return CandidateAlignment {
-                    tier: AlignmentTier::Jaccard,
-                    score: alignment.score,
-                    offset_ms: alignment.offset_ms,
-                    overlap: alignment.overlap,
-                    containment: alignment.containment,
-                    containment_offset_ms: alignment.containment_offset_ms,
-                    containment_overlap: alignment.containment_overlap,
-                    cmargin: alignment.cmargin,
-                };
-            }
-            if alignment.containment >= CONTAIN_MIN_SCORE
+                (AlignmentTier::Jaccard, alignment.score, alignment.offset_ms)
+            } else if alignment.containment >= CONTAIN_MIN_SCORE
                 && alignment.containment_overlap >= CONTAIN_MIN_OVERLAP
                 && alignment.cmargin >= CONTAIN_MIN_MARGIN
                 && small_reference_holds(active, candidate, alignment.containment_offset_ms)
             {
-                return CandidateAlignment {
-                    tier: AlignmentTier::Containment,
-                    score: alignment.containment,
-                    offset_ms: alignment.containment_offset_ms,
-                    overlap: alignment.containment_overlap,
-                    containment: alignment.containment,
-                    containment_offset_ms: alignment.containment_offset_ms,
-                    containment_overlap: alignment.containment_overlap,
-                    cmargin: alignment.cmargin,
-                };
-            }
-            CandidateAlignment {
-                tier: AlignmentTier::None,
-                score: alignment.score,
-                offset_ms: alignment.offset_ms,
-                overlap: alignment.overlap,
-                containment: alignment.containment,
-                containment_offset_ms: alignment.containment_offset_ms,
-                containment_overlap: alignment.containment_overlap,
-                cmargin: alignment.cmargin,
-            }
+                (
+                    AlignmentTier::Containment,
+                    alignment.containment,
+                    alignment.containment_offset_ms,
+                )
+            } else {
+                (AlignmentTier::None, alignment.score, alignment.offset_ms)
+            };
+            CandidateAlignment::from_estimated(tier, score, offset_ms, &alignment)
         }
     }
 }
@@ -615,7 +593,7 @@ fn event_verify(active: &[i64], events: &[f64], candidate: &CandidateData) -> Op
     let floor = (chance + 0.2).max(0.5);
     let offset_ms = classify_constant_residuals(&points, match_ratio, floor)?;
 
-    (coarse.cmargin >= CONTAIN_MIN_MARGIN && offset_ms.abs() <= MAX_OFFSET_MS)
+    (coarse.cmargin >= CONTAIN_MIN_MARGIN && offset_ms.abs() <= SUPPORTER_SUBTITLES_MAX_OFFSET_MS)
         .then_some((match_ratio, offset_ms))
 }
 
@@ -642,7 +620,10 @@ fn classify_constant_residuals(
         }
     }
 
-    Some(-(round_half_up(offset_median / BIN_MS as f64) as i64) * BIN_MS)
+    Some(
+        -(round_half_up(offset_median / SUPPORTER_SUBTITLES_OFFSET_STEP_MS as f64) as i64)
+            * SUPPORTER_SUBTITLES_OFFSET_STEP_MS,
+    )
 }
 
 fn robust_line_slope(points: &[(f64, f64)]) -> Option<f64> {
@@ -721,7 +702,10 @@ fn run_starts(bins: &[i64]) -> Vec<f64> {
     let mut starts = Vec::new();
     for (index, &bin) in bins.iter().enumerate() {
         if index == 0 || bins[index - 1] != bin - 1 {
-            starts.push((bin * BIN_MS) as f64 + BIN_MS as f64 / 2.0);
+            starts.push(
+                (bin * SUPPORTER_SUBTITLES_OFFSET_STEP_MS) as f64
+                    + SUPPORTER_SUBTITLES_OFFSET_STEP_MS as f64 / 2.0,
+            );
         }
     }
     starts
@@ -764,79 +748,46 @@ fn strip_ascii_prefix_ignore_case<'a>(input: &'a str, prefix: &str) -> Option<&'
 }
 
 fn parse_srt_or_vtt_timing(left: &str, right: &str) -> Option<(u64, u64)> {
-    let start = parse_srt_or_vtt_timestamp(left.trim())?;
-    let end_token = right.split_whitespace().next()?;
-    let end = parse_srt_or_vtt_timestamp(end_token)?;
+    let start = parse_timestamp(left.trim(), true, false)?;
+    let end = parse_timestamp(right.split_whitespace().next()?, true, false)?;
     Some((start, end))
-}
-
-fn parse_srt_or_vtt_timestamp(token: &str) -> Option<u64> {
-    let mut parts = token.split(':');
-    let first = parts.next()?;
-    let second = parts.next()?;
-    let (hours, minutes, sec_frac) = match (parts.next(), parts.next()) {
-        (None, None) => (0u64, parse_exact_digits(first, 2)?, second),
-        (Some(third), None) => (
-            parse_ranged_digits(first, 1, 3)?,
-            parse_exact_digits(second, 2)?,
-            third,
-        ),
-        _ => return None,
-    };
-
-    let (seconds_str, millis_str) = sec_frac.split_once(['.', ','])?;
-    let seconds = parse_exact_digits(seconds_str, 2)?;
-    let millis = parse_exact_digits(millis_str, 3)?;
-    if minutes >= 60 || seconds >= 60 || millis >= 1000 {
-        return None;
-    }
-
-    Some(((hours * 60 + minutes) * 60 + seconds) * 1000 + millis)
 }
 
 fn parse_ass_dialogue(rest: &str) -> Option<(u64, u64)> {
     let mut fields = rest.splitn(4, ',');
     let _layer = fields.next()?;
-    let start = parse_ass_timestamp(fields.next()?.trim())?;
-    let end = parse_ass_timestamp(fields.next()?.trim())?;
+    let start = parse_timestamp(fields.next()?.trim(), false, true)?;
+    let end = parse_timestamp(fields.next()?.trim(), false, true)?;
     Some((start, end))
 }
 
-fn parse_ass_timestamp(token: &str) -> Option<u64> {
+fn parse_timestamp(token: &str, allow_short: bool, allow_centis: bool) -> Option<u64> {
     let mut parts = token.split(':');
-    let hours = parse_ranged_digits(parts.next()?, 1, 3)?;
-    let minutes = parse_exact_digits(parts.next()?, 2)?;
-    let sec_frac = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-
-    let (seconds_str, frac_str) = sec_frac.split_once(['.', ','])?;
-    let seconds = parse_exact_digits(seconds_str, 2)?;
-    let millis = match frac_str.len() {
-        2 => parse_exact_digits(frac_str, 2)? * 10,
-        3 => parse_exact_digits(frac_str, 3)?,
+    let first = parts.next()?;
+    let second = parts.next()?;
+    let (hours, minutes, sec_frac) = match (parts.next(), parts.next()) {
+        (None, None) if allow_short => (0, parse_digits(first, 2..=2)?, second),
+        (Some(third), None) => (
+            parse_digits(first, 1..=3)?,
+            parse_digits(second, 2..=2)?,
+            third,
+        ),
         _ => return None,
     };
-    if minutes >= 60 || seconds >= 60 || millis >= 1000 {
-        return None;
-    }
 
-    Some(((hours * 60 + minutes) * 60 + seconds) * 1000 + millis)
+    let (seconds_str, frac_str) = sec_frac.split_once(['.', ','])?;
+    let seconds = parse_digits(seconds_str, 2..=2)?;
+    let millis = match frac_str.len() {
+        3 => parse_digits(frac_str, 3..=3)?,
+        2 if allow_centis => parse_digits(frac_str, 2..=2)? * 10,
+        _ => return None,
+    };
+    (minutes < 60 && seconds < 60 && millis < 1000)
+        .then_some(((hours * 60 + minutes) * 60 + seconds) * 1000 + millis)
 }
 
-fn parse_exact_digits(value: &str, len: usize) -> Option<u64> {
-    if value.len() != len || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    value.parse().ok()
-}
-
-fn parse_ranged_digits(value: &str, min_len: usize, max_len: usize) -> Option<u64> {
-    if !(min_len..=max_len).contains(&value.len())
-        || !value.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
-    value.parse().ok()
+fn parse_digits(value: &str, len: RangeInclusive<usize>) -> Option<u64> {
+    (len.contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| value.parse().ok())
+        .flatten()
 }
