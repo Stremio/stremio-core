@@ -33,6 +33,7 @@ use crate::{event::UIEvent, model::WebModel};
 
 const UNKNOWN_ERROR: &str = "Unknown Error";
 const INSTALLATION_ID_STORAGE_KEY: &str = "installation_id";
+const MAX_FETCH_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 #[wasm_bindgen]
 extern "C" {
@@ -405,50 +406,42 @@ impl Env for WebEnv {
     fn fetch_text(request: Request<()>) -> TryEnvFuture<String> {
         let (parts, _) = request.into_parts();
         let url = parts.uri.to_string();
-        let method = parts.method.as_str();
         let mut request_options = web_sys::RequestInit::new();
-        request_options.method(method);
-        if !parts.headers.is_empty() {
-            let mut headers = HashMap::new();
-            for (key, value) in parts.headers.iter() {
-                let key = key.as_str().to_owned();
-                let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
-                headers.entry(key).or_insert_with(Vec::new).push(value);
-            }
-            let headers = <JsValue as JsValueSerdeExt>::from_serde(&headers)
-                .expect("WebEnv::fetch_text: JsValue from Headers failed to be built");
-            request_options.headers(&headers);
-        }
+        request_options.method(parts.method.as_str());
 
-        let request = web_sys::Request::new_with_str_and_init(&url, &request_options)
-            .expect("request builder failed");
+        let request = match web_sys::Request::new_with_str_and_init(&url, &request_options) {
+            Ok(request) => request,
+            Err(error) => return future::err(js_fetch_error(error)).boxed_local(),
+        };
 
         let promise = global().fetch_with_request(&request);
         async move {
-            let resp = JsFuture::from(promise).await.map_err(js_fetch_error)?;
-            let resp = resp
+            let resp = JsFuture::from(promise)
+                .await
+                .map_err(js_fetch_error)?
                 .dyn_into::<web_sys::Response>()
-                .expect("WebEnv::fetch_text: Response into web_sys::Response failed to be built");
+                .map_err(js_fetch_error)?;
             let status = resp.status();
-            let text = JsFuture::from(
-                resp.text()
-                    .expect("WebEnv::fetch_text: Response text failed to be retrieved"),
-            )
-            .map_err(js_fetch_error)
-            .await
-            .and_then(|js_value| {
-                js_value
-                    .dyn_into::<js_sys::JsString>()
-                    .map_err(js_fetch_error)
-            })?;
             if ![200, 201].contains(&status) {
                 return Err(EnvError::Fetch(format!(
                     "Unexpected HTTP status code {}",
                     status
                 )));
             }
+            let text = JsFuture::from(resp.text().map_err(js_fetch_error)?)
+                .await
+                .map_err(js_fetch_error)?
+                .dyn_into::<js_sys::JsString>()
+                .map_err(js_fetch_error)?;
+            if text.length() as usize > MAX_FETCH_TEXT_BYTES {
+                return Err(EnvError::Fetch("Response body too large".to_owned()));
+            }
+            let text = String::from(text);
+            if text.len() > MAX_FETCH_TEXT_BYTES {
+                return Err(EnvError::Fetch("Response body too large".to_owned()));
+            }
 
-            Ok(String::from(text))
+            Ok(text)
         }
         .boxed_local()
     }
