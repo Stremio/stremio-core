@@ -498,6 +498,7 @@ fn auto_sync_sends_a_supporter_token_to_the_official_addon_and_merges_its_eviden
                 "autoSync": "true",
                 "populateGroupsUpToSeconds": "5",
                 "videoFpsMilli": "23976",
+                "subtitlesLanguage": "eng",
                 "embeddedSubtitleSignature": "v1.Abc_-01",
                 "supporterToken": "token",
             },

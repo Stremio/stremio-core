@@ -1051,7 +1051,17 @@ impl Player {
                     .video_duration_ms
                     .map(|duration_ms| duration_ms.to_string()),
             ),
-            ("subtitlesLanguage", None),
+            (
+                "subtitlesLanguage",
+                context
+                    .subtitles_language
+                    .as_deref()
+                    .filter(|language| {
+                        language.len() == 3
+                            && language.bytes().all(|byte| byte.is_ascii_alphabetic())
+                    })
+                    .map(str::to_ascii_lowercase),
+            ),
             (
                 "embeddedSubtitleSignature",
                 context.embedded_subtitle_signature.clone(),
