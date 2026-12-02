@@ -16,6 +16,7 @@ fn settings() {
             gamepad_support: false,
             streaming_server_url: Url::parse("https://streaming_server_url").unwrap(),
             player_type: Some("player".to_owned()),
+            player_landscape_lock: true,
             binge_watching: true,
             play_in_background: true,
             hardware_decoding: true,
@@ -62,7 +63,7 @@ fn settings() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 45,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -80,6 +81,8 @@ fn settings() {
             Token::Str("playerType"),
             Token::Some,
             Token::Str("player"),
+            Token::Str("playerLandscapeLock"),
+            Token::Bool(true),
             Token::Str("bingeWatching"),
             Token::Bool(true),
             Token::Str("playInBackground"),
@@ -195,7 +198,7 @@ fn settings_de() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 40,
+                len: 41,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -211,6 +214,8 @@ fn settings_de() {
             Token::Str("http://127.0.0.1:11470/"),
             Token::Str("playerType"),
             Token::None,
+            Token::Str("playerLandscapeLock"),
+            Token::Bool(false),
             Token::Str("bingeWatching"),
             Token::Bool(true),
             Token::Str("playInBackground"),

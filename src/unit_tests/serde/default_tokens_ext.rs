@@ -382,7 +382,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 45,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -398,6 +398,8 @@ impl DefaultTokens for Settings {
             Token::Str("http://127.0.0.1:11470/"),
             Token::Str("playerType"),
             Token::None,
+            Token::Str("playerLandscapeLock"),
+            Token::Bool(false),
             Token::Str("bingeWatching"),
             Token::Bool(true),
             Token::Str("playInBackground"),

@@ -14,6 +14,8 @@ pub struct Settings {
     pub gamepad_support: bool,
     pub streaming_server_url: Url,
     pub player_type: Option<String>,
+    #[serde(default)]
+    pub player_landscape_lock: bool,
     pub binge_watching: bool,
     pub play_in_background: bool,
     pub hardware_decoding: bool,
@@ -113,6 +115,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             player_type: None,
+            player_landscape_lock: false,
             binge_watching: true,
             play_in_background: true,
             hardware_decoding: true,
