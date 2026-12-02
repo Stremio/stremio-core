@@ -31,6 +31,8 @@ fn video_params(hash: &str) -> VideoParams {
         hash: Some(hash.to_owned()),
         size: Some(1024),
         filename: Some("video.mkv".to_owned()),
+        fps_milli: None,
+        embedded_subtitle_signature: None,
     }
 }
 
