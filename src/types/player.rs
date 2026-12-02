@@ -35,6 +35,10 @@ pub struct VideoParams {
     pub size: Option<u64>,
     #[serde(rename = "fileName", alias = "filename")]
     pub filename: Option<String>,
+    #[serde(skip_serializing)]
+    pub fps_milli: Option<u32>,
+    #[serde(skip_serializing)]
+    pub embedded_subtitle_signature: Option<String>,
 }
 
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]

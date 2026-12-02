@@ -146,6 +146,10 @@ pub trait Env {
         request: Request<IN>,
     ) -> TryEnvFuture<OUT>;
 
+    fn fetch_text(_request: Request<()>) -> TryEnvFuture<String> {
+        future::err(EnvError::Other("Text fetch is not supported".to_owned())).boxed_env()
+    }
+
     fn get_storage<T: for<'de> Deserialize<'de> + ConditionalSend + 'static>(
         key: &str,
     ) -> TryEnvFuture<Option<T>>;

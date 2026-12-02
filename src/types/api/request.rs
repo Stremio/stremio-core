@@ -122,6 +122,11 @@ pub enum APIRequest {
     #[serde(rename_all = "camelCase")]
     GetVideoInfo(GetVideoInfoRequest),
     #[serde(rename_all = "camelCase")]
+    SupporterToken {
+        auth_key: AuthKey,
+        audience: String,
+    },
+    #[serde(rename_all = "camelCase")]
     GetModal {
         date: DateTime<Local>,
     },
@@ -316,6 +321,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::SkipGaps { .. } => "getSkipGaps".to_owned(),
             APIRequest::PutVideoInfo { .. } => "putVideoInfo".to_owned(),
             APIRequest::GetVideoInfo { .. } => "getVideoInfo".to_owned(),
+            APIRequest::SupporterToken { .. } => "supporterToken".to_owned(),
             APIRequest::GetModal { .. } => "getModal".to_owned(),
             APIRequest::GetGeo { .. } => "getGeo".to_owned(),
             APIRequest::ConfigEvents { .. } => "configEvents".to_owned(),
