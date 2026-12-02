@@ -425,7 +425,8 @@
 <a href="#424" id="424">424</a>
 <a href="#425" id="425">425</a>
 <a href="#426" id="426">426</a>
-<a href="#427" id="427">427</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::borrow::Cow;
+<a href="#427" id="427">427</a>
+<a href="#428" id="428">428</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::borrow::Cow;
 
 <span class="kw">use </span>semver::Version;
 <span class="kw">use </span>serde::Serialize;
@@ -506,6 +507,7 @@
         // conflicts with other subtitle ids
         </span><span class="kw">pub </span>id: String,
         <span class="kw">pub </span>addon_subtitle_id: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>String,
+        <span class="kw">pub </span>addon_transport_url: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Url,
         <span class="kw">pub </span>origin: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>String,
     }
 
@@ -672,12 +674,12 @@
             .flat_map(|(addon, subtitles)| {
                 subtitles
                     .iter()
-                    .enumerate()
                     <span class="comment">// renames the subtitle id to avoid conflicts
-                    </span>.map(<span class="kw">move </span>|(position, subtitles)| model::Subtitles {
+                    </span>.map(<span class="kw">move </span>|subtitles| model::Subtitles {
                         subtitles,
-                        id: <span class="macro">format!</span>(<span class="string">"{}_{}"</span>, addon.transport_url, position),
+                        id: <span class="macro">format!</span>(<span class="string">"{}_{}"</span>, addon.transport_url, subtitles.id),
                         addon_subtitle_id: <span class="kw-2">&amp;</span>subtitles.id,
+                        addon_transport_url: <span class="kw-2">&amp;</span>addon.transport_url,
                         origin: <span class="kw-2">&amp;</span>addon.manifest.name,
                     })
             })
