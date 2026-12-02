@@ -12,7 +12,7 @@ use stremio_core::models::ctx::Ctx;
 use stremio_core::models::player::Player;
 use stremio_core::models::streaming_server::StreamingServer;
 use stremio_core::types::{
-    addon::{ResourcePath, ResourceRequest},
+    addon::{Descriptor, ResourcePath, ResourceRequest},
     streams::StreamItemState,
 };
 
@@ -225,36 +225,7 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
                     })
                 }
             }),
-        subtitles: player
-            .subtitles
-            .iter()
-            .filter_map(|subtitles| {
-                ctx.profile
-                    .addons
-                    .iter()
-                    .find(|addon| addon.transport_url == subtitles.request.base)
-                    .map(|addon| (addon, subtitles))
-            })
-            .filter_map(|(addon, subtitles)| match subtitles {
-                ResourceLoadable {
-                    content: Some(Loadable::Ready(subtitles)),
-                    ..
-                } => Some((addon, subtitles)),
-                _ => None,
-            })
-            .flat_map(|(addon, subtitles)| {
-                subtitles
-                    .iter()
-                    .enumerate()
-                    // renames the subtitle id to avoid conflicts
-                    .map(move |(position, subtitles)| model::Subtitles {
-                        subtitles,
-                        id: format!("{}_{}", addon.transport_url, position),
-                        addon_subtitle_id: &subtitles.id,
-                        origin: &addon.manifest.name,
-                    })
-            })
-            .collect(),
+        subtitles: subtitles_model(&player.subtitles, &ctx.profile.addons),
         next_video: player
             .selected
             .as_ref()
@@ -424,4 +395,34 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
             }),
     })
     .expect("JsValue from model::Player")
+}
+
+fn subtitles_model<'a>(
+    subtitles: &'a [ResourceLoadable<Vec<stremio_core::types::resource::Subtitles>>],
+    addons: &'a [Descriptor],
+) -> Vec<model::Subtitles<'a>> {
+    subtitles
+        .iter()
+        .filter_map(|subtitles| {
+            addons
+                .iter()
+                .find(|addon| addon.transport_url == subtitles.request.base)
+                .map(|addon| (addon, subtitles))
+        })
+        .filter_map(|(addon, subtitles)| match subtitles {
+            ResourceLoadable {
+                content: Some(Loadable::Ready(subtitles)),
+                ..
+            } => Some((addon, subtitles)),
+            _ => None,
+        })
+        .flat_map(|(addon, subtitles)| {
+            subtitles.iter().map(move |subtitles| model::Subtitles {
+                subtitles,
+                id: format!("{}_{}", addon.transport_url, subtitles.id),
+                addon_subtitle_id: &subtitles.id,
+                origin: &addon.manifest.name,
+            })
+        })
+        .collect()
 }
