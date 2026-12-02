@@ -58,11 +58,12 @@ fn settings() {
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
             board_spotlight: BoardSpotlight::default(),
+            player_loading_statistics: true,
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 45,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -183,6 +184,8 @@ fn settings() {
             Token::Str("showCatalogRows"),
             Token::Bool(true),
             Token::StructEnd,
+            Token::Str("playerLoadingStatistics"),
+            Token::Bool(true),
             Token::StructEnd,
         ],
     );

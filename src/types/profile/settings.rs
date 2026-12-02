@@ -61,6 +61,9 @@ pub struct Settings {
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
     pub board_spotlight: BoardSpotlight,
+    /// Show torrent statistics on the player while loading
+    #[serde(default)]
+    pub player_loading_statistics: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +159,7 @@ impl Default for Settings {
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
             board_spotlight: BoardSpotlight::default(),
+            player_loading_statistics: false,
         }
     }
 }
