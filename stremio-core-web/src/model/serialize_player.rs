@@ -79,6 +79,7 @@ mod model {
         // conflicts with other subtitle ids
         pub id: String,
         pub addon_subtitle_id: &'a String,
+        pub addon_transport_url: &'a Url,
         pub origin: &'a String,
     }
 
@@ -245,12 +246,12 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
             .flat_map(|(addon, subtitles)| {
                 subtitles
                     .iter()
-                    .enumerate()
                     // renames the subtitle id to avoid conflicts
-                    .map(move |(position, subtitles)| model::Subtitles {
+                    .map(move |subtitles| model::Subtitles {
                         subtitles,
-                        id: format!("{}_{}", addon.transport_url, position),
+                        id: format!("{}_{}", addon.transport_url, subtitles.id),
                         addon_subtitle_id: &subtitles.id,
+                        addon_transport_url: &addon.transport_url,
                         origin: &addon.manifest.name,
                     })
             })
