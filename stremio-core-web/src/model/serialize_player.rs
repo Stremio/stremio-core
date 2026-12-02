@@ -79,6 +79,7 @@ mod model {
         // conflicts with other subtitle ids
         pub id: String,
         pub addon_subtitle_id: &'a String,
+        pub addon_transport_url: &'a Url,
         pub origin: &'a String,
     }
 
@@ -421,6 +422,7 @@ fn subtitles_model<'a>(
                 subtitles,
                 id: format!("{}_{}", addon.transport_url, subtitles.id),
                 addon_subtitle_id: &subtitles.id,
+                addon_transport_url: &addon.transport_url,
                 origin: &addon.manifest.name,
             })
         })
