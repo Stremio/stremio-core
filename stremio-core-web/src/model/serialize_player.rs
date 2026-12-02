@@ -428,3 +428,83 @@ fn subtitles_model<'a>(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use itertools::Itertools;
+    use stremio_core::{
+        models::common::{Loadable, ResourceLoadable},
+        types::{
+            addon::{Descriptor, ResourcePath, ResourceRequest},
+            resource::Subtitles,
+        },
+    };
+    use url::Url;
+
+    use super::subtitles_model;
+
+    #[test]
+    fn subtitles_ids_do_not_depend_on_position() {
+        let addon_a = Url::parse("https://a.example.com/manifest.json").unwrap();
+        let addon_b = Url::parse("https://b.example.com/manifest.json").unwrap();
+        let addons = [&addon_a, &addon_b].map(|transport_url| {
+            serde_json::from_value::<Descriptor>(serde_json::json!({
+                "manifest": {
+                    "id": transport_url.host_str(),
+                    "version": "1.0.0",
+                    "name": "Subtitles",
+                    "types": [],
+                    "resources": []
+                },
+                "transportUrl": transport_url
+            }))
+            .unwrap()
+        });
+        let subtitles = |base: &Url, ids: &[&str]| ResourceLoadable {
+            request: ResourceRequest::new(
+                base.clone(),
+                ResourcePath::without_extra("subtitles", "movie", "tt0000001"),
+            ),
+            content: Some(Loadable::Ready(
+                ids.iter()
+                    .map(|id| Subtitles {
+                        id: id.to_string(),
+                        lang: "eng".to_owned(),
+                        url: base.join(&format!("{id}.srt")).unwrap(),
+                        label: None,
+                        sub_group: None,
+                        sub_group_offset: None,
+                        fonts: vec![],
+                    })
+                    .collect(),
+            )),
+        };
+        let ids_by_url = |subtitles: &[ResourceLoadable<Vec<Subtitles>>]| {
+            serde_json::to_value(subtitles_model(subtitles, &addons))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|subtitles| (subtitles["url"].to_string(), subtitles["id"].to_string()))
+                .collect::<BTreeMap<_, _>>()
+        };
+
+        let first = ids_by_url(&[
+            subtitles(&addon_a, &["1", "2"]),
+            subtitles(&addon_b, &["1"]),
+        ]);
+        let reordered = ids_by_url(&[
+            subtitles(&addon_a, &["2", "1"]),
+            subtitles(&addon_b, &["1"]),
+        ]);
+
+        assert_eq!(first, reordered, "ids survive a reordered refetch");
+        assert_eq!(
+            first.values().unique().count(),
+            3,
+            "the same addon subtitle id from two addons stays distinct"
+        );
+    }
+}
