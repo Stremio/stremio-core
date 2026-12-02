@@ -383,7 +383,14 @@
 <a href="#382" id="382">382</a>
 <a href="#383" id="383">383</a>
 <a href="#384" id="384">384</a>
-<a href="#385" id="385">385</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#385" id="385">385</a>
+<a href="#386" id="386">386</a>
+<a href="#387" id="387">387</a>
+<a href="#388" id="388">388</a>
+<a href="#389" id="389">389</a>
+<a href="#390" id="390">390</a>
+<a href="#391" id="391">391</a>
+<a href="#392" id="392">392</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 
 <span class="kw">use </span>std::collections::HashMap;
 
@@ -618,6 +625,13 @@
 }
 
 <span class="kw">pub type </span>GetVideoInfoResponse = VideoInfo;
+
+<span class="attr">#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = <span class="string">"camelCase"</span>)]
+</span><span class="kw">pub struct </span>SupporterTokenResponse {
+    <span class="kw">pub </span>token: String,
+    <span class="kw">pub </span>expires_in: i64,
+}
 
 <span class="attr">#[cfg(test)]
 </span><span class="kw">mod </span>test {

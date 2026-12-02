@@ -1479,7 +1479,9 @@
 <a href="#1478" id="1478">1478</a>
 <a href="#1479" id="1479">1479</a>
 <a href="#1480" id="1480">1480</a>
-<a href="#1481" id="1481">1481</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#1481" id="1481">1481</a>
+<a href="#1482" id="1482">1482</a>
+<a href="#1483" id="1483">1483</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 <span class="kw">use </span>std::{collections::HashMap, io::Write};
 
 <span class="kw">use </span>tracing::trace;
@@ -2205,6 +2207,8 @@
                 lang: external_sub.lang.clone(),
                 url: external_sub.url.clone(),
                 label: <span class="prelude-val">Some</span>(external_sub.label.clone()),
+                sub_group: <span class="prelude-val">None</span>,
+                sub_group_offset: <span class="prelude-val">None</span>,
                 fonts: <span class="macro">vec!</span>[],
             })
             .collect();

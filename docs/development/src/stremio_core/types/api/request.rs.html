@@ -615,7 +615,13 @@
 <a href="#614" id="614">614</a>
 <a href="#615" id="615">615</a>
 <a href="#616" id="616">616</a>
-<a href="#617" id="617">617</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#617" id="617">617</a>
+<a href="#618" id="618">618</a>
+<a href="#619" id="619">619</a>
+<a href="#620" id="620">620</a>
+<a href="#621" id="621">621</a>
+<a href="#622" id="622">622</a>
+<a href="#623" id="623">623</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 
 <span class="kw">use </span><span class="kw">crate</span>::constants::{API_URL, LINK_API_URL};
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::Descriptor;
@@ -738,6 +744,11 @@
     <span class="doccomment">/// Get video info
     </span><span class="attr">#[serde(rename_all = <span class="string">"camelCase"</span>)]
     </span>GetVideoInfo(GetVideoInfoRequest),
+    <span class="attr">#[serde(rename_all = <span class="string">"camelCase"</span>)]
+    </span>SupporterToken {
+        auth_key: AuthKey,
+        audience: String,
+    },
     <span class="attr">#[serde(rename_all = <span class="string">"camelCase"</span>)]
     </span>GetModal {
         date: DateTime&lt;Local&gt;,
@@ -933,6 +944,7 @@
             APIRequest::SkipGaps { .. } =&gt; <span class="string">"getSkipGaps"</span>.to_owned(),
             APIRequest::PutVideoInfo { .. } =&gt; <span class="string">"putVideoInfo"</span>.to_owned(),
             APIRequest::GetVideoInfo { .. } =&gt; <span class="string">"getVideoInfo"</span>.to_owned(),
+            APIRequest::SupporterToken { .. } =&gt; <span class="string">"supporterToken"</span>.to_owned(),
             APIRequest::GetModal { .. } =&gt; <span class="string">"getModal"</span>.to_owned(),
             APIRequest::GetGeo { .. } =&gt; <span class="string">"getGeo"</span>.to_owned(),
             APIRequest::ConfigEvents { .. } =&gt; <span class="string">"configEvents"</span>.to_owned(),
