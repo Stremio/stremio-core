@@ -382,7 +382,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 45,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -497,6 +497,9 @@ impl DefaultTokens for Settings {
             Token::Str("showCatalogRows"),
             Token::Bool(true),
             Token::StructEnd,
+            Token::Str("audioDeviceDelays"),
+            Token::Map { len: Some(0) },
+            Token::MapEnd,
             Token::StructEnd,
         ]
     }
