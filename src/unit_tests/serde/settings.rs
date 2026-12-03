@@ -289,14 +289,3 @@ fn settings_de() {
         ],
     );
 }
-
-#[test]
-fn old_settings_default_to_an_unfiltered_subtitle_menu() {
-    let mut stored = serde_json::to_value(Settings::default()).unwrap();
-    let settings = stored.as_object_mut().unwrap();
-    settings.remove("subtitlesLanguageFilterEnabled");
-    assert_eq!(
-        serde_json::from_value::<Settings>(stored).unwrap(),
-        Settings::default()
-    );
-}

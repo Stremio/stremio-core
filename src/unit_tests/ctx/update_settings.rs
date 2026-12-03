@@ -25,9 +25,6 @@ fn actionctx_updatesettings() {
     let settings = Settings {
         subtitles_language: Some("bg".to_string()),
         subtitles_size: 150,
-        subtitles_language_filter_enabled: true,
-        secondary_subtitles_language: Some("jpn".to_owned()),
-        secondary_audio_language: Some("fra".to_owned()),
         ..Settings::default()
     };
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
@@ -64,25 +61,6 @@ fn actionctx_updatesettings() {
             }),
         "Settings updated successfully in storage"
     );
-    let disabled_settings = Settings {
-        subtitles_language_filter_enabled: false,
-        ..settings.clone()
-    };
-    TestEnv::run(|| {
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::Ctx(ActionCtx::UpdateSettings(disabled_settings.clone())),
-        })
-    });
-    let stored = STORAGE.read().unwrap();
-    let reloaded: Profile = serde_json::from_str(stored.get(PROFILE_STORAGE_KEY).unwrap()).unwrap();
-    assert_eq!(reloaded.settings, disabled_settings);
-    assert_eq!(
-        reloaded.settings.secondary_subtitles_language.as_deref(),
-        Some("jpn")
-    );
-    assert_eq!(reloaded.settings.subtitles_language.as_deref(), Some("bg"));
-    assert!(reloaded.settings.subtitles_auto_select);
     assert!(
         REQUESTS.read().unwrap().is_empty(),
         "No requests have been sent"

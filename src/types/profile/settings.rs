@@ -61,7 +61,6 @@ pub struct Settings {
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
     pub show_clock_in_player: bool,
-    /// Restrict the subtitle menu without changing automatic track selection.
     #[serde(default)]
     pub subtitles_language_filter_enabled: bool,
     #[serde(default)]
