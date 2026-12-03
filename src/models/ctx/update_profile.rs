@@ -7,12 +7,16 @@ use crate::constants::{OFFICIAL_ADDONS, PROFILE_STORAGE_KEY, STREAMING_SERVER_UR
 use crate::models::ctx::{CtxError, CtxStatus, OtherError};
 use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::addon::Descriptor;
-use crate::types::api::{
-    fetch_api, APIError, APIRequest, APIResult, CollectionResponse, SuccessResponse,
+
+use crate::types::{
+    addon::Descriptor,
+    api::{
+        fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
+        CollectionResponse, SuccessResponse,
+    },
+    profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
+    streams::StreamsBucket,
 };
-use crate::types::profile::{Auth, AuthKey, Password, Profile, Settings, User};
-use crate::types::streams::StreamsBucket;
 
 pub fn update_profile<E: Env + 'static>(
     profile: &mut Profile,
@@ -21,8 +25,19 @@ pub fn update_profile<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_profile = Profile::default();
+        Msg::Internal(Internal::Logout(deleted)) => {
+            let (mut settings, mut inactive_settings) =
+                profile.settings_for(None, Settings::default());
+            // The saved streaming server URLs are reset on logout as well
+            settings.streaming_server_url = STREAMING_SERVER_URL.to_owned();
+            if let (true, Some(Auth { user, .. })) = (*deleted, &profile.auth) {
+                inactive_settings.remove(&user.id.0);
+            }
+            let next_profile = Profile {
+                settings,
+                inactive_settings,
+                ..Profile::default()
+            };
             if *profile != next_profile {
                 *profile = next_profile;
                 Effects::msg(Msg::Internal(Internal::ProfileChanged))
@@ -132,13 +147,36 @@ pub fn update_profile<E: Env + 'static>(
             }
         },
         Msg::Action(Action::Ctx(ActionCtx::InstallAddon(addon))) => {
-            Effects::msg(Msg::Internal(Internal::InstallAddon(addon.to_owned()))).unchanged()
+            Effects::msg(Msg::Internal(Internal::InstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: false,
+            }))
+            .unchanged()
+        }
+        Msg::Action(Action::Ctx(ActionCtx::InstallAddonAllProfiles(addon))) => {
+            Effects::msg(Msg::Internal(Internal::InstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: true,
+            }))
+            .unchanged()
         }
         Msg::Action(Action::Ctx(ActionCtx::UninstallAddon(addon))) => {
-            Effects::msg(Msg::Internal(Internal::UninstallAddon(addon.to_owned()))).unchanged()
+            Effects::msg(Msg::Internal(Internal::UninstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: false,
+            }))
+            .unchanged()
         }
+        Msg::Action(Action::Ctx(ActionCtx::UninstallAddonAllProfiles(addon))) => {
+            Effects::msg(Msg::Internal(Internal::UninstallAddon {
+                addon: addon.to_owned(),
+                update_all_profiles: true,
+            }))
+            .unchanged()
+        }
+
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
-            if profile.addons_locked {
+            if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_upgrade_error_effects(addon, OtherError::UserAddonsAreLocked);
             }
 
@@ -175,9 +213,23 @@ pub fn update_profile<E: Env + 'static>(
             .join(push_to_api_effects)
             .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
         }
-        Msg::Internal(Internal::UninstallAddon(addon)) => {
-            if profile.addons_locked {
+        Msg::Internal(Internal::UninstallAddon {
+            addon,
+            update_all_profiles,
+        }) => {
+            if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_uninstall_error_effects(addon, OtherError::UserAddonsAreLocked);
+            }
+
+            if *update_all_profiles && !profile.has_feature::<E>(|features| features.profiles > 1) {
+                return Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::PremiumAccessRequired),
+                    source: Box::new(Event::AddonUninstalled {
+                        transport_url: addon.transport_url.to_owned(),
+                        id: addon.manifest.id.to_owned(),
+                    }),
+                }))
+                .unchanged();
             }
 
             let addon_position = profile
@@ -195,11 +247,20 @@ pub fn update_profile<E: Env + 'static>(
                         .retain(|_key, item| item.stream_transport_url != addon.transport_url);
 
                     let push_to_api_effects = match profile.auth_key() {
-                        Some(auth_key) => Effects::one(push_addons_to_api::<E>(
-                            profile.addons.to_owned(),
-                            auth_key,
-                        ))
-                        .unchanged(),
+                        Some(auth_key) => {
+                            if *update_all_profiles {
+                                Effects::one(uninstall_addon_all_profiles::<E>(
+                                    addon.clone(),
+                                    auth_key,
+                                ))
+                            } else {
+                                Effects::one(push_addons_to_api::<E>(
+                                    profile.addons.to_owned(),
+                                    auth_key,
+                                ))
+                                .unchanged()
+                            }
+                        }
                         _ => Effects::none().unchanged(),
                     };
                     Effects::msg(Msg::Event(Event::AddonUninstalled {
@@ -211,6 +272,19 @@ pub fn update_profile<E: Env + 'static>(
                 } else {
                     addon_uninstall_error_effects(addon, OtherError::AddonIsProtected)
                 }
+            } else if *update_all_profiles {
+                let push_to_api_effects = match profile.auth_key() {
+                    Some(auth_key) => {
+                        Effects::one(uninstall_addon_all_profiles::<E>(addon.clone(), auth_key))
+                    }
+                    _ => Effects::none(),
+                };
+                Effects::msg(Msg::Event(Event::AddonUninstalled {
+                    transport_url: addon.transport_url.to_owned(),
+                    id: addon.manifest.id.to_owned(),
+                }))
+                .join(push_to_api_effects)
+                .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
             } else {
                 addon_uninstall_error_effects(addon, OtherError::AddonNotInstalled)
             }
@@ -240,6 +314,14 @@ pub fn update_profile<E: Env + 'static>(
         },
         Msg::Action(Action::Ctx(ActionCtx::UpdateSettings(settings)))
         | Msg::Internal(Internal::UpdateSettings(settings)) => {
+            // The profile lock is shared by all profiles on the device and only the master can change it
+            let settings = &match &profile.auth {
+                Some(auth) if auth.user.is_profile_user() => Settings {
+                    profile_lock_timeout: profile.settings.profile_lock_timeout,
+                    ..settings.to_owned()
+                },
+                _ => settings.to_owned(),
+            };
             if !matches!(settings.streaming_server_url.scheme(), "http" | "https") {
                 Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::from(OtherError::InvalidStreamingServerUrl),
@@ -261,6 +343,47 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged()
             }
         }
+
+        Msg::Action(Action::Ctx(ActionCtx::SwitchProfile { profile_id, pin })) => {
+            match (&profile.master_key, profile_id) {
+                // Switch to any profile (from master or from another profile)
+                (master_key_opt, Some(pid)) => {
+                    // Get the master key: either stored or current auth_key if we're master
+                    let master_key = match master_key_opt {
+                        Some(mk) => mk,
+                        None => match profile.auth_key() {
+                            Some(auth_key) => auth_key,
+                            None => {
+                                return Effects::msg(Msg::Event(Event::Error {
+                                    error: CtxError::from(OtherError::UserNotLoggedIn),
+                                    source: Box::new(Event::ProfileSwitched { uid: None }),
+                                }))
+                                .unchanged();
+                            }
+                        },
+                    };
+
+                    Effects::one(authenticate_profile::<E>(
+                        master_key,
+                        pid.to_owned(),
+                        pin.to_owned().unwrap_or_default(),
+                        Some(master_key.to_owned()),
+                    ))
+                    .unchanged()
+                }
+                // Switch back to master account from profile
+                (Some(master_key), None) => Effects::one(switch_to_master_account::<E>(
+                    master_key,
+                    pin.to_owned().unwrap_or_default(),
+                ))
+                .unchanged(),
+                _ => Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::UserNotLoggedIn),
+                    source: Box::new(Event::ProfileSwitched { uid: None }),
+                }))
+                .unchanged(),
+            }
+        }
         Msg::Action(Action::Ctx(ActionCtx::DeleteServerUrl(url)))
             if profile.settings.streaming_server_url == *url && *url != *STREAMING_SERVER_URL =>
         {
@@ -273,9 +396,54 @@ pub fn update_profile<E: Env + 'static>(
         Msg::Internal(Internal::ProfileChanged) => {
             Effects::one(push_profile_to_storage::<E>(profile)).unchanged()
         }
-        Msg::Internal(Internal::InstallAddon(addon)) => {
-            if profile.addons_locked {
+        Msg::Internal(Internal::ProfileSwitched { auth, master_key }) => {
+            let (settings, inactive_settings) =
+                profile.settings_for(Some(&auth.user.id), profile.settings.clone());
+            let next_profile = Profile {
+                auth: Some(auth.to_owned()),
+                master_key: master_key.to_owned(),
+                addons: vec![],
+                addons_locked: false,
+                settings,
+                inactive_settings,
+            };
+
+            if *profile != next_profile {
+                *profile = next_profile;
+                let save_effect = Effects::msg(Msg::Internal(Internal::ProfileChanged));
+                let addons_effect = Effects::one(pull_addons_from_api::<E>(&auth.key));
+                let profile_switched_event = Effects::msg(Msg::Event(Event::ProfileSwitched {
+                    uid: Some(auth.user.id.clone()),
+                }));
+                save_effect.join(addons_effect).join(profile_switched_event)
+            } else {
+                Effects::msg(Msg::Event(Event::ProfileSwitched {
+                    uid: Some(auth.user.id.clone()),
+                }))
+                .unchanged()
+            }
+        }
+        Msg::Internal(Internal::ActiveProfileDataImported) => match profile.auth_key() {
+            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            _ => Effects::none().unchanged(),
+        },
+        Msg::Internal(Internal::InstallAddon {
+            addon,
+            update_all_profiles,
+        }) => {
+            if profile.addons_locked || !can_manage_addons(profile) {
                 return addon_install_error_effects(addon, OtherError::UserAddonsAreLocked);
+            }
+
+            if *update_all_profiles && !profile.has_feature::<E>(|features| features.profiles > 1) {
+                return Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::from(OtherError::PremiumAccessRequired),
+                    source: Box::new(Event::AddonInstalled {
+                        transport_url: addon.transport_url.to_owned(),
+                        id: addon.manifest.id.to_owned(),
+                    }),
+                }))
+                .unchanged();
             }
 
             if !profile.addons.contains(addon) {
@@ -291,11 +459,20 @@ pub fn update_profile<E: Env + 'static>(
                         profile.addons.push(addon.to_owned());
                     };
                     let push_to_api_effects = match profile.auth_key() {
-                        Some(auth_key) => Effects::one(push_addons_to_api::<E>(
-                            profile.addons.to_owned(),
-                            auth_key,
-                        ))
-                        .unchanged(),
+                        Some(auth_key) => {
+                            if *update_all_profiles {
+                                Effects::one(install_addon_all_profiles::<E>(
+                                    addon.clone(),
+                                    auth_key,
+                                ))
+                            } else {
+                                Effects::one(push_addons_to_api::<E>(
+                                    profile.addons.to_owned(),
+                                    auth_key,
+                                ))
+                                .unchanged()
+                            }
+                        }
                         _ => Effects::none().unchanged(),
                     };
                     Effects::msg(Msg::Event(Event::AddonInstalled {
@@ -307,6 +484,19 @@ pub fn update_profile<E: Env + 'static>(
                 } else {
                     addon_install_error_effects(addon, OtherError::AddonConfigurationRequired)
                 }
+            } else if *update_all_profiles {
+                let push_to_api_effects = match profile.auth_key() {
+                    Some(auth_key) => {
+                        Effects::one(install_addon_all_profiles::<E>(addon.clone(), auth_key))
+                    }
+                    _ => Effects::none(),
+                };
+                Effects::msg(Msg::Event(Event::AddonInstalled {
+                    transport_url: addon.transport_url.to_owned(),
+                    id: addon.manifest.id.to_owned(),
+                }))
+                .join(push_to_api_effects)
+                .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
             } else {
                 addon_install_error_effects(addon, OtherError::AddonAlreadyInstalled)
             }
@@ -320,11 +510,17 @@ pub fn update_profile<E: Env + 'static>(
                     ..
                 }),
             ) if loading_auth_request == auth_request => {
+                let (mut settings, inactive_settings) =
+                    profile.settings_for(Some(&auth.user.id), Settings::default());
+                // The saved streaming server URLs are reset on login as well
+                settings.streaming_server_url = STREAMING_SERVER_URL.to_owned();
                 let next_profile = Profile {
+                    master_key: None,
                     auth: Some(auth.to_owned()),
                     addons: addons_result.to_owned().unwrap_or(OFFICIAL_ADDONS.clone()),
                     addons_locked: addons_result.is_err(),
-                    settings: Settings::default(),
+                    settings,
+                    inactive_settings,
                 };
                 if *profile != next_profile {
                     *profile = next_profile;
@@ -393,8 +589,31 @@ pub fn update_profile<E: Env + 'static>(
             result,
             overwritten,
         }) if *overwritten || profile.auth_key() == Some(auth_key) => match result {
+            Ok(user) if *overwritten && profile.uid().as_ref() != Some(&user.id) => {
+                // Keep the current settings when there is no slot, tvOS restores them before the token login
+                (profile.settings, profile.inactive_settings) =
+                    profile.settings_for(Some(&user.id), profile.settings.clone());
+                profile.auth = Some(Auth {
+                    key: auth_key.to_owned(),
+                    user: user.to_owned(),
+                });
+                Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }))
+                    .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
+            }
             Ok(user) => match &mut profile.auth {
                 Some(auth) if auth.user != *user => {
+                    let user_profiles = |user: &User| {
+                        user.premium_prefs
+                            .as_ref()
+                            .and_then(|prefs| prefs.user_profiles.to_owned())
+                    };
+                    if let (Some(previous), Some(current)) =
+                        (user_profiles(&auth.user), user_profiles(user))
+                    {
+                        profile.inactive_settings.retain(|uid, _| {
+                            !previous.contains_key(uid) || current.contains_key(uid)
+                        });
+                    }
                     user.clone_into(&mut auth.user);
                     Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }))
                         .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
@@ -444,6 +663,19 @@ pub fn update_profile<E: Env + 'static>(
     }
 }
 
+fn can_manage_addons(profile: &Profile) -> bool {
+    let Some(Auth { user, .. }) = &profile.auth else {
+        return true;
+    };
+    let current_id = &user.id.0;
+    user.premium_prefs
+        .as_ref()
+        .and_then(|prefs| prefs.user_profiles.as_ref())
+        .and_then(|map| map.get(current_id))
+        .and_then(|pd| pd.can_manage_addons)
+        .unwrap_or(true)
+}
+
 fn push_addons_to_api<E: Env + 'static>(addons: Vec<Descriptor>, auth_key: &AuthKey) -> Effect {
     let transport_urls = addons
         .iter()
@@ -452,7 +684,7 @@ fn push_addons_to_api<E: Env + 'static>(addons: Vec<Descriptor>, auth_key: &Auth
         .collect();
     let request = APIRequest::AddonCollectionSet {
         auth_key: auth_key.to_owned(),
-        addons,
+        action: AddonAction::SetAddons { addons },
     };
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, SuccessResponse>(&request)
@@ -609,4 +841,153 @@ fn addon_action_error_effects(error: OtherError, source: Event) -> Effects {
         source: Box::new(source),
     }))
     .unchanged()
+}
+
+fn authenticate_profile<E: Env + 'static>(
+    auth_key: &AuthKey,
+    profile_id: UserId,
+    pin: String,
+    master_key: Option<AuthKey>,
+) -> Effect {
+    let request = APIRequest::AuthenticateProfile {
+        auth_key: auth_key.to_owned(),
+        profile_id,
+        pin,
+    };
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, AuthenticateProfileResponse>(&request)
+            .map_err(CtxError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
+            })
+            .map(
+                move |result: Result<AuthenticateProfileResponse, CtxError>| match result {
+                    Ok(response) => Msg::Internal(Internal::ProfileSwitched {
+                        auth: Auth {
+                            key: response.auth_key,
+                            user: response.user,
+                        },
+                        master_key,
+                    }),
+                    Err(error) => Msg::Event(Event::Error {
+                        error,
+                        source: Box::new(Event::ProfileSwitched { uid: None }),
+                    }),
+                },
+            )
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String) -> Effect {
+    let master_key_clone = master_key.to_owned();
+    let request_user = APIRequest::GetUser {
+        auth_key: master_key.to_owned(),
+    };
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, User>(&request_user)
+            .map_err(CtxError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(user) => future::ok(user),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
+            })
+            .and_then(move |user| {
+                // Get the master profile ID from the user
+                let master_id = user.parent_id.clone().unwrap_or_else(|| user.id.clone());
+
+                // Authenticate the master profile with PIN
+                let auth_request = APIRequest::AuthenticateProfile {
+                    auth_key: master_key_clone.clone(),
+                    profile_id: master_id,
+                    pin,
+                };
+
+                fetch_api::<E, _, _, AuthenticateProfileResponse>(&auth_request)
+                    .map_err(CtxError::from)
+                    .and_then(|result| match result {
+                        APIResult::Ok(response) => future::ok(response),
+                        APIResult::Err(error) => future::err(CtxError::from(error)),
+                    })
+            })
+            .map(move |result| match result {
+                Ok(response) => Msg::Internal(Internal::ProfileSwitched {
+                    auth: Auth {
+                        key: response.auth_key,
+                        user: response.user,
+                    },
+                    master_key: None, // Clear master_key when switching back to master
+                }),
+                Err(error) => Msg::Event(Event::Error {
+                    error,
+                    source: Box::new(Event::ProfileSwitched { uid: None }),
+                }),
+            })
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
+    let request = APIRequest::AddonCollectionSet {
+        auth_key: auth_key.to_owned(),
+        action: AddonAction::AddAddon {
+            add_addon: Box::new(addon.clone()),
+        },
+    };
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, SuccessResponse>(&request)
+            .map_err(CtxError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
+            })
+            .map(move |result| match result {
+                Ok(_) => Msg::Event(Event::AddonsPushedToAPI {
+                    transport_urls: vec![addon.transport_url.to_owned()],
+                }),
+                Err(error) => Msg::Event(Event::Error {
+                    error,
+                    source: Box::new(Event::AddonsPushedToAPI {
+                        transport_urls: vec![addon.transport_url.to_owned()],
+                    }),
+                }),
+            })
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn uninstall_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
+    let request = APIRequest::AddonCollectionSet {
+        auth_key: auth_key.to_owned(),
+        action: AddonAction::RemoveAddon {
+            remove_addon: addon.transport_url.clone(),
+        },
+    };
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, SuccessResponse>(&request)
+            .map_err(CtxError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(CtxError::from(error)),
+            })
+            .map(move |result| match result {
+                Ok(_) => Msg::Event(Event::AddonsPushedToAPI {
+                    transport_urls: vec![addon.transport_url.to_owned()],
+                }),
+                Err(error) => Msg::Event(Event::Error {
+                    error,
+                    source: Box::new(Event::AddonsPushedToAPI {
+                        transport_urls: vec![addon.transport_url.to_owned()],
+                    }),
+                }),
+            })
+            .boxed_env(),
+    )
+    .into()
 }

@@ -15,15 +15,19 @@ fn profile() {
         &vec![
             Profile {
                 auth: Some(Auth::default()),
+                master_key: None,
                 addons: vec![],
                 addons_locked: false,
                 settings: Settings::default(),
+                inactive_settings: Default::default(),
             },
             Profile {
                 auth: None,
+                master_key: None,
                 addons: vec![],
                 addons_locked: false,
                 settings: Settings::default(),
+                inactive_settings: Default::default(),
             },
         ]
         .readable(),
@@ -70,9 +74,11 @@ fn profile() {
     assert_de_tokens(
         &Profile {
             auth: None,
+            master_key: None,
             addons: vec![],
             addons_locked: false,
             settings: Settings::default(),
+            inactive_settings: Default::default(),
         }
         .readable(),
         &[
@@ -121,6 +127,7 @@ fn saved_profile_skips_invalid_addons_and_keeps_valid_entries_in_order() {
             subtitles_size: 72,
             ..Default::default()
         },
+        ..Profile::default()
     };
     let mut stored = serde_json::to_value(&expected).unwrap();
     let mut bad = serde_json::to_value(&first).unwrap();

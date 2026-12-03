@@ -40,6 +40,8 @@ mod model {
         pub id: &'a str,
         pub name: &'a str,
         pub r#type: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
         pub addon: DescriptorPreview<'a>,
         pub request: &'a ResourceRequest,
         pub selected: Option<usize>,
@@ -78,15 +80,18 @@ pub fn serialize_board_catalogs(
     board_catalogs: &stremio_core::models::board_catalogs::BoardCatalogs,
     ctx: &stremio_core::models::ctx::Ctx,
 ) -> JsValue {
-    use stremio_core::models::common::{
-        board_plan, default_spotlight_requests, spotlight_items, spotlight_requests_from_plan,
-        Loadable,
+    use stremio_core::{
+        models::common::{
+            board_plan, default_spotlight_requests, spotlight_items, spotlight_requests_from_plan,
+            Loadable,
+        },
+        types::content_settings::ContentSettingsGroup,
     };
 
     let catalogs = if board_catalogs.catalogs.is_empty() {
         Vec::new()
     } else {
-        board_plan(&ctx.profile)
+        board_plan(&ctx.profile, &ctx.content_settings)
     };
     let spotlight_requests = spotlight_requests_from_plan(&ctx.profile, &catalogs);
     let default_requests = default_spotlight_requests(&catalogs);
@@ -105,6 +110,11 @@ pub fn serialize_board_catalogs(
                 id: &catalog.id,
                 name: catalog.name.as_deref().unwrap_or(&addon.manifest.name),
                 r#type: &catalog.r#type,
+                title: ctx.content_settings.catalog_title(
+                    &ContentSettingsGroup::Board,
+                    addon,
+                    catalog,
+                ),
                 addon: model::DescriptorPreview {
                     manifest: model::ManifestPreview {
                         id: &addon.manifest.id,

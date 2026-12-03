@@ -7,7 +7,10 @@ use crate::models::common::{Loadable, ResourceLoadable};
 use crate::models::ctx::{CtxError, CtxStatus};
 use crate::runtime::msg::{CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::streams::{StreamsBucket, StreamsItem, StreamsItemKey};
+use crate::types::{
+    profile::UserId,
+    streams::{StreamsBucket, StreamsItem, StreamsItemKey},
+};
 
 pub fn update_streams<E: Env + 'static>(
     streams: &mut StreamsBucket,
@@ -15,13 +18,12 @@ pub fn update_streams<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_streams = StreamsBucket::default();
-            if *streams != next_streams {
-                *streams = next_streams;
-                Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
-            } else {
+        Msg::Internal(Internal::Logout(_)) => reset_streams(streams, None),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            if streams.uid.as_ref() == Some(&auth.user.id) {
                 Effects::none().unchanged()
+            } else {
+                reset_streams(streams, Some(auth.user.id.to_owned()))
             }
         }
         Msg::Internal(Internal::StreamLoaded {
@@ -88,17 +90,21 @@ pub fn update_streams<E: Env + 'static>(
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
                 if loading_auth_request == auth_request =>
             {
-                let next_streams = StreamsBucket::new(Some(auth.user.id.to_owned()));
-                if *streams != next_streams {
-                    *streams = next_streams;
-                    Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
-                } else {
-                    Effects::none().unchanged()
-                }
+                reset_streams(streams, Some(auth.user.id.to_owned()))
             }
             _ => Effects::none().unchanged(),
         },
         _ => Effects::none().unchanged(),
+    }
+}
+
+fn reset_streams(streams: &mut StreamsBucket, uid: Option<UserId>) -> Effects {
+    let next_streams = StreamsBucket::new(uid);
+    if *streams != next_streams {
+        *streams = next_streams;
+        Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
+    } else {
+        Effects::none().unchanged()
     }
 }
 
