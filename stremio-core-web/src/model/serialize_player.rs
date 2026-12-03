@@ -86,6 +86,7 @@ mod model {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct SupporterSubtitlesAutoSync<'a> {
+        pub request_id: u64,
         pub result: Loadable<
             &'a stremio_core::models::player::SupporterSubtitlesAutoSyncSummary,
             &'a stremio_core::models::ctx::CtxError,
@@ -352,6 +353,7 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
                 .auto_sync
                 .as_ref()
                 .map(|auto_sync| model::SupporterSubtitlesAutoSync {
+                    request_id: auto_sync.request_id,
                     result: auto_sync.result.as_ref(),
                 }),
         },
