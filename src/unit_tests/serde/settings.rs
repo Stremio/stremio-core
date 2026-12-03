@@ -58,12 +58,13 @@ fn settings() {
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
             show_clock_in_player: true,
+            subtitles_language_filter_enabled: true,
             board_spotlight: BoardSpotlight::default(),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 45,
+                len: 46,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -172,6 +173,8 @@ fn settings() {
             Token::Str("profileLockLastActivity"),
             Token::None,
             Token::Str("showClockInPlayer"),
+            Token::Bool(true),
+            Token::Str("subtitlesLanguageFilterEnabled"),
             Token::Bool(true),
             Token::Str("boardSpotlight"),
             Token::Struct {
@@ -284,5 +287,16 @@ fn settings_de() {
             Token::U32(0),
             Token::StructEnd,
         ],
+    );
+}
+
+#[test]
+fn old_settings_default_to_an_unfiltered_subtitle_menu() {
+    let mut stored = serde_json::to_value(Settings::default()).unwrap();
+    let settings = stored.as_object_mut().unwrap();
+    settings.remove("subtitlesLanguageFilterEnabled");
+    assert_eq!(
+        serde_json::from_value::<Settings>(stored).unwrap(),
+        Settings::default()
     );
 }
