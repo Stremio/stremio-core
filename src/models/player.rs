@@ -20,11 +20,12 @@ use crate::runtime::msg::{Action, ActionLoad, ActionPlayer, Event, Internal, Msg
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx};
 use crate::types::addon::{AggrRequest, Descriptor, ExtraExt, ResourcePath, ResourceRequest};
 use crate::types::api::{
-    fetch_api, APIRequest, APIResult, SeekLog, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
+    fetch_api, APIRequest, APIResult, GetVideoInfoRequest, GetVideoInfoResponse,
+    PutVideoInfoRequest, SeekLog, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
     SuccessResponse,
 };
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::player::{IntroData, IntroOutro};
+use crate::types::player::{IntroData, IntroOutro, VideoInfo, VideoParams};
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::rating::{Rating, RatingSendRequest, RatingSendResponse};
 use crate::types::resource::{
@@ -41,6 +42,13 @@ use derivative::Derivative;
 use serde::{Deserialize, Serialize};
 
 use once_cell::sync::Lazy;
+
+mod subtitle_alignment;
+mod supporter_subtitles;
+pub use supporter_subtitles::{
+    SupporterSubtitles, SupporterSubtitlesAutoSync, SupporterSubtitlesAutoSyncContext,
+    SupporterSubtitlesAutoSyncSummary,
+};
 
 /// The duration that must have passed in order for a library item to be updated.
 pub static PUSH_TO_LIBRARY_EVERY: Lazy<Duration> = Lazy::new(|| Duration::seconds(180));
@@ -70,17 +78,6 @@ pub struct AnalyticsContext {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct VideoParams {
-    /// Opensubtitles hash usually retrieved from a streaming server endpoint.
-    ///
-    /// It's used for requesting subtitles from Opensubtitles.
-    pub hash: Option<String>,
-    pub size: Option<u64>,
-    pub filename: Option<String>,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
 pub struct Selected {
     pub stream: Stream,
     pub stream_request: Option<ResourceRequest>,
@@ -102,6 +99,7 @@ pub struct LiveChannel {
 pub struct Player {
     pub selected: Option<Selected>,
     pub video_params: Option<VideoParams>,
+    pub video_info: Option<Loadable<VideoInfo, EnvError>>,
     pub meta_item: Option<ResourceLoadable<MetaItem>>,
     pub subtitles: Vec<ResourceLoadable<Vec<Subtitles>>>,
     pub next_video: Option<Video>,
@@ -128,6 +126,9 @@ pub struct Player {
     pub push_library_item_time: DateTime<Utc>,
     #[serde(skip_serializing)]
     pub loaded: bool,
+    /// Whether the player has reported unpaused playback for this load.
+    #[serde(skip_serializing)]
+    pub playback_started: bool,
     #[serde(skip_serializing)]
     pub ended: bool,
     /// Whether the selected video has been manually marked as watched
@@ -142,6 +143,8 @@ pub struct Player {
     pub seek_history: Vec<SeekLog>,
     #[serde(skip_serializing)]
     pub skip_gaps: Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
+    #[serde(skip_serializing)]
+    pub supporter_subtitles: SupporterSubtitles,
     /// Enable or disable Seek log collection.
     ///
     /// Default: `false` (Do not collect)
@@ -176,7 +179,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.profile.addons,
                     self.selected.as_ref(),
                     self.analytics_context.as_ref(),
-                    (self.loaded && !self.ended).then_some(PlayerEventAction::Stop),
+                    (self.playback_started && !self.ended).then_some(PlayerEventAction::Stop),
                 );
                 // make sure we send the correct Trakt event if the model hasn't been unloaded
                 let trakt_event_effects = if self.selected.is_some() {
@@ -243,7 +246,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     },
                     _ => eq_update(&mut self.meta_item, None),
                 };
-                let stream_state_effects = eq_update(&mut self.stream_state, None);
+                let stream_state_effects =
+                    stream_state_update(&mut self.stream_state, &self.selected, &ctx.streams);
                 let video_params_effects = eq_update(&mut self.video_params, None);
 
                 let stream_effects = stream_update(
@@ -310,6 +314,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     watched_update(&mut self.watched, &self.meta_item, &self.library_item);
 
                 let skip_gaps_effects = eq_update(&mut self.skip_gaps, None);
+                let auto_sync_effects = self.clear_auto_sync();
                 let intro_outro_update_effects = intro_outro_update::<E>(
                     &mut self.intro_outro,
                     &ctx.profile,
@@ -355,6 +360,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 });
                 self.load_time = Some(E::now());
                 self.loaded = false;
+                self.playback_started = false;
                 self.ended = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
@@ -379,6 +385,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(library_item_state_effects)
                     .join(watched_effects)
                     .join(skip_gaps_effects)
+                    .join(auto_sync_effects)
                     .join(intro_outro_update_effects)
                     .join(notification_effects)
             }
@@ -396,7 +403,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.profile.addons,
                     self.selected.as_ref(),
                     self.analytics_context.as_ref(),
-                    (self.loaded && !self.ended).then_some(PlayerEventAction::Stop),
+                    (self.playback_started && !self.ended).then_some(PlayerEventAction::Stop),
                 );
                 let ended_effects = if !self.ended && self.selected.is_some() {
                     Effects::msg(Msg::Event(Event::PlayerStopped {
@@ -415,6 +422,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // we do not have information whether the user is currently
                     // skipping the outro by Unloading the player.
                     None,
+                    &ctx.profile,
                 );
 
                 let item_state_update_effects = item_state_update::<E>(
@@ -433,6 +441,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 };
                 let selected_effects = eq_update(&mut self.selected, None);
                 let video_params_effects = eq_update(&mut self.video_params, None);
+                let video_info_effects = eq_update(&mut self.video_info, None);
                 let meta_item_effects = eq_update(&mut self.meta_item, None);
                 let stream_state_effects = eq_update(&mut self.stream_state, None);
                 let stream_effects = eq_update(&mut self.stream, None);
@@ -444,9 +453,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 let library_item_effects = eq_update(&mut self.library_item, None);
                 let watched_effects = eq_update(&mut self.watched, None);
                 let skip_gaps_effects = eq_update(&mut self.skip_gaps, None);
+                let auto_sync_effects = self.clear_auto_sync();
                 self.analytics_context = None;
                 self.load_time = None;
                 self.loaded = false;
+                self.playback_started = false;
                 self.ended = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
@@ -459,6 +470,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(push_to_library_effects)
                     .join(selected_effects)
                     .join(video_params_effects)
+                    .join(video_info_effects)
                     .join(stream_effects)
                     .join(meta_item_effects)
                     .join(stream_state_effects)
@@ -470,12 +482,20 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(library_item_effects)
                     .join(watched_effects)
                     .join(skip_gaps_effects)
+                    .join(auto_sync_effects)
                     .join(ended_effects)
             }
             Msg::Action(Action::Player(ActionPlayer::VideoParamsChanged { video_params })) => {
+                let keep_auto_sync = self.auto_sync_matched_video(video_params.as_ref());
                 let video_params_effects =
                     eq_update(&mut self.video_params, video_params.to_owned());
+                let rerun_auto_sync = video_params_effects.has_changed && !keep_auto_sync;
 
+                let auto_sync_defer_effects = if rerun_auto_sync {
+                    self.defer_auto_sync()
+                } else {
+                    Effects::none().unchanged()
+                };
                 let subtitles_effects = subtitles_update::<E>(
                     &mut self.subtitles,
                     &self.selected,
@@ -492,10 +512,20 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
+                let auto_sync_resume_effects = if rerun_auto_sync {
+                    self.resume_auto_sync::<E>(&ctx.profile)
+                } else {
+                    Effects::none().unchanged()
+                };
 
                 video_params_effects
                     .join(subtitles_effects)
                     .join(skip_gaps_effects)
+                    .join(auto_sync_defer_effects)
+                    .join(auto_sync_resume_effects)
+            }
+            Msg::Action(Action::Player(ActionPlayer::SupporterSubtitlesAutoSync(args))) => {
+                self.auto_sync::<E>(&ctx.profile, args.as_ref())
             }
             Msg::Action(Action::Player(ActionPlayer::StreamStateChanged { state })) => {
                 Effects::msg(Msg::Internal(Internal::StreamStateChanged {
@@ -570,7 +600,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .unchanged(),
                         _ => Effects::none(),
                     };
-                    let player_event = match (self.loaded, self.paused) {
+                    let player_event = match (self.playback_started, self.paused) {
                         (true, Some(true)) => Some(PlayerEventAction::Pause),
                         (true, Some(false)) => Some(PlayerEventAction::Start),
                         _ => None,
@@ -618,15 +648,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     }),
                     Some(library_item),
                 ) => {
-                    let channel_id = library_item.id.clone();
                     let video_id = if library_item.is_live() {
-                        &channel_id
+                        library_item.id.as_str()
                     } else {
-                        video_id
+                        video_id.as_str()
                     };
                     // if we've selected a new video (like the next episode)
                     library_item.state.last_watched = Some(E::now());
-                    if library_item.state.video_id != Some(video_id.to_owned()) {
+                    if library_item.state.video_id.as_deref() != Some(video_id) {
                         library_item.state.video_id = Some(video_id.to_owned());
                         library_item.state.overall_time_watched = library_item
                             .state
@@ -715,8 +744,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                             .clone_into(&mut analytics_context.video_id);
                         analytics_context.time = Some(library_item.state.time_offset);
                         analytics_context.duration = Some(library_item.state.duration);
-                        analytics_context.device_type = Some(device.to_owned());
-                        analytics_context.device_name = Some(device.to_owned());
+                        analytics_context
+                            .device_type
+                            .get_or_insert_with(String::new)
+                            .clone_from(device);
+                        analytics_context
+                            .device_name
+                            .get_or_insert_with(String::new)
+                            .clone_from(device);
                         analytics_context.player_duration = Some(duration.to_owned());
                     };
 
@@ -744,8 +779,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
             {
                 self.paused = Some(*paused);
                 let player_event = if !*paused {
+                    self.playback_started = true;
                     Some(PlayerEventAction::Start)
-                } else if self.loaded {
+                } else if self.playback_started {
                     Some(PlayerEventAction::Pause)
                 } else {
                     None
@@ -801,6 +837,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.library_item
                         .as_ref()
                         .map(|library_item| library_item.state.time_offset),
+                    &ctx.profile,
                 );
 
                 // Set time_offset to 0 or 1 as we switch to next video
@@ -831,12 +868,38 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     )
                     .join(library_item_effects)
             }
+            Msg::Action(Action::Player(ActionPlayer::PutVideoInfo { params, info })) => {
+                let effects = match ctx.profile.auth_key() {
+                    Some(auth_key) => match params.as_ref().or(self.video_params.as_ref()) {
+                        Some(params) => {
+                            Effects::one(push_video_info_to_api::<E>(auth_key, params, info))
+                        }
+                        None => Effects::none(),
+                    },
+                    None => Effects::none(),
+                };
+
+                effects.unchanged()
+            }
+            Msg::Action(Action::Player(ActionPlayer::GetVideoInfo { params })) => {
+                let effects = match ctx.profile.auth_key() {
+                    Some(auth_key) => match params.as_ref().or(self.video_params.as_ref()) {
+                        Some(params) => {
+                            Effects::one(get_video_info_from_api::<E>(auth_key, params))
+                        }
+                        None => Effects::none(),
+                    },
+                    None => Effects::none(),
+                };
+
+                effects.unchanged()
+            }
             Msg::Action(Action::Player(ActionPlayer::Ended)) if self.selected.is_some() => {
                 let stop_event_effects = player_event_effects::<E>(
                     &ctx.profile.addons,
                     self.selected.as_ref(),
                     self.analytics_context.as_ref(),
-                    (self.loaded && !self.ended).then_some(PlayerEventAction::Stop),
+                    (self.playback_started && !self.ended).then_some(PlayerEventAction::Stop),
                 );
                 self.ended = true;
                 Effects::msg(Msg::Event(Event::PlayerEnded {
@@ -996,6 +1059,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     Effects::none().unchanged()
                 };
 
+                let auto_sync_effects = if request.path.resource == SUBTITLES_RESOURCE_NAME {
+                    self.resume_auto_sync::<E>(&ctx.profile)
+                } else {
+                    Effects::none().unchanged()
+                };
+
                 let next_streams_effects = match self.next_streams.as_mut() {
                     Some(next_streams) if request.path.resource == STREAM_RESOURCE_NAME => {
                         resource_update_with_vector_content::<E, _>(
@@ -1076,6 +1145,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 meta_item_effects
                     .join(update_streams_effects)
                     .join(subtitles_effects)
+                    .join(auto_sync_effects)
                     .join(next_video_effects)
                     .join(next_streams_effects)
                     .join(next_stream_effects)
@@ -1085,7 +1155,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(watched_effects)
                     .join(skip_gaps_effects)
             }
-            Msg::Internal(Internal::SkipGapsResult(skip_gaps_request, result)) => {
+            Msg::Internal(Internal::SkipGapsResult(skip_gaps_request, result))
+                if matches!(
+                    self.skip_gaps.as_ref(),
+                    Some((request, Loadable::Loading)) if request == skip_gaps_request
+                ) =>
+            {
                 let skip_gaps_next = match result.to_owned() {
                     Ok(response) => Loadable::Ready(response),
                     Err(err) => Loadable::Err(err),
@@ -1109,11 +1184,51 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
 
                 skip_gaps_effects.join(intro_outro_effects)
             }
+            Msg::Internal(Internal::SupporterSubtitlesAutoSyncResult(
+                request_id,
+                context,
+                result,
+            )) => self.auto_sync_result::<E>(&ctx.profile, *request_id, context, result),
+            Msg::Internal(Internal::SupporterSubtitlesTokenResult(
+                request_id,
+                context,
+                auth_key,
+                result,
+            )) => self.auto_sync_token_result::<E>(
+                &ctx.profile,
+                *request_id,
+                context,
+                auth_key,
+                result,
+            ),
+            Msg::Internal(Internal::SupporterSubtitlesLocalFetchResult(request_id, result)) => {
+                self.auto_sync_local_fetch_result::<E>(&ctx.profile, *request_id, result)
+            }
+            Msg::Internal(Internal::GetVideoInfoResult(_request, result)) => {
+                let video_info_next = match result.to_owned() {
+                    Ok(response) => Loadable::Ready(response),
+                    Err(err) => Loadable::Err(err),
+                };
+
+                eq_update(&mut self.video_info, Some(video_info_next))
+            }
             Msg::Internal(Internal::ProfileChanged) => {
                 if let Some(analytics_context) = &mut self.analytics_context {
                     analytics_context.has_trakt = ctx.profile.has_trakt::<E>();
                 };
-                Effects::none().unchanged()
+                let subtitles_effects = subtitles_update::<E>(
+                    &mut self.subtitles,
+                    &self.selected,
+                    &self.video_params,
+                    self.stream.as_ref(),
+                    &ctx.profile.addons,
+                );
+                let auto_sync_effects = if subtitles_effects.has_changed {
+                    self.clear_auto_sync()
+                } else {
+                    Effects::none().unchanged()
+                };
+                subtitles_effects.join(auto_sync_effects)
             }
             _ => Effects::none().unchanged(),
         };
@@ -1283,6 +1398,7 @@ fn stream_state_update(
 ) -> Effects {
     let next_state = match selected {
         Some(Selected {
+            stream,
             stream_request: Some(stream_request),
             meta_request: Some(meta_request),
             ..
@@ -1294,7 +1410,7 @@ fn stream_state_update(
             streams
                 .items
                 .get(&key)
-                .and_then(|stream_item| stream_item.state.to_owned())
+                .and_then(|stream_item| stream_item.adjusted_state(stream))
         }
         _ => None,
     };
@@ -1592,16 +1708,18 @@ fn subtitles_update<E: Env + 'static>(
                 subtitles,
                 ResourcesAction::request(
                     &AggrRequest::AllOfResource(ResourcePath {
+                        resource: subtitles_path.resource.clone(),
+                        r#type: subtitles_path.r#type.clone(),
+                        id: subtitles_path.id.clone(),
                         extra: subtitles_path
                             .extra
-                            .to_owned()
+                            .clone()
                             .extend_one(&VIDEO_HASH_EXTRA_PROP, video_hash)
                             .extend_one(
                                 &VIDEO_SIZE_EXTRA_PROP,
                                 video_size.map(|size| size.to_string()),
                             )
                             .extend_one(&VIDEO_FILENAME_EXTRA_PROP, video_filename),
-                        ..subtitles_path.to_owned()
                     }),
                     addons,
                 ),
@@ -1618,16 +1736,34 @@ fn seek_update<E: Env + 'static>(
     library_item: Option<&LibraryItem>,
     seek_history: &mut Vec<SeekLog>,
     outro: Option<u64>,
+    profile: &Profile,
 ) -> Effects {
     let has_seeks_or_outro = !seek_history.is_empty() || matches!(outro, Some(outro) if outro > 0);
+
+    let should_collect_seek_logs = profile
+        .auth
+        .as_ref()
+        .map(|auth| {
+            let premium = auth
+                .user
+                .premium_expire
+                .filter(|premium_expire| premium_expire > &Utc::now());
+
+            // only if user is not premium
+            premium.is_none()
+        })
+        // and not guest
+        .unwrap_or_default();
+
     let seek_request_effects = match (
         has_seeks_or_outro,
         selected,
         video_params,
         series_info,
         library_item,
+        should_collect_seek_logs,
     ) {
-        (true, Some(selected), Some(video_params), Some(series_info), Some(library_item)) => {
+        (true, Some(selected), Some(video_params), Some(series_info), Some(library_item), true) => {
             // live streams will not have opensubtitle hash so just relying on URL and Torrent is enough.
             let stream_source_supported = matches!(
                 &selected.stream.source,
@@ -1635,19 +1771,10 @@ fn seek_update<E: Env + 'static>(
             );
             match (
                 stream_source_supported,
-                selected.stream.name.as_ref(),
                 video_params.hash.clone(),
+                file_name_hash(video_params),
             ) {
-                (true, Some(stream_name), Some(os_hash)) => {
-                    let stream_name_hash = {
-                        use sha2::Digest;
-                        let mut sha256 = sha2::Sha256::new();
-                        sha256.update(stream_name);
-                        let sha256_encoded = sha256.finalize();
-
-                        BASE64.encode(sha256_encoded)
-                    };
-
+                (true, Some(os_hash), Some(stream_name_hash)) => {
                     let seek_log_req = SeekLogRequest {
                         os_hash,
                         item_id: library_item.id.to_owned(),
@@ -1667,6 +1794,18 @@ fn seek_update<E: Env + 'static>(
     };
 
     seek_request_effects.join(eq_update(seek_history, vec![]))
+}
+
+/// base64 encoded SHA-256 of the video file name
+fn file_name_hash(video_params: &VideoParams) -> Option<String> {
+    video_params.filename.as_ref().map(|file_name| {
+        use sha2::Digest;
+        let mut sha256 = sha2::Sha256::new();
+        sha256.update(file_name);
+        let sha256_encoded = sha256.finalize();
+
+        BASE64.encode(sha256_encoded)
+    })
 }
 
 fn push_seek_to_api<E: Env + 'static>(seek_log_req: SeekLogRequest) -> Effect {
@@ -1740,22 +1879,22 @@ fn skip_gaps_update<E: Env + 'static>(
     analytics_context: Option<&AnalyticsContext>,
     skip_gaps: &mut Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
 ) -> Effects {
-    let active_premium = profile.auth.as_ref().and_then(|auth| {
+    let active_premium_auth_key = profile.auth.as_ref().and_then(|auth| {
         auth.user
             .premium_expire
             .filter(|premium_expire| premium_expire > &E::now())
-            .map(|premium_expire| (premium_expire, auth.key.clone()))
+            .map(|_| &auth.key)
     });
 
     let skip_gaps_request_effects = match (
-        active_premium,
+        active_premium_auth_key,
         selected,
         video_params,
         series_info,
         library_item,
     ) {
         (
-            Some((_expires, auth_key)),
+            Some(auth_key),
             Some(selected),
             Some(video_params),
             Some(series_info),
@@ -1769,48 +1908,48 @@ fn skip_gaps_update<E: Env + 'static>(
                 .as_ref()
                 .map(|(request, _)| request.duration)
                 .or_else(|| analytics_context.and_then(|context| context.player_duration));
-            // live streams will not have opensubtitle hash so just relying on URL and Torrent is enough.
-            match (
-                stream_source_supported,
-                selected.stream.name.as_ref(),
-                video_params.hash.clone(),
-                duration,
-            ) {
-                (true, Some(stream_name), Some(os_hash), Some(duration)) if duration > 0 => {
-                    let stream_name_hash = {
-                        use sha2::Digest;
-                        let mut sha256 = sha2::Sha256::new();
-                        sha256.update(stream_name);
-                        let sha256_encoded = sha256.finalize();
+            // even without an opensubtitles hash or a file name the API
+            // can still match the skip gaps by item id, season and episode.
+            match duration {
+                Some(duration) if stream_source_supported && duration > 0 => {
+                    let os_hash = video_params.hash.as_deref().unwrap_or_default();
+                    let stream_name_hash = file_name_hash(video_params).unwrap_or_default();
 
-                        BASE64.encode(sha256_encoded)
-                    };
+                    let is_same_request = matches!(
+                        skip_gaps,
+                        Some((SkipGapsRequest {
+                            auth_key: request_auth_key,
+                            os_hash: request_os_hash,
+                            item_id: request_item_id,
+                            series_info: request_series_info,
+                            stream_name_hash: request_stream_name_hash,
+                            duration: request_duration,
+                        }, _)) if request_auth_key == auth_key
+                            && request_os_hash == os_hash
+                            && *request_item_id == library_item.id
+                            && request_series_info == series_info
+                            && *request_stream_name_hash == stream_name_hash
+                            && *request_duration == duration
+                    );
+                    if is_same_request {
+                        return Effects::none().unchanged();
+                    }
 
                     let skip_gaps_request = SkipGapsRequest {
-                        auth_key,
-                        os_hash,
-                        item_id: library_item.id.to_owned(),
-                        series_info: series_info.to_owned(),
+                        auth_key: auth_key.clone(),
+                        os_hash: os_hash.to_owned(),
+                        item_id: library_item.id.clone(),
+                        series_info: series_info.clone(),
                         stream_name_hash,
                         duration,
                     };
+                    let skip_gaps_request_effects = get_skip_gaps::<E>(skip_gaps_request.clone());
+                    let skip_gaps_effects =
+                        eq_update(skip_gaps, Some((skip_gaps_request, Loadable::Loading)));
 
-                    // no previous request, error, or different request
-                    if skip_gaps.is_none()
-                        || matches!(skip_gaps, Some((request, Loadable::Err(_))) | Some((request, _)) if request != &skip_gaps_request)
-                    {
-                        let skip_gaps_request_effects =
-                            get_skip_gaps::<E>(skip_gaps_request.clone());
-
-                        let skip_gaps_effects =
-                            eq_update(skip_gaps, Some((skip_gaps_request, Loadable::Loading)));
-
-                        Effects::one(skip_gaps_request_effects)
-                            .unchanged()
-                            .join(skip_gaps_effects)
-                    } else {
-                        Effects::none().unchanged()
-                    }
+                    Effects::one(skip_gaps_request_effects)
+                        .unchanged()
+                        .join(skip_gaps_effects)
                 }
                 _ => Effects::none().unchanged(),
             }
@@ -1834,6 +1973,56 @@ fn get_skip_gaps<E: Env + 'static>(skip_gaps_request: SkipGapsRequest) -> Effect
             .map(move |result: Result<SkipGapsResponse, CtxError>| {
                 Msg::Internal(Internal::SkipGapsResult(skip_gaps_request, result))
             })
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn push_video_info_to_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    video_params: &VideoParams,
+    video_info: &VideoInfo,
+) -> Effect {
+    let request = PutVideoInfoRequest {
+        auth_key: auth_key.clone(),
+        params: video_params.clone(),
+        info: video_info.clone(),
+    };
+
+    let api_request = APIRequest::PutVideoInfo(request.clone());
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, SuccessResponse>(&api_request)
+            .map_err(EnvError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(EnvError::Fetch(error.message)),
+            })
+            .map(move |result| Msg::Internal(Internal::PutVideoInfoResult(request, result)))
+            .boxed_env(),
+    )
+    .into()
+}
+
+fn get_video_info_from_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    video_params: &VideoParams,
+) -> Effect {
+    let request = GetVideoInfoRequest {
+        auth_key: auth_key.clone(),
+        params: video_params.clone(),
+    };
+
+    let api_request = APIRequest::GetVideoInfo(request.clone());
+
+    EffectFuture::Concurrent(
+        fetch_api::<E, _, _, GetVideoInfoResponse>(&api_request)
+            .map_err(EnvError::from)
+            .and_then(|result| match result {
+                APIResult::Ok(result) => future::ok(result),
+                APIResult::Err(error) => future::err(EnvError::Fetch(error.message)),
+            })
+            .map(move |result| Msg::Internal(Internal::GetVideoInfoResult(request, result)))
             .boxed_env(),
     )
     .into()
