@@ -397,7 +397,7 @@
 <span class="kw">use </span>chrono::{serde::ts_milliseconds, DateTime, Utc};
 <span class="kw">use </span>derive_more::TryInto;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
-<span class="kw">use </span>serde_with::{serde_as, DisplayFromStr};
+<span class="kw">use </span>serde_with::{serde_as, DisplayFromStr, VecSkipError};
 <span class="kw">use </span>url::Url;
 
 <span class="kw">use </span><span class="kw">crate</span>::types::{
@@ -542,8 +542,8 @@
 
 <span class="doccomment">/// API response for the [`LibraryItem`]s which skips invalid items
 /// when deserializing.
-</span><span class="attr">#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde_as]
+</span><span class="attr">#[serde_as]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(transparent)]
 </span><span class="kw">pub struct </span>LibraryItemsResponse(<span class="attr">#[serde_as(<span class="kw">as </span>= <span class="string">"VecSkipError&lt;_&gt;"</span>)] </span><span class="kw">pub </span>Vec&lt;LibraryItem&gt;);
 

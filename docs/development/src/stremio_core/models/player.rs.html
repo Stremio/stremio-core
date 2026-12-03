@@ -2064,7 +2064,13 @@
 <a href="#2063" id="2063">2063</a>
 <a href="#2064" id="2064">2064</a>
 <a href="#2065" id="2065">2065</a>
-<a href="#2066" id="2066">2066</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
+<a href="#2066" id="2066">2066</a>
+<a href="#2067" id="2067">2067</a>
+<a href="#2068" id="2068">2068</a>
+<a href="#2069" id="2069">2069</a>
+<a href="#2070" id="2070">2070</a>
+<a href="#2071" id="2071">2071</a>
+<a href="#2072" id="2072">2072</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
 
 <span class="kw">use </span>base64::Engine;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -2551,10 +2557,12 @@
                     .join(ended_effects)
             }
             Msg::Action(Action::Player(ActionPlayer::VideoParamsChanged { video_params })) =&gt; {
+                <span class="kw">let </span>keep_auto_sync = <span class="self">self</span>.auto_sync_matched_video(video_params.as_ref());
                 <span class="kw">let </span>video_params_effects =
                     eq_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.video_params, video_params.to_owned());
+                <span class="kw">let </span>rerun_auto_sync = video_params_effects.has_changed &amp;&amp; !keep_auto_sync;
 
-                <span class="kw">let </span>auto_sync_defer_effects = <span class="kw">if </span>video_params_effects.has_changed {
+                <span class="kw">let </span>auto_sync_defer_effects = <span class="kw">if </span>rerun_auto_sync {
                     <span class="self">self</span>.defer_auto_sync()
                 } <span class="kw">else </span>{
                     Effects::none().unchanged()
@@ -2575,7 +2583,7 @@
                     <span class="self">self</span>.analytics_context.as_ref(),
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.skip_gaps,
                 );
-                <span class="kw">let </span>auto_sync_resume_effects = <span class="kw">if </span>video_params_effects.has_changed {
+                <span class="kw">let </span>auto_sync_resume_effects = <span class="kw">if </span>rerun_auto_sync {
                     <span class="self">self</span>.resume_auto_sync::&lt;E&gt;(<span class="kw-2">&amp;</span>ctx.profile)
                 } <span class="kw">else </span>{
                     Effects::none().unchanged()
@@ -3277,15 +3285,19 @@
                 <span class="kw">if let </span><span class="prelude-val">Some</span>(analytics_context) = <span class="kw-2">&amp;mut </span><span class="self">self</span>.analytics_context {
                     analytics_context.has_trakt = ctx.profile.has_trakt::&lt;E&gt;();
                 };
-                <span class="kw">let </span>auto_sync_effects = <span class="self">self</span>.clear_auto_sync();
-                subtitles_update::&lt;E&gt;(
+                <span class="kw">let </span>subtitles_effects = subtitles_update::&lt;E&gt;(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.subtitles,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.video_params,
                     <span class="self">self</span>.stream.as_ref(),
                     <span class="kw-2">&amp;</span>ctx.profile.addons,
-                )
-                .join(auto_sync_effects)
+                );
+                <span class="kw">let </span>auto_sync_effects = <span class="kw">if </span>subtitles_effects.has_changed {
+                    <span class="self">self</span>.clear_auto_sync()
+                } <span class="kw">else </span>{
+                    Effects::none().unchanged()
+                };
+                subtitles_effects.join(auto_sync_effects)
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         };
