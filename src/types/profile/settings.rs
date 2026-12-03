@@ -9,6 +9,7 @@ use url::Url;
 pub struct Settings {
     pub interface_language: String,
     pub interface_scale: u8,
+    pub interface_theme: Option<String>,
     pub hide_spoilers: bool,
     pub gamepad_support: bool,
     pub streaming_server_url: Url,
@@ -50,9 +51,37 @@ pub struct Settings {
     pub streaming_server_warning_dismissed: Option<DateTime<Utc>>,
     pub server_in_foreground: bool,
     pub send_crash_reports: bool,
+    #[serde(default)]
+    pub supporters_welcome_dismissed: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub appearance: AppearanceSettings,
     pub discord_rpc_enabled: bool,
+    pub profile_lock_timeout: Option<u32>,
+    #[serde(default)]
+    pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
     pub board_spotlight: BoardSpotlight,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceSettings {
+    pub navigation_style: String,
+    #[serde(default = "default_continue_watching_style")]
+    pub continue_watching_style: String,
+}
+
+fn default_continue_watching_style() -> String {
+    "standard".to_owned()
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        AppearanceSettings {
+            navigation_style: "standard".to_owned(),
+            continue_watching_style: default_continue_watching_style(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +126,7 @@ impl Default for Settings {
             streaming_server_url: STREAMING_SERVER_URL.to_owned(),
             interface_language: "eng".to_owned(),
             interface_scale: 100,
+            interface_theme: None,
             audio_language: Some("eng".to_owned()),
             secondary_audio_language: None,
             subtitles_language: Some("eng".to_owned()),
@@ -120,7 +150,11 @@ impl Default for Settings {
             streaming_server_warning_dismissed: None,
             server_in_foreground: false,
             send_crash_reports: true,
+            supporters_welcome_dismissed: None,
+            appearance: AppearanceSettings::default(),
             discord_rpc_enabled: false,
+            profile_lock_timeout: Some(0),
+            profile_lock_last_activity: None,
             board_spotlight: BoardSpotlight::default(),
         }
     }

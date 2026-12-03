@@ -6,6 +6,7 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx, ActionLoad};
 use crate::runtime::{EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture};
 use crate::types::addon::{ResourcePath, ResourceRequest, ResourceResponse};
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
@@ -13,6 +14,7 @@ use crate::types::profile::{BoardSpotlight, Profile, Settings};
 use crate::types::resource::MetaItemPreview;
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS};
 use assert_matches::assert_matches;
@@ -85,6 +87,8 @@ fn runtime_with(
         },
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        StreamPresetsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
