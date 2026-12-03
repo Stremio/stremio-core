@@ -162,7 +162,10 @@
 <a href="#161" id="161">161</a>
 <a href="#162" id="162">162</a>
 <a href="#163" id="163">163</a>
-<a href="#164" id="164">164</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
+<a href="#164" id="164">164</a>
+<a href="#165" id="165">165</a>
+<a href="#166" id="166">166</a>
+<a href="#167" id="167">167</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::ResourceRequest;
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -225,6 +228,8 @@
     </span><span class="kw">pub </span>profile_lock_last_activity: <span class="prelude-ty">Option</span>&lt;DateTime&lt;Utc&gt;&gt;,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>show_clock_in_player: bool,
+    <span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>subtitles_hide_other_langs: bool,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>board_spotlight: BoardSpotlight,
 }
@@ -322,6 +327,7 @@
             profile_lock_timeout: <span class="prelude-val">Some</span>(<span class="number">0</span>),
             profile_lock_last_activity: <span class="prelude-val">None</span>,
             show_clock_in_player: <span class="bool-val">false</span>,
+            subtitles_hide_other_langs: <span class="bool-val">false</span>,
             board_spotlight: BoardSpotlight::default(),
         }
     }
