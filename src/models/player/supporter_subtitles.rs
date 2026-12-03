@@ -30,6 +30,7 @@ use crate::{
     types::{
         addon::{ExtraValue, ResourcePath, ResourceRequest, ResourceResponse},
         api::{fetch_api, APIRequest, APIResult, SupporterTokenResponse},
+        player::VideoParams,
         profile::{AuthKey, Profile},
         resource::Subtitles,
     },
@@ -286,6 +287,27 @@ impl Player {
         };
 
         self.run_auto_sync::<E>(profile, pending.args, false)
+    }
+
+    pub(super) fn auto_sync_matched_video(&self, video_params: Option<&VideoParams>) -> bool {
+        let matched = self
+            .supporter_subtitles
+            .auto_sync
+            .as_ref()
+            .is_some_and(|auto_sync| {
+                matches!(&auto_sync.result, Loadable::Ready(summary) if summary.matched_count > 0)
+            });
+        let same_video =
+            self.video_params
+                .as_ref()
+                .zip(video_params)
+                .is_some_and(|(current, next)| {
+                    current.hash == next.hash
+                        && current.size == next.size
+                        && current.filename == next.filename
+                });
+
+        matched && same_video
     }
 
     pub(super) fn defer_auto_sync(&mut self) -> Effects {
