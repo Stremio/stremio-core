@@ -1,6 +1,6 @@
  [package]
 name = "stremio-core-web"
-version = "0.69.3"
+version = "0.69.4"
 authors.workspace = true
 edition.workspace = true
 
