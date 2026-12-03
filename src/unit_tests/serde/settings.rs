@@ -58,7 +58,7 @@ fn settings() {
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
             show_clock_in_player: true,
-            subtitles_language_filter_enabled: true,
+            subtitles_hide_other_langs: true,
             board_spotlight: BoardSpotlight::default(),
         },
         &[
@@ -174,7 +174,7 @@ fn settings() {
             Token::None,
             Token::Str("showClockInPlayer"),
             Token::Bool(true),
-            Token::Str("subtitlesLanguageFilterEnabled"),
+            Token::Str("subtitlesHideOtherLangs"),
             Token::Bool(true),
             Token::Str("boardSpotlight"),
             Token::Struct {

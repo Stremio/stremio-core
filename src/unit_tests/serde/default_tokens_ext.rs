@@ -486,7 +486,7 @@ impl DefaultTokens for Settings {
             Token::None,
             Token::Str("showClockInPlayer"),
             Token::Bool(false),
-            Token::Str("subtitlesLanguageFilterEnabled"),
+            Token::Str("subtitlesHideOtherLangs"),
             Token::Bool(false),
             Token::Str("boardSpotlight"),
             Token::Struct {

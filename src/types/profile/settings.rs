@@ -62,7 +62,7 @@ pub struct Settings {
     #[serde(default)]
     pub show_clock_in_player: bool,
     #[serde(default)]
-    pub subtitles_language_filter_enabled: bool,
+    pub subtitles_hide_other_langs: bool,
     #[serde(default)]
     pub board_spotlight: BoardSpotlight,
 }
@@ -160,7 +160,7 @@ impl Default for Settings {
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
             show_clock_in_player: false,
-            subtitles_language_filter_enabled: false,
+            subtitles_hide_other_langs: false,
             board_spotlight: BoardSpotlight::default(),
         }
     }
