@@ -1,5 +1,6 @@
 use itertools::Itertools;
 use serde::Serialize;
+use stremio_core::types::content_settings::ContentSettingsGroup;
 use url::Url;
 
 #[cfg(feature = "wasm")]
@@ -56,6 +57,8 @@ pub struct ResourceLoadable<'a> {
     pub id: String,
     pub name: String,
     pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub addon: DescriptorPreview<'a>,
     pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
     pub deep_links: DiscoverDeepLinks,
@@ -147,6 +150,11 @@ fn serialize_page<'a>(
                 .unwrap_or(&addon.manifest.name)
                 .to_string(),
             r#type: manifest_catalog.r#type.to_string(),
+            title: ctx.content_settings.catalog_title(
+                &ContentSettingsGroup::Board,
+                addon,
+                manifest_catalog,
+            ),
             addon: DescriptorPreview {
                 manifest: ManifestPreview {
                     id: &addon.manifest.id,
@@ -305,6 +313,8 @@ mod tests {
             Default::default(),
             Default::default(),
             Default::default(),
+            Default::default(),
+            Default::default(),
             NotificationsBucket {
                 uid: None,
                 items: Default::default(),
@@ -319,7 +329,7 @@ mod tests {
                 r#type: None,
                 extra: vec![],
             }),
-            catalogs: common::board_plan(&ctx.profile)
+            catalogs: common::board_plan(&ctx.profile, &ctx.content_settings)
                 .into_iter()
                 .map(|(_, _, request)| {
                     vec![common::ResourceLoadable {

@@ -125,6 +125,17 @@ impl Env for TestEnv {
             })
             .boxed_env()
     }
+    fn fetch_text(request: http::Request<()>) -> TryEnvFuture<String> {
+        let request = Request::from(request);
+        REQUESTS.write().unwrap().push(request.to_owned());
+        FETCH_HANDLER.read().unwrap()(request)
+            .map_ok(|resp| {
+                *resp
+                    .downcast::<String>()
+                    .unwrap_or_else(|_| panic!("Failed to downcast to {}", type_name::<String>()))
+            })
+            .boxed_env()
+    }
     fn get_storage<T: for<'de> Deserialize<'de> + 'static>(key: &str) -> TryEnvFuture<Option<T>> {
         future::ok(
             STORAGE
