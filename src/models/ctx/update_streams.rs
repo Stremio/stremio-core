@@ -13,6 +13,7 @@ use crate::{
     },
     types::{
         addon::ResourceRequest,
+        profile::UserId,
         resource::Stream,
         streams::{StreamItemState, StreamsBucket, StreamsItem, StreamsItemKey},
     },
@@ -24,13 +25,12 @@ pub fn update_streams<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_streams = StreamsBucket::default();
-            if *streams != next_streams {
-                *streams = next_streams;
-                Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
-            } else {
+        Msg::Internal(Internal::Logout(_)) => reset_streams(streams, None),
+        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
+            if streams.uid.as_ref() == Some(&auth.user.id) {
                 Effects::none().unchanged()
+            } else {
+                reset_streams(streams, Some(auth.user.id.to_owned()))
             }
         }
         Msg::Internal(Internal::StreamLoaded {
@@ -102,13 +102,7 @@ pub fn update_streams<E: Env + 'static>(
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
                 if loading_auth_request == auth_request =>
             {
-                let next_streams = StreamsBucket::new(Some(auth.user.id.to_owned()));
-                if *streams != next_streams {
-                    *streams = next_streams;
-                    Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
-                } else {
-                    Effects::none().unchanged()
-                }
+                reset_streams(streams, Some(auth.user.id.to_owned()))
             }
             _ => Effects::none().unchanged(),
         },
@@ -131,6 +125,16 @@ fn streams_item<E: Env>(
         stream_transport_url: stream_request.base.to_owned(),
         state,
         mtime: E::now(),
+    }
+}
+
+fn reset_streams(streams: &mut StreamsBucket, uid: Option<UserId>) -> Effects {
+    let next_streams = StreamsBucket::new(uid);
+    if *streams != next_streams {
+        *streams = next_streams;
+        Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
+    } else {
+        Effects::none().unchanged()
     }
 }
 

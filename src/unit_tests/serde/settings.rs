@@ -1,4 +1,6 @@
-use crate::types::profile::{BoardSpotlight, FrameRateMatchingStrategy, Settings};
+use crate::types::profile::{
+    AppearanceSettings, BoardSpotlight, FrameRateMatchingStrategy, Settings,
+};
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
 use url::Url;
@@ -9,6 +11,7 @@ fn settings() {
         &Settings {
             interface_language: "interface_language".to_owned(),
             interface_scale: 1,
+            interface_theme: Some("theme".to_owned()),
             hide_spoilers: false,
             gamepad_support: false,
             streaming_server_url: Url::parse("https://streaming_server_url").unwrap(),
@@ -46,18 +49,28 @@ fn settings() {
             ),
             server_in_foreground: false,
             send_crash_reports: true,
+            supporters_welcome_dismissed: None,
+            appearance: AppearanceSettings {
+                navigation_style: "standard".to_owned(),
+                continue_watching_style: "standard".to_owned(),
+            },
             discord_rpc_enabled: false,
+            profile_lock_timeout: Some(1),
+            profile_lock_last_activity: None,
             board_spotlight: BoardSpotlight::default(),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 39,
+                len: 44,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
             Token::Str("interfaceScale"),
             Token::U8(1),
+            Token::Str("interfaceTheme"),
+            Token::Some,
+            Token::Str("theme"),
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),
@@ -138,8 +151,25 @@ fn settings() {
             Token::Bool(false),
             Token::Str("sendCrashReports"),
             Token::Bool(true),
+            Token::Str("supportersWelcomeDismissed"),
+            Token::None,
+            Token::Str("appearance"),
+            Token::Struct {
+                name: "AppearanceSettings",
+                len: 2,
+            },
+            Token::Str("navigationStyle"),
+            Token::Str("standard"),
+            Token::Str("continueWatchingStyle"),
+            Token::Str("standard"),
+            Token::StructEnd,
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(1),
+            Token::Str("profileLockLastActivity"),
+            Token::None,
             Token::Str("boardSpotlight"),
             Token::Struct {
                 name: "BoardSpotlight",
@@ -165,12 +195,14 @@ fn settings_de() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 38,
+                len: 40,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
             Token::Str("interfaceScale"),
             Token::U8(100),
+            Token::Str("interfaceTheme"),
+            Token::None,
             Token::Str("hideSpoilers"),
             Token::Bool(false),
             Token::Str("gamepadSupport"),
@@ -244,6 +276,9 @@ fn settings_de() {
             Token::Bool(true),
             Token::Str("discordRpcEnabled"),
             Token::Bool(false),
+            Token::Str("profileLockTimeout"),
+            Token::Some,
+            Token::U32(0),
             Token::StructEnd,
         ],
     );
