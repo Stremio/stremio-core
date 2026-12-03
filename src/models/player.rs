@@ -1211,15 +1211,19 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 if let Some(analytics_context) = &mut self.analytics_context {
                     analytics_context.has_trakt = ctx.profile.has_trakt::<E>();
                 };
-                let auto_sync_effects = self.clear_auto_sync();
-                subtitles_update::<E>(
+                let subtitles_effects = subtitles_update::<E>(
                     &mut self.subtitles,
                     &self.selected,
                     &self.video_params,
                     self.stream.as_ref(),
                     &ctx.profile.addons,
-                )
-                .join(auto_sync_effects)
+                );
+                let auto_sync_effects = if subtitles_effects.has_changed {
+                    self.clear_auto_sync()
+                } else {
+                    Effects::none().unchanged()
+                };
+                subtitles_effects.join(auto_sync_effects)
             }
             _ => Effects::none().unchanged(),
         };
