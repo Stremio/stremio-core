@@ -485,10 +485,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(ended_effects)
             }
             Msg::Action(Action::Player(ActionPlayer::VideoParamsChanged { video_params })) => {
+                let keep_auto_sync = self.auto_sync_matched_video(video_params.as_ref());
                 let video_params_effects =
                     eq_update(&mut self.video_params, video_params.to_owned());
+                let rerun_auto_sync = video_params_effects.has_changed && !keep_auto_sync;
 
-                let auto_sync_defer_effects = if video_params_effects.has_changed {
+                let auto_sync_defer_effects = if rerun_auto_sync {
                     self.defer_auto_sync()
                 } else {
                     Effects::none().unchanged()
@@ -509,7 +511,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
-                let auto_sync_resume_effects = if video_params_effects.has_changed {
+                let auto_sync_resume_effects = if rerun_auto_sync {
                     self.resume_auto_sync::<E>(&ctx.profile)
                 } else {
                     Effects::none().unchanged()
