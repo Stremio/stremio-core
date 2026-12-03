@@ -17,9 +17,13 @@ pub const STREAMING_SERVER_URLS_STORAGE_KEY: &str = "streaming_server_urls";
 pub const NOTIFICATIONS_STORAGE_KEY: &str = "notifications";
 pub const CALENDAR_STORAGE_KEY: &str = "calendar";
 pub const DISMISSED_EVENTS_STORAGE_KEY: &str = "dismissed_events";
+pub const CONTENT_SETTINGS_STORAGE_KEY: &str = "content_settings";
+pub const STREAM_PRESETS_STORAGE_KEY: &str = "stream_presets";
 pub const REMOTE_CONFIG_STORAGE_KEY: &str = "remote_config";
 pub const LIBRARY_COLLECTION_NAME: &str = "libraryItem";
 pub const SEARCH_EXTRA_NAME: &str = "search";
+pub const LAST_VIDEOS_IDS_EXTRA_NAME: &str = "lastVideosIds";
+pub const CALENDAR_VIDEOS_IDS_EXTRA_NAME: &str = "calendarVideosIds";
 /// `https://{ADDON_UR}/meta/...` resource
 pub const META_RESOURCE_NAME: &str = "meta";
 pub const STREAM_RESOURCE_NAME: &str = "stream";
@@ -56,13 +60,20 @@ pub const REMOTE_CONFIG_RECORD_MAX_AGE: chrono::Duration = chrono::Duration::day
 pub const REMOTE_CONFIG_ASSIGNMENT_MAX_ABSENCE: chrono::Duration = chrono::Duration::days(30);
 pub const REMOTE_CONFIG_MAX_ACCOUNT_KEYS: usize = 8;
 
+pub const OPEN_SUBTITLES_ADDON_ID: &str = "org.stremio.opensubtitlesv3";
+pub const SUPPORTER_SUBTITLES_MAX_OFFSET_MS: i64 = 30_000;
+pub const SUPPORTER_SUBTITLES_OFFSET_STEP_MS: i64 = 250;
+pub const SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE: usize = 3;
+pub const SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES: usize = 3;
+pub const SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS: i64 = 60;
+
 /// A `LibraryItem` is considered watched once we've watched more than the `duration * threshold`:
 ///
 /// `LibraryItem.state.time_watched` > `LibraryItem.state.duration` * [`WATCHED_THRESHOLD_COEF`]
 pub const WATCHED_THRESHOLD_COEF: f64 = 0.7;
 pub const CREDITS_THRESHOLD_COEF: f64 = 0.9;
 /// The latest migration scheme version
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 31;
 pub const IMDB_LINK_CATEGORY: &str = "imdb";
 pub const GENRES_LINK_CATEGORY: &str = "Genres";
 pub const CINEMETA_TOP_CATALOG_ID: &str = "top";

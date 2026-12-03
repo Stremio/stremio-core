@@ -1,5 +1,6 @@
 use crate::model::deep_links_ext::DeepLinksExt;
 
+use itertools::Itertools;
 use serde::Serialize;
 use url::Url;
 #[cfg(feature = "wasm")]
@@ -98,6 +99,8 @@ pub fn serialize_meta_details<E: Env + 'static>(
     ctx: &Ctx,
     streaming_server: &StreamingServer,
 ) -> JsValue {
+    use stremio_core::types::content_settings::ContentSettingsGroup;
+
     let meta_item = meta_details
         .meta_items
         .iter()
@@ -228,6 +231,21 @@ pub fn serialize_meta_details<E: Env + 'static>(
                     .iter()
                     .find(|addon| addon.transport_url == streams.request.base)
                     .map(|addon| (streams, addon))
+            })
+            .filter(|(.., addon)| {
+                !ctx.content_settings
+                    .addon_hidden(&ContentSettingsGroup::Streams, addon.to_owned())
+            })
+            .sorted_by(|a, b| {
+                let a_position = ctx
+                    .content_settings
+                    .addon_position(&ContentSettingsGroup::Streams, a.1);
+
+                let b_position = ctx
+                    .content_settings
+                    .addon_position(&ContentSettingsGroup::Streams, b.1);
+
+                Ord::cmp(&a_position, &b_position)
             })
             .map(|(streams, addon)| model::ResourceLoadable {
                 content: match streams {
