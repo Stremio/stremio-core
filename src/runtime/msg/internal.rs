@@ -53,7 +53,12 @@ pub enum Internal {
     /// Result for authenticate to API.
     CtxAuthResult(AuthRequest, Result<CtxAuthResponse, CtxError>),
     /// Result for pull addons from API.
-    AddonsAPIResult(APIRequest, Result<Vec<Descriptor>, CtxError>),
+    AddonsAPIResult {
+        auth_key: AuthKey,
+        /// Addon generation at the time the pull was sent.
+        generation: u64,
+        result: Result<Vec<Descriptor>, CtxError>,
+    },
     /// Result for pull user from API.
     UserAPIResult {
         request: APIRequest,

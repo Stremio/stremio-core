@@ -52,6 +52,12 @@ pub enum CtxStatus {
 #[cfg_attr(test, derivative(Default))]
 pub struct Ctx {
     pub profile: Profile,
+    /// Version of the addon list. Raised whenever the addons change locally and
+    /// whenever a collection pull starts. A pull result whose version is no
+    /// longer current is discarded, so a delayed response cannot override newer
+    /// addons.
+    #[serde(skip)]
+    pub(crate) addons_generation: u64,
     // TODO SubtitlesBucket
     // TODO SearchesBucket
     #[serde(skip)]
@@ -102,6 +108,7 @@ impl Ctx {
     ) -> Self {
         Self {
             profile,
+            addons_generation: 0,
             library,
             streams,
             content_settings,
@@ -154,8 +161,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     }
                     _ => Effects::none().unchanged(),
                 };
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let profile_effects = update_profile::<E>(
+                    &mut self.profile,
+                    &mut self.streams,
+                    &mut self.addons_generation,
+                    &self.status,
+                    msg,
+                );
                 let remote_config_effects = update_remote_config::<E>(
                     &mut self.remote_config,
                     &mut self.remote_config_bucket,
@@ -221,8 +233,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(stream_presets_effects)
             }
             Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => {
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let profile_effects = update_profile::<E>(
+                    &mut self.profile,
+                    &mut self.streams,
+                    &mut self.addons_generation,
+                    &self.status,
+                    msg,
+                );
                 let remote_config_effects = update_remote_config::<E>(
                     &mut self.remote_config,
                     &mut self.remote_config_bucket,
@@ -346,8 +363,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(ctx_effects)
             }
             _ => {
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let profile_effects = update_profile::<E>(
+                    &mut self.profile,
+                    &mut self.streams,
+                    &mut self.addons_generation,
+                    &self.status,
+                    msg,
+                );
                 let remote_config_effects = update_remote_config::<E>(
                     &mut self.remote_config,
                     &mut self.remote_config_bucket,
