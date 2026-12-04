@@ -322,6 +322,9 @@ pub struct LibraryItemState {
     /// Default: receive notifications
     #[serde(default)]
     pub no_notif: bool,
+    /// Cutoff set when episode notifications are dismissed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications_dismissed_at: Option<DateTime<Utc>>,
 }
 
 impl LibraryItemState {

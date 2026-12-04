@@ -17,6 +17,9 @@ fn library_item_state() {
                 video_id: Some("tt2934286:1:5".to_owned()),
                 watched: Some("tt2934286:1:5:5:eJyTZwAAAEAAIA==".parse().unwrap()),
                 no_notif: true,
+                notifications_dismissed_at: Some(
+                    Utc.with_ymd_and_hms(2020, 1, 3, 0, 0, 0).unwrap(),
+                ),
             },
             LibraryItemState {
                 last_watched: None,
@@ -29,13 +32,14 @@ fn library_item_state() {
                 video_id: None,
                 watched: None,
                 no_notif: false,
+                notifications_dismissed_at: None,
             },
         ],
         &[
             Token::Seq { len: Some(2) },
             Token::Struct {
                 name: "LibraryItemState",
-                len: 10,
+                len: 11,
             },
             Token::Str("lastWatched"),
             Token::Some,
@@ -60,6 +64,9 @@ fn library_item_state() {
             Token::Str("tt2934286:1:5:5:eJyTZwAAAEAAIA=="),
             Token::Str("noNotif"),
             Token::Bool(true),
+            Token::Str("notificationsDismissedAt"),
+            Token::Some,
+            Token::Str("2020-01-03T00:00:00Z"),
             Token::StructEnd,
             Token::Struct {
                 name: "LibraryItemState",
@@ -102,6 +109,7 @@ fn library_item_state() {
                 video_id: None,
                 watched: None,
                 no_notif: false,
+                notifications_dismissed_at: None,
             },
             LibraryItemState {
                 last_watched: None,
@@ -114,6 +122,7 @@ fn library_item_state() {
                 video_id: None,
                 watched: None,
                 no_notif: false,
+                notifications_dismissed_at: None,
             },
         ],
         &[
