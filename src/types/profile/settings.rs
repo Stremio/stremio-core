@@ -60,6 +60,10 @@ pub struct Settings {
     #[serde(default)]
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
+    pub show_clock_in_player: bool,
+    #[serde(default)]
+    pub subtitles_hide_other_langs: bool,
+    #[serde(default)]
     pub board_spotlight: BoardSpotlight,
     /// Show torrent statistics on the player while loading
     #[serde(default)]
@@ -158,6 +162,8 @@ impl Default for Settings {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
+            show_clock_in_player: false,
+            subtitles_hide_other_langs: false,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: false,
         }

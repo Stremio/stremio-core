@@ -57,13 +57,15 @@ fn settings() {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
+            show_clock_in_player: true,
+            subtitles_hide_other_langs: true,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: true,
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 45,
+                len: 47,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -171,6 +173,10 @@ fn settings() {
             Token::U32(1),
             Token::Str("profileLockLastActivity"),
             Token::None,
+            Token::Str("showClockInPlayer"),
+            Token::Bool(true),
+            Token::Str("subtitlesHideOtherLangs"),
+            Token::Bool(true),
             Token::Str("boardSpotlight"),
             Token::Struct {
                 name: "BoardSpotlight",

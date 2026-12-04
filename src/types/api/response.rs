@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use chrono::{serde::ts_milliseconds, DateTime, Utc};
 use derive_more::TryInto;
 use serde::{Deserialize, Serialize};
-use serde_with::{serde_as, DisplayFromStr};
+use serde_with::{serde_as, DisplayFromStr, VecSkipError};
 use url::Url;
 
 use crate::types::{
@@ -150,8 +150,8 @@ pub struct GeoResponse {
 
 /// API response for the [`LibraryItem`]s which skips invalid items
 /// when deserializing.
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde_as]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct LibraryItemsResponse(#[serde_as(as = "VecSkipError<_>")] pub Vec<LibraryItem>);
 
