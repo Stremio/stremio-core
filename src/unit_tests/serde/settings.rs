@@ -60,11 +60,12 @@ fn settings() {
             show_clock_in_player: true,
             subtitles_hide_other_langs: true,
             board_spotlight: BoardSpotlight::default(),
+            player_loading_statistics: true,
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 46,
+                len: 47,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -189,6 +190,8 @@ fn settings() {
             Token::Str("showCatalogRows"),
             Token::Bool(true),
             Token::StructEnd,
+            Token::Str("playerLoadingStatistics"),
+            Token::Bool(true),
             Token::StructEnd,
         ],
     );
