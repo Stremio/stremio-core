@@ -165,7 +165,11 @@
 <a href="#164" id="164">164</a>
 <a href="#165" id="165">165</a>
 <a href="#166" id="166">166</a>
-<a href="#167" id="167">167</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
+<a href="#167" id="167">167</a>
+<a href="#168" id="168">168</a>
+<a href="#169" id="169">169</a>
+<a href="#170" id="170">170</a>
+<a href="#171" id="171">171</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::ResourceRequest;
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -232,6 +236,9 @@
     </span><span class="kw">pub </span>subtitles_hide_other_langs: bool,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>board_spotlight: BoardSpotlight,
+    <span class="doccomment">/// Show torrent statistics on the player while loading
+    </span><span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>player_loading_statistics: bool,
 }
 
 <span class="attr">#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -329,6 +336,7 @@
             show_clock_in_player: <span class="bool-val">false</span>,
             subtitles_hide_other_langs: <span class="bool-val">false</span>,
             board_spotlight: BoardSpotlight::default(),
+            player_loading_statistics: <span class="bool-val">false</span>,
         }
     }
 }
