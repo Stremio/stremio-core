@@ -235,6 +235,7 @@ fn stream_deep_links_infuse_resumes_library_item_position() {
             ..Default::default()
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let streaming_server_url = Some(Url::parse(STREAMING_SERVER_URL).unwrap());
     let settings = Settings {

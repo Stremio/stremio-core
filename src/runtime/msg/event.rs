@@ -136,6 +136,9 @@ pub enum Event {
     LibraryItemNotificationsToggled {
         id: LibraryItemId,
     },
+    LibraryItemFoldersChanged {
+        id: LibraryItemId,
+    },
     /// The LibraryItem with the given id has been marked as watched or unwatched (Overrides the previous watched state)
     LibraryItemMarkedAsWatched {
         id: LibraryItemId,
@@ -182,6 +185,10 @@ pub enum Event {
         uid: UID,
     },
     StreamPresetsPushedToAPI,
+    LibraryFoldersPushedToStorage {
+        uid: UID,
+    },
+    LibraryFoldersPushedToAPI,
     AccountImported {
         profile_id: UserId,
         imported: ImportAccountCounts,

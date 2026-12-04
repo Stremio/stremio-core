@@ -85,6 +85,7 @@ fn new_runtime() -> (
         mtime: Default::default(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     new_runtime_with_library(LibraryBucket {
         uid: None,

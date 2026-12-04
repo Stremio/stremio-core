@@ -4,9 +4,9 @@ use crate::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
         ctx::{
             evaluate_remote_config, update_content_settings, update_events, update_library,
-            update_notifications, update_profile, update_remote_config, update_search_history,
-            update_stream_presets, update_streaming_server_urls, update_streams,
-            update_trakt_addon, CtxError, OtherError,
+            update_library_folders, update_notifications, update_profile, update_remote_config,
+            update_search_history, update_stream_presets, update_streaming_server_urls,
+            update_streams, update_trakt_addon, CtxError, OtherError,
         },
     },
     runtime::{
@@ -21,6 +21,7 @@ use crate::{
         content_settings::ContentSettingsBucket,
         events::{DismissedEventsBucket, Events},
         library::LibraryBucket,
+        library_folders::LibraryFoldersBucket,
         notifications::NotificationsBucket,
         profile::{Auth, AuthKey, Profile},
         remote_config::{RemoteConfig, RemoteConfigBucket},
@@ -63,6 +64,8 @@ pub struct Ctx {
     #[serde(skip)]
     pub stream_presets: StreamPresetsBucket,
     #[serde(skip)]
+    pub library_folders: LibraryFoldersBucket,
+    #[serde(skip)]
     pub streaming_server_urls: ServerUrlsBucket,
     #[serde(skip)]
     pub search_history: SearchHistoryBucket,
@@ -95,6 +98,7 @@ impl Ctx {
         streams: StreamsBucket,
         content_settings: ContentSettingsBucket,
         stream_presets: StreamPresetsBucket,
+        library_folders: LibraryFoldersBucket,
         streaming_server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -106,6 +110,7 @@ impl Ctx {
             streams,
             content_settings,
             stream_presets,
+            library_folders,
             streaming_server_urls,
             search_history,
             dismissed_events,
@@ -204,6 +209,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.status,
                     msg,
                 );
+                let library_folders_effects = update_library_folders::<E>(
+                    &mut self.library_folders,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 self.status = CtxStatus::Ready;
                 Effects::msg(Msg::Event(Event::UserLoggedOut { uid }))
                     .unchanged()
@@ -219,6 +230,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(trakt_addon_effects)
                     .join(notifications_effects)
                     .join(stream_presets_effects)
+                    .join(library_folders_effects)
             }
             Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => {
                 let profile_effects =
@@ -267,6 +279,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                 );
                 let stream_presets_effects = update_stream_presets::<E>(
                     &mut self.stream_presets,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
+                let library_folders_effects = update_library_folders::<E>(
+                    &mut self.library_folders,
                     &self.profile,
                     &self.status,
                     msg,
@@ -342,6 +360,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(search_history_effects)
                     .join(events_effects)
                     .join(stream_presets_effects)
+                    .join(library_folders_effects)
                     .join(remote_config_effects)
                     .join(ctx_effects)
             }
@@ -396,6 +415,12 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.status,
                     msg,
                 );
+                let library_folders_effects = update_library_folders::<E>(
+                    &mut self.library_folders,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
@@ -406,6 +431,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(search_history_effects)
                     .join(events_effects)
                     .join(stream_presets_effects)
+                    .join(library_folders_effects)
                     .join(remote_config_effects)
             }
         }

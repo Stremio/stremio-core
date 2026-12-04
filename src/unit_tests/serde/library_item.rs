@@ -21,6 +21,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
             LibraryItem {
                 id: "id".into(),
@@ -34,6 +35,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
         ]
         .readable(),
@@ -120,6 +122,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
             LibraryItem {
                 id: "id".into(),
@@ -133,6 +136,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
             LibraryItem {
                 id: "id".into(),
@@ -146,6 +150,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
             LibraryItem {
                 id: "id".into(),
@@ -159,6 +164,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
             LibraryItem {
                 id: "id".into(),
@@ -172,6 +178,7 @@ fn library_item() {
                 mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
                 state: LibraryItemState::default(),
                 behavior_hints: MetaItemBehaviorHints::default(),
+                folders: vec![],
             },
         ]
         .readable(),
