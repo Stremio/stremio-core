@@ -97,7 +97,7 @@ pub const USER_LIKES_SUPPORTED_ID_PREFIXES: &[&str] = &["tt", "tmdb", "kitsu"];
 pub const USER_LIKES_SUPPORTED_TYPES: &[&str] = &["movie", "series"];
 
 /// In milliseconds
-pub const PLAYER_IGNORE_SEEK_AFTER: u64 = 600_000;
+pub const PLAYER_IGNORE_SEEK_AFTER: u64 = 1_440_000;
 
 pub static BASE64: base64::engine::general_purpose::GeneralPurpose =
     base64::engine::general_purpose::STANDARD;

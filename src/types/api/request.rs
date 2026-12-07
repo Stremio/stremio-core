@@ -216,8 +216,10 @@ pub struct ImportAccountNewProfile {
 #[serde(rename_all = "camelCase")]
 pub struct SeekLog {
     /// in milliseconds
+    #[serde(rename = "seekFrom")]
     pub from: u64,
     /// in milliseconds
+    #[serde(rename = "seekTo")]
     pub to: u64,
 }
 
