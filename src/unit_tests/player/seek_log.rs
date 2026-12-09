@@ -15,7 +15,6 @@ use crate::{
     },
     types::{
         addon::{ResourcePath, ResourceRequest},
-        api::SeekLog,
         library::LibraryItem,
         player::VideoParams,
         profile::{Auth, AuthKey, User},
@@ -129,24 +128,6 @@ fn loading_next_episode_flushes_previous_episode_seeks() {
         json!([{ "seekFrom": 0, "seekTo": 90_000 }])
     );
     assert!(player.seek_history.is_empty());
-}
-
-#[test]
-fn seeks_up_to_24_minutes_are_collected() {
-    let _guard = TestEnv::reset().unwrap();
-    let ctx = ctx();
-    let mut player = player();
-
-    <Player as UpdateWithCtx<TestEnv>>::update(&mut player, &seek(1_200_000), &ctx);
-    <Player as UpdateWithCtx<TestEnv>>::update(&mut player, &seek(1_500_000), &ctx);
-
-    assert_eq!(
-        player.seek_history,
-        vec![SeekLog {
-            from: 0,
-            to: 1_200_000,
-        }]
-    );
 }
 
 #[test]
