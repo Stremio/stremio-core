@@ -24,7 +24,7 @@ use crate::{
         downloads::{Download, DownloadStatus, DownloadsResponse},
         library::{LibraryBucket, LibraryItem, LibraryItemState},
         profile::{Auth, AuthKey, Profile, User, UserFeatures},
-        resource::{MetaItem, Stream},
+        resource::{MetaItem, Stream, StreamSource},
         watched_bitfield::WatchedBitField,
     },
     unit_tests::{default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, REQUESTS},
@@ -553,9 +553,13 @@ fn only_add_requires_the_downloads_feature() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request.url.as_str() {
-            GET_ALL_URL => {
-                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
-            }
+            GET_ALL_URL => future::ok(Box::new(
+                serde_json::from_value::<DownloadsResponse>(json!([
+                    { "id": "movie", "status": "finished", "total": 1, "downloaded": 1, "progress": 100, "speed": 0, "fileName": "movie.mkv" }
+                ]))
+                .unwrap(),
+            ) as Box<dyn Any + Send>)
+            .boxed_env(),
             "http://127.0.0.1:11470/ipc/downloader/remove?id=movie" => {
                 future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
             }
@@ -765,5 +769,375 @@ fn downloads_model_follows_the_signed_in_library() {
         states(&runtime),
         state(Some("user_c"), (false, 25.0), (false, 0.0), false),
         "another account sees its own library state"
+    );
+}
+
+fn owned(mut package: Value, profile_id: &str, account_id: &str) -> Value {
+    package["owner"] = json!({ "profileId": profile_id, "accountId": account_id });
+    package
+}
+
+fn owned_records() -> DownloadsResponse {
+    serde_json::from_value(json!([
+        {
+            "id": "own", "status": "finished", "total": 100, "downloaded": 100, "progress": 100, "speed": 0, "fileName": "own.mkv",
+            "createdAt": 1000, "package": owned(package("tt1", "movie", None), "user_a", "user_a")
+        },
+        {
+            "id": "kid", "status": "finished", "total": 200, "downloaded": 200, "progress": 100, "speed": 0, "fileName": "kid.mkv",
+            "createdAt": 2000, "package": owned(package("tt1", "movie", None), "profile_b", "user_a")
+        },
+        {
+            "id": "shared", "status": "paused", "total": 300, "downloaded": 0, "progress": 0, "speed": 0, "fileName": "shared.mkv",
+            "createdAt": 3000, "package": package("tt2", "series", Some(episode(1)))
+        },
+        {
+            "id": "other", "status": "finished", "total": 400, "downloaded": 400, "progress": 100, "speed": 0, "fileName": "other.mkv",
+            "createdAt": 4000, "package": owned(package("tt1", "movie", None), "user_c", "user_c")
+        }
+    ]))
+    .unwrap()
+}
+
+fn owned_records_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+    match request.url.as_str() {
+        GET_ALL_URL => future::ok(Box::new(owned_records()) as Box<dyn Any + Send>).boxed_env(),
+        url if url.starts_with("http://127.0.0.1:11470/ipc/downloader/") => {
+            future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
+        }
+        _ => default_fetch_handler(request),
+    }
+}
+
+fn auth(id: &str, parent_id: Option<&str>) -> Auth {
+    Auth {
+        key: AuthKey(format!("key_{id}")),
+        user: User {
+            id: id.into(),
+            parent_id: parent_id.map(Into::into),
+            features: Some(UserFeatures {
+                profiles: 1,
+                catalog_weights: false,
+                stream_presets: false,
+                downloads: true,
+            }),
+            ..Default::default()
+        },
+    }
+}
+
+fn runtime_with_auth(
+    auth: Option<Auth>,
+) -> (
+    Runtime<TestEnv, TestModel>,
+    futures::channel::mpsc::Receiver<RuntimeEvent<TestEnv, TestModel>>,
+) {
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: Profile {
+                    auth,
+                    addons: vec![],
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            downloads: Default::default(),
+        },
+        vec![],
+        1000,
+    );
+    dispatch(
+        &runtime,
+        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+    );
+    (runtime, rx)
+}
+
+fn visible_titles(model: &TestModel) -> Vec<(Option<String>, Option<String>, Vec<String>)> {
+    model
+        .downloads
+        .titles
+        .iter()
+        .map(|title| {
+            (
+                title.meta.as_ref().map(|meta| meta.id.to_owned()),
+                title.owner_profile_id.as_ref().map(|id| id.0.to_owned()),
+                title
+                    .items
+                    .iter()
+                    .map(|item| item.download.id.to_owned())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+fn downloaded_stream_url(model: &TestModel) -> Option<String> {
+    model
+        .ctx
+        .downloads
+        .streams_item(
+            &model.ctx.profile.settings.streaming_server_url,
+            &model.ctx.profile.uid(),
+            "tt1",
+            "tt1",
+        )
+        .map(|streams_item| match streams_item.stream.source {
+            StreamSource::Url { url } => url.to_string(),
+            source => panic!("unexpected source {source:?}"),
+        })
+}
+
+fn title(
+    meta_id: &str,
+    owner: Option<&str>,
+    ids: &[&str],
+) -> (Option<String>, Option<String>, Vec<String>) {
+    (
+        Some(meta_id.to_owned()),
+        owner.map(str::to_owned),
+        ids.iter().map(|id| id.to_string()).collect(),
+    )
+}
+
+fn stream_url(id: &str) -> Option<String> {
+    Some(format!(
+        "http://127.0.0.1:11470/ipc/downloader/stream?id={id}&external=1"
+    ))
+}
+
+#[test]
+fn add_download_records_the_profile_that_added_it() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            GET_ALL_URL => {
+                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
+            }
+            "https://meta.example/meta/movie/tt1.json" => {
+                future::ok(Box::new(ResourceResponse::Meta {
+                    meta: serde_json::from_value(
+                        json!({ "id": "tt1", "type": "movie", "name": "Movie" }),
+                    )
+                    .unwrap(),
+                }) as Box<dyn Any + Send>)
+                .boxed_env()
+            }
+            "http://127.0.0.1:11470/ipc/downloader/add" if request.method == "POST" => {
+                future::ok(Box::new(
+                    serde_json::from_value::<Download>(json!({
+                        "id": "movie", "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null
+                    }))
+                    .unwrap(),
+                ) as Box<dyn Any + Send>)
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let package = package("tt1", "movie", None);
+    let owners = [auth("user_a", None), auth("profile_b", Some("user_a"))]
+        .into_iter()
+        .map(|auth| {
+            REQUESTS.write().unwrap().clear();
+            let (runtime, _rx) = runtime_with_auth(Some(auth));
+            dispatch(
+                &runtime,
+                Action::Ctx(ActionCtx::Downloads(ActionDownloads::Add {
+                    stream: serde_json::from_value(package["stream"].clone()).unwrap(),
+                    stream_request: serde_json::from_value(package["streamRequest"].clone())
+                        .unwrap(),
+                    meta_request: serde_json::from_value(package["metaRequest"].clone()).unwrap(),
+                })),
+            );
+            let requests = REQUESTS.read().unwrap();
+            let add = requests
+                .iter()
+                .find(|request| request.method == "POST")
+                .unwrap();
+            serde_json::from_str::<Value>(&add.body).unwrap()["package"]["owner"].clone()
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        owners,
+        vec![
+            json!({ "profileId": "user_a", "accountId": "user_a" }),
+            json!({ "profileId": "profile_b", "accountId": "user_a" }),
+        ]
+    );
+}
+
+#[test]
+fn downloads_are_visible_to_their_profile_and_account_owner() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(owned_records_fetch_handler);
+
+    let cases = [
+        (
+            Some(auth("user_a", None)),
+            vec![
+                title("tt2", None, &["shared"]),
+                title("tt1", Some("profile_b"), &["kid"]),
+                title("tt1", Some("user_a"), &["own"]),
+            ],
+            stream_url("own"),
+        ),
+        (
+            Some(auth("profile_b", Some("user_a"))),
+            vec![
+                title("tt2", None, &["shared"]),
+                title("tt1", Some("profile_b"), &["kid"]),
+            ],
+            stream_url("kid"),
+        ),
+        (
+            Some(auth("user_d", None)),
+            vec![title("tt2", None, &["shared"])],
+            None,
+        ),
+        (None, vec![title("tt2", None, &["shared"])], None),
+    ];
+    for (auth, titles, stream) in cases {
+        let uid = auth.as_ref().map(|auth| auth.user.id.0.to_owned());
+        let (runtime, _rx) = runtime_with_auth(auth);
+        let model = runtime.model().unwrap();
+        assert_eq!(visible_titles(&model), titles, "titles of {uid:?}");
+        assert_eq!(downloaded_stream_url(&model), stream, "link of {uid:?}");
+    }
+}
+
+#[test]
+fn downloads_of_other_profiles_cannot_be_controlled() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(owned_records_fetch_handler);
+
+    let (runtime, _rx) = runtime_with_auth(Some(auth("profile_b", Some("user_a"))));
+    REQUESTS.write().unwrap().clear();
+    for action in [
+        ActionDownloads::Pause("own".to_owned()),
+        ActionDownloads::Remove("own".to_owned()),
+        ActionDownloads::Remove("other".to_owned()),
+        ActionDownloads::Pause("kid".to_owned()),
+        ActionDownloads::Remove("shared".to_owned()),
+    ] {
+        dispatch(&runtime, Action::Ctx(ActionCtx::Downloads(action)));
+    }
+
+    assert_eq!(
+        requested_urls(),
+        vec![
+            "http://127.0.0.1:11470/ipc/downloader/pause?id=kid",
+            GET_ALL_URL,
+            "http://127.0.0.1:11470/ipc/downloader/remove?id=shared",
+            GET_ALL_URL,
+        ]
+    );
+}
+
+#[test]
+fn downloads_follow_the_loaded_profile() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        let response: Box<dyn Any + Send> = match request.url.as_str() {
+            "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
+                let auth = if request.body.contains("profile_b") {
+                    auth("profile_b", Some("user_a"))
+                } else {
+                    auth("user_a", None)
+                };
+                Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                    auth_key: auth.key,
+                    user: auth.user,
+                }))
+            }
+            "https://api.strem.io/api/datastoreMeta" => {
+                Box::new(APIResult::Ok(Vec::<LibraryItemModified>::new()))
+            }
+            "https://api.strem.io/api/login" => {
+                let auth = auth("user_c", None);
+                Box::new(APIResult::Ok(AuthResponse {
+                    key: auth.key,
+                    user: auth.user,
+                }))
+            }
+            "https://api.strem.io/api/datastoreGet" => {
+                Box::new(APIResult::Ok(LibraryItemsResponse(vec![])))
+            }
+            url if url.starts_with("https://") => {
+                return future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env()
+            }
+            _ => return owned_records_fetch_handler(request),
+        };
+        future::ok(response).boxed_env()
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let (runtime, _rx) = runtime_with_auth(Some(auth("user_a", None)));
+    let switch_profile = |profile_id: &str| {
+        dispatch(
+            &runtime,
+            Action::Ctx(ActionCtx::SwitchProfile {
+                profile_id: Some(profile_id.into()),
+                pin: None,
+            }),
+        )
+    };
+    let state = |runtime: &Runtime<TestEnv, TestModel>| {
+        let model = runtime.model().unwrap();
+        (visible_titles(&model), downloaded_stream_url(&model))
+    };
+
+    switch_profile("profile_b");
+    assert_eq!(
+        state(&runtime),
+        (
+            vec![
+                title("tt2", None, &["shared"]),
+                title("tt1", Some("profile_b"), &["kid"]),
+            ],
+            stream_url("kid")
+        )
+    );
+
+    switch_profile("user_a");
+    assert_eq!(
+        state(&runtime),
+        (
+            vec![
+                title("tt2", None, &["shared"]),
+                title("tt1", Some("profile_b"), &["kid"]),
+                title("tt1", Some("user_a"), &["own"]),
+            ],
+            stream_url("own")
+        )
+    );
+
+    dispatch(&runtime, Action::Ctx(ActionCtx::Logout));
+    assert_eq!(
+        state(&runtime),
+        (vec![title("tt2", None, &["shared"])], None)
+    );
+
+    dispatch(
+        &runtime,
+        Action::Ctx(ActionCtx::Authenticate(AuthRequest::Login {
+            email: "user_c".into(),
+            password: "password".into(),
+            facebook: false,
+        })),
+    );
+    assert_eq!(
+        state(&runtime),
+        (
+            vec![
+                title("tt1", Some("user_c"), &["other"]),
+                title("tt2", None, &["shared"]),
+            ],
+            stream_url("other")
+        )
     );
 }
