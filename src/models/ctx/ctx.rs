@@ -401,7 +401,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     msg,
                 );
                 let downloads_effects =
-                    update_downloads::<E>(&mut self.downloads, &self.profile, msg);
+                    update_downloads::<E>(&mut self.downloads, &self.profile, &self.library, msg);
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
