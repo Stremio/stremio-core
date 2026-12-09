@@ -160,6 +160,7 @@ impl WebModel {
             WebModelField::ContinueWatchingPreview => serialize_continue_watching_preview(
                 &self.continue_watching_preview,
                 &self.ctx.streams,
+                &self.ctx.downloads,
                 self.streaming_server.base_url.as_ref(),
                 &self.ctx.profile.settings,
             ),
