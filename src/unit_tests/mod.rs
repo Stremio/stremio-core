@@ -10,6 +10,7 @@ mod continue_watching_preview;
 mod ctx;
 mod data_export;
 mod deep_links;
+mod downloads;
 mod library;
 mod link;
 mod live_tv_continue_watching;
