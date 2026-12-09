@@ -2,20 +2,27 @@ use std::collections::HashSet;
 
 use enclose::enclose;
 use futures::{future, FutureExt, TryFutureExt};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
-use crate::constants::{OFFICIAL_ADDONS, PROFILE_STORAGE_KEY, STREAMING_SERVER_URL};
-use crate::models::ctx::{CtxError, CtxStatus, OtherError};
-use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-
-use crate::types::{
-    addon::Descriptor,
-    api::{
-        fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
-        CollectionResponse, SuccessResponse,
+use crate::{
+    constants::{
+        OFFICIAL_ADDONS, PROFILE_PIN_STORAGE_KEY, PROFILE_STORAGE_KEY, STREAMING_SERVER_URL,
     },
-    profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
-    streams::StreamsBucket,
+    models::ctx::{CtxError, CtxStatus, OtherError},
+    runtime::{
+        msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg},
+        Effect, EffectFuture, Effects, Env, EnvError, EnvFuture, EnvFutureExt, TryEnvFuture,
+    },
+    types::{
+        addon::Descriptor,
+        api::{
+            fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
+            CollectionResponse, SuccessResponse,
+        },
+        profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
+        streams::StreamsBucket,
+    },
 };
 
 pub fn update_profile<E: Env + 'static>(
@@ -368,6 +375,7 @@ pub fn update_profile<E: Env + 'static>(
                         pid.to_owned(),
                         pin.to_owned().unwrap_or_default(),
                         Some(master_key.to_owned()),
+                        profile.uid().as_ref() == Some(pid),
                     ))
                     .unchanged()
                 }
@@ -773,8 +781,16 @@ fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
 }
 
 fn push_profile_to_storage<E: Env + 'static>(profile: &Profile) -> Effect {
+    let logged_out = profile.auth.is_none();
     EffectFuture::Sequential(
         E::set_storage(PROFILE_STORAGE_KEY, Some(profile))
+            .and_then(move |_| {
+                if logged_out {
+                    E::set_storage::<()>(PROFILE_PIN_STORAGE_KEY, None)
+                } else {
+                    future::ok(()).boxed_env()
+                }
+            })
             .map(enclose!((profile.uid() => uid) move |result| match result {
                 Ok(_) => Msg::Event(Event::ProfilePushedToStorage { uid }),
                 Err(error) => Msg::Event(Event::Error {
@@ -848,11 +864,12 @@ fn authenticate_profile<E: Env + 'static>(
     profile_id: UserId,
     pin: String,
     master_key: Option<AuthKey>,
+    is_loaded: bool,
 ) -> Effect {
     let request = APIRequest::AuthenticateProfile {
         auth_key: auth_key.to_owned(),
-        profile_id,
-        pin,
+        profile_id: profile_id.to_owned(),
+        pin: pin.to_owned(),
     };
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, AuthenticateProfileResponse>(&request)
@@ -861,21 +878,27 @@ fn authenticate_profile<E: Env + 'static>(
                 APIResult::Ok(result) => future::ok(result),
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
-            .map(
-                move |result: Result<AuthenticateProfileResponse, CtxError>| match result {
-                    Ok(response) => Msg::Internal(Internal::ProfileSwitched {
-                        auth: Auth {
-                            key: response.auth_key,
-                            user: response.user,
-                        },
-                        master_key,
-                    }),
-                    Err(error) => Msg::Event(Event::Error {
-                        error,
-                        source: Box::new(Event::ProfileSwitched { uid: None }),
-                    }),
-                },
-            )
+            .then(move |result| match result {
+                Ok(response) => push_profile_pin_to_storage::<E>(&response.user.id, &pin)
+                    .map(move |_| {
+                        Msg::Internal(Internal::ProfileSwitched {
+                            auth: Auth {
+                                key: response.auth_key,
+                                user: response.user,
+                            },
+                            master_key,
+                        })
+                    })
+                    .boxed_env(),
+                Err(error @ CtxError::Env(EnvError::Fetch(_))) if is_loaded => {
+                    unlock_profile_offline::<E>(profile_id, pin, error)
+                }
+                Err(error) => future::ready(Msg::Event(Event::Error {
+                    error,
+                    source: Box::new(Event::ProfileSwitched { uid: None }),
+                }))
+                .boxed_env(),
+            })
             .boxed_env(),
     )
     .into()
@@ -894,7 +917,7 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
                 APIResult::Ok(user) => future::ok(user),
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
-            .and_then(move |user| {
+            .and_then(enclose!((pin) move |user| {
                 // Get the master profile ID from the user
                 let master_id = user.parent_id.clone().unwrap_or_else(|| user.id.clone());
 
@@ -911,23 +934,73 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
                         APIResult::Ok(response) => future::ok(response),
                         APIResult::Err(error) => future::err(CtxError::from(error)),
                     })
-            })
-            .map(move |result| match result {
-                Ok(response) => Msg::Internal(Internal::ProfileSwitched {
-                    auth: Auth {
-                        key: response.auth_key,
-                        user: response.user,
-                    },
-                    master_key: None, // Clear master_key when switching back to master
-                }),
-                Err(error) => Msg::Event(Event::Error {
+            }))
+            .then(move |result| match result {
+                Ok(response) => push_profile_pin_to_storage::<E>(&response.user.id, &pin)
+                    .map(move |_| {
+                        Msg::Internal(Internal::ProfileSwitched {
+                            auth: Auth {
+                                key: response.auth_key,
+                                user: response.user,
+                            },
+                            master_key: None, // Clear master_key when switching back to master
+                        })
+                    })
+                    .boxed_env(),
+                Err(error) => future::ready(Msg::Event(Event::Error {
                     error,
                     source: Box::new(Event::ProfileSwitched { uid: None }),
-                }),
+                }))
+                .boxed_env(),
             })
             .boxed_env(),
     )
     .into()
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProfilePin {
+    uid: UserId,
+    hash: String,
+}
+
+fn hash_pin(uid: &UserId, pin: &str) -> String {
+    hex::encode(Sha256::digest(format!("{}:{pin}", uid.0)))
+}
+
+fn push_profile_pin_to_storage<E: Env + 'static>(uid: &UserId, pin: &str) -> TryEnvFuture<()> {
+    let profile_pin = (!pin.is_empty()).then(|| ProfilePin {
+        uid: uid.to_owned(),
+        hash: hash_pin(uid, pin),
+    });
+    E::set_storage(PROFILE_PIN_STORAGE_KEY, profile_pin.as_ref())
+}
+
+fn unlock_profile_offline<E: Env + 'static>(
+    uid: UserId,
+    pin: String,
+    error: CtxError,
+) -> EnvFuture<'static, Msg> {
+    E::get_storage::<ProfilePin>(PROFILE_PIN_STORAGE_KEY)
+        .map(move |result| {
+            let error = match result {
+                Ok(Some(profile_pin)) if profile_pin.uid == uid => {
+                    if profile_pin.hash == hash_pin(&uid, &pin) {
+                        return Msg::Event(Event::ProfileSwitched { uid: Some(uid) });
+                    }
+                    CtxError::from(APIError {
+                        message: "Incorrect PIN.".to_owned(),
+                        code: 54,
+                    })
+                }
+                _ => error,
+            };
+            Msg::Event(Event::Error {
+                error,
+                source: Box::new(Event::ProfileSwitched { uid: None }),
+            })
+        })
+        .boxed_env()
 }
 
 fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {
