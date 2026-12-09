@@ -40,6 +40,10 @@ pub struct WatchedField {
 }
 
 impl WatchedField {
+    pub fn anchor_video(&self) -> &str {
+        &self.anchor_video
+    }
+
     fn serialized(&self) -> Result<&str, std::io::Error> {
         if let Some(serialized) = self.serialized.get() {
             return Ok(serialized);
