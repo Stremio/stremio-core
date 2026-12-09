@@ -5,6 +5,7 @@ use url::Url;
 
 use crate::types::{
     addon::ResourceRequest,
+    profile::UserId,
     resource::{MetaItem, MetaItemPreview, Stream, Video},
 };
 
@@ -22,6 +23,13 @@ pub enum DownloadStatus {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct DownloadOwner {
+    pub profile_id: UserId,
+    pub account_id: UserId,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct DownloadPackage {
     pub meta_request: ResourceRequest,
     pub stream_request: ResourceRequest,
@@ -29,6 +37,8 @@ pub struct DownloadPackage {
     pub meta: MetaItemPreview,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<Video>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<DownloadOwner>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -89,6 +99,12 @@ impl Download {
         self.package
             .as_ref()
             .map(|package| package.stream_request.path.id.as_str())
+    }
+
+    pub fn owner(&self) -> Option<&DownloadOwner> {
+        self.package
+            .as_ref()
+            .and_then(|package| package.owner.as_ref())
     }
 
     pub fn finished_asset(&self, key: &str) -> Option<&DownloadAsset> {
