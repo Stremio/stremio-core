@@ -7,7 +7,7 @@ pub mod model {
         serialize_calendar::serialize_calendar,
         serialize_continue_watching_preview::serialize_continue_watching_preview,
         serialize_ctx::serialize_ctx, serialize_data_export::serialize_data_export,
-        serialize_discover::serialize_discover,
+        serialize_discover::serialize_discover, serialize_downloads::serialize_downloads,
         serialize_installed_addons::serialize_installed_addons,
         serialize_library::serialize_library,
         serialize_live_tv_continue_watching::serialize_live_tv_continue_watching,
@@ -60,6 +60,7 @@ pub mod model {
     pub mod serialize_ctx;
     pub mod serialize_data_export;
     pub mod serialize_discover;
+    pub mod serialize_downloads;
     pub mod serialize_installed_addons;
     pub mod serialize_library;
     pub mod serialize_live_tv_continue_watching;
