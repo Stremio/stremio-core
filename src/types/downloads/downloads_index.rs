@@ -17,6 +17,7 @@ use crate::{
 pub struct DownloadsIndex {
     pub ipc_key: Option<String>,
     pub items: Vec<Download>,
+    pub loaded: bool,
     pub failed: bool,
     pub meta_items: HashMap<String, Loadable<MetaItem, EnvError>>,
 }

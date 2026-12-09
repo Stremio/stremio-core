@@ -185,7 +185,8 @@ fn items_update(downloads: &mut DownloadsIndex, items: Vec<Download>, failed: bo
             .iter()
             .any(|download| download.meta_id() == Some(meta_id))
     });
-    if downloads.items == items
+    if downloads.loaded
+        && downloads.items == items
         && downloads.failed == failed
         && downloads.meta_items.len() == meta_items_len
     {
@@ -198,6 +199,7 @@ fn items_update(downloads: &mut DownloadsIndex, items: Vec<Download>, failed: bo
         .filter(finished)
         .ne(items.iter().filter(finished));
     downloads.items = items;
+    downloads.loaded = true;
     downloads.failed = failed;
     Effects::msg(Msg::Internal(Internal::DownloadsChanged(finished_changed))).unchanged()
 }
