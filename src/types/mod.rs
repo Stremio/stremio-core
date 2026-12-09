@@ -1,6 +1,7 @@
 pub mod addon;
 pub mod api;
 pub mod content_settings;
+pub mod downloads;
 pub mod events;
 pub mod library;
 pub mod notifications;

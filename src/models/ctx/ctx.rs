@@ -3,10 +3,10 @@ use crate::{
     models::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
         ctx::{
-            evaluate_remote_config, update_content_settings, update_events, update_library,
-            update_notifications, update_profile, update_remote_config, update_search_history,
-            update_stream_presets, update_streaming_server_urls, update_streams,
-            update_trakt_addon, CtxError, OtherError,
+            evaluate_remote_config, update_content_settings, update_downloads, update_events,
+            update_library, update_notifications, update_profile, update_remote_config,
+            update_search_history, update_stream_presets, update_streaming_server_urls,
+            update_streams, update_trakt_addon, CtxError, OtherError,
         },
     },
     runtime::{
@@ -19,6 +19,7 @@ use crate::{
             DatastoreCommand, DatastoreRequest, LibraryItemsResponse, SuccessResponse,
         },
         content_settings::ContentSettingsBucket,
+        downloads::DownloadsIndex,
         events::{DismissedEventsBucket, Events},
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -85,6 +86,8 @@ pub struct Ctx {
     pub remote_config: RemoteConfig,
     #[serde(skip)]
     pub remote_config_bucket: RemoteConfigBucket,
+    #[serde(skip)]
+    pub downloads: DownloadsIndex,
 }
 
 impl Ctx {
@@ -119,6 +122,7 @@ impl Ctx {
             },
             remote_config: RemoteConfig::default(),
             remote_config_bucket: RemoteConfigBucket::default(),
+            downloads: DownloadsIndex::default(),
         }
     }
 
@@ -396,6 +400,8 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.status,
                     msg,
                 );
+                let downloads_effects =
+                    update_downloads::<E>(&mut self.downloads, &self.profile, msg);
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
@@ -407,6 +413,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(stream_presets_effects)
                     .join(remote_config_effects)
+                    .join(downloads_effects)
             }
         }
     }

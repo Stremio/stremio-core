@@ -1,6 +1,9 @@
 mod update_content_settings;
 use update_content_settings::*;
 
+mod update_downloads;
+use update_downloads::*;
+
 mod update_events;
 use update_events::*;
 
