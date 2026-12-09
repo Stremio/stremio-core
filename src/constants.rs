@@ -60,13 +60,20 @@ pub const REMOTE_CONFIG_RECORD_MAX_AGE: chrono::Duration = chrono::Duration::day
 pub const REMOTE_CONFIG_ASSIGNMENT_MAX_ABSENCE: chrono::Duration = chrono::Duration::days(30);
 pub const REMOTE_CONFIG_MAX_ACCOUNT_KEYS: usize = 8;
 
+pub const OPEN_SUBTITLES_ADDON_ID: &str = "org.stremio.opensubtitlesv3";
+pub const SUPPORTER_SUBTITLES_MAX_OFFSET_MS: i64 = 30_000;
+pub const SUPPORTER_SUBTITLES_OFFSET_STEP_MS: i64 = 250;
+pub const SUPPORTER_SUBTITLES_MAX_APPENDED_PER_LANGUAGE: usize = 3;
+pub const SUPPORTER_SUBTITLES_MAX_FALLBACK_CANDIDATES: usize = 3;
+pub const SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS: i64 = 60;
+
 /// A `LibraryItem` is considered watched once we've watched more than the `duration * threshold`:
 ///
 /// `LibraryItem.state.time_watched` > `LibraryItem.state.duration` * [`WATCHED_THRESHOLD_COEF`]
 pub const WATCHED_THRESHOLD_COEF: f64 = 0.7;
 pub const CREDITS_THRESHOLD_COEF: f64 = 0.9;
 /// The latest migration scheme version
-pub const SCHEMA_VERSION: u32 = 32;
+pub const SCHEMA_VERSION: u32 = 31;
 pub const IMDB_LINK_CATEGORY: &str = "imdb";
 pub const GENRES_LINK_CATEGORY: &str = "Genres";
 pub const CINEMETA_TOP_CATALOG_ID: &str = "top";

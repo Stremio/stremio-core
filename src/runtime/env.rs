@@ -146,6 +146,10 @@ pub trait Env {
         request: Request<IN>,
     ) -> TryEnvFuture<OUT>;
 
+    fn fetch_text(_request: Request<()>) -> TryEnvFuture<String> {
+        future::err(EnvError::Other("Text fetch is not supported".to_owned())).boxed_env()
+    }
+
     fn get_storage<T: for<'de> Deserialize<'de> + ConditionalSend + 'static>(
         key: &str,
     ) -> TryEnvFuture<Option<T>>;
@@ -372,12 +376,6 @@ pub trait Env {
                         .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
                         .await?;
                     schema_version = 31;
-                }
-                if schema_version == 31 {
-                    migrate_storage_schema_to_v32::<Self>()
-                        .map_err(|error| EnvError::StorageSchemaVersionUpgrade(Box::new(error)))
-                        .await?;
-                    schema_version = 32;
                 }
                 if schema_version != SCHEMA_VERSION {
                     panic!(
@@ -1031,27 +1029,6 @@ fn migrate_storage_schema_to_v31<E: Env>() -> TryEnvFuture<()> {
             }
         })
         .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&31)))
-        .boxed_env()
-}
-
-fn migrate_storage_schema_to_v32<E: Env>() -> TryEnvFuture<()> {
-    E::get_storage::<serde_json::Value>(PROFILE_STORAGE_KEY)
-        .and_then(|mut profile| {
-            let settings = profile
-                .as_mut()
-                .and_then(|profile| profile.get_mut("settings"))
-                .and_then(|settings| settings.as_object_mut());
-
-            if let Some(settings) = settings {
-                if let serde_json::map::Entry::Vacant(entry) = settings.entry("playerLandscapeLock")
-                {
-                    entry.insert(serde_json::Value::Bool(false));
-                    return E::set_storage(PROFILE_STORAGE_KEY, Some(&profile));
-                }
-            }
-            future::ok(()).boxed_env()
-        })
-        .and_then(|_| E::set_storage(SCHEMA_VERSION_STORAGE_KEY, Some(&32)))
         .boxed_env()
 }
 
@@ -2216,34 +2193,5 @@ mod test {
                 .expect("Should have the profile set"),
             "Profile should match"
         );
-    }
-
-    #[tokio::test]
-    async fn test_migration_from_31_to_32() {
-        for settings in [
-            json!({"bingeWatching": true}),
-            json!({"bingeWatching": true, "playerLandscapeLock": true}),
-        ] {
-            let _test_env_guard = TestEnv::reset().expect("Should lock TestEnv");
-            let profile = json!({"settings": settings});
-            set_profile_and_schema_version(&profile, 31);
-
-            TestEnv::migrate_storage_schema()
-                .await
-                .expect("Should migrate");
-
-            let storage = STORAGE.read().expect("Should lock");
-            assert_eq!(storage[SCHEMA_VERSION_STORAGE_KEY], "32");
-            let migrated: Value = serde_json::from_str(&storage[PROFILE_STORAGE_KEY]).unwrap();
-            assert_eq!(
-                migrated,
-                json!({"settings": {
-                    "bingeWatching": true,
-                    "playerLandscapeLock": profile["settings"]["playerLandscapeLock"]
-                        .as_bool()
-                        .unwrap_or(false),
-                }})
-            );
-        }
     }
 }

@@ -357,6 +357,24 @@ impl ContentSettingsBucket {
         }
     }
 
+    pub fn remove_orphaned_catalog_entries(&mut self, addons: &[Descriptor]) {
+        self.remove_catalogs_where(|key| {
+            let (Some(catalog_type), Some(catalog_id)) = (key.r#type.as_ref(), key.id.as_ref())
+            else {
+                return false;
+            };
+            addons
+                .iter()
+                .find(|addon| addon.transport_url == key.transport_url)
+                .is_some_and(|addon| {
+                    addon
+                        .manifest
+                        .find_catalog(catalog_id, catalog_type)
+                        .is_none()
+                })
+        });
+    }
+
     fn create_weights_for_group(&self, group: &ContentSettingsGroup) -> Vec<CatalogWeight> {
         self.items
             .iter()
