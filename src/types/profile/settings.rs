@@ -60,6 +60,8 @@ pub struct Settings {
     #[serde(default)]
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
+    pub player_landscape_lock: bool,
+    #[serde(default)]
     pub show_clock_in_player: bool,
     #[serde(default)]
     pub subtitles_hide_other_langs: bool,
@@ -162,6 +164,7 @@ impl Default for Settings {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
+            player_landscape_lock: false,
             show_clock_in_player: false,
             subtitles_hide_other_langs: false,
             board_spotlight: BoardSpotlight::default(),
