@@ -531,14 +531,11 @@ impl Env for WebEnv {
                 .and_then(|client_info| serde_json::from_str::<HostClientInfo>(client_info).ok())
                 .unwrap_or_default()
         });
-        let platform = if cfg!(feature = "theater") {
-            "theater"
-        } else {
-            match host.platform.as_deref() {
-                Some("web") => "web",
-                Some("desktop") => "desktop",
-                _ => "unknown",
-            }
+        let platform = match host.platform.as_deref() {
+            Some("web") => "web",
+            Some("desktop") => "desktop",
+            Some("theater") => "theater",
+            _ => "unknown",
         };
         ClientInfo {
             platform: platform.to_owned(),

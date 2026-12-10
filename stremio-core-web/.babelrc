@@ -8,7 +8,7 @@
             "babel-plugin-bundled-import-meta",
             {
                 "mappings": {
-                    "./wasm_build": ""
+                    "./dist": ""
                 },
                 "importStyle": "baseURI"
             }
