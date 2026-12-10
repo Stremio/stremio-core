@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-core-web"
-version = "0.69.6"
+version = "0.70.0"
 dependencies = [
  "chrono",
  "console_error_panic_hook",
