@@ -274,3 +274,123 @@ fn next_stream() {
     assert!(model.player.next_streams.is_none());
     assert!(model.player.next_stream.is_none());
 }
+
+#[test]
+fn next_stream_updates_on_same_episode_stream_switch() {
+    #[derive(Model, Default, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+        player: Player,
+    }
+
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request {
+            Request { url, .. } if url == "https://transport_url/meta/series/tt123456.json" => {
+                future::ok(Box::new(ResourceResponse::Meta {
+                    meta: MetaItem {
+                        preview: MetaItemPreview {
+                            id: "tt123456".to_owned(),
+                            r#type: "series".to_owned(),
+                            ..Default::default()
+                        },
+                        videos: vec![create_video(1, 1), create_video(1, 2)],
+                    },
+                }) as Box<dyn Any + Send>)
+                .boxed_env()
+            }
+            Request { url, .. }
+                if url == "https://transport_url/stream/series/tt123456%3A1%3A2.json" =>
+            {
+                future::ok(Box::new(ResourceResponse::Streams {
+                    streams: vec![create_stream("binge_group"), create_stream("binge_group_1")],
+                }) as Box<dyn Any + Send>)
+                .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: Profile {
+                    settings: Settings {
+                        binge_watching: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            player: Player::default(),
+        },
+        vec![],
+        1000,
+    );
+
+    let meta_request = ResourceRequest {
+        base: "https://transport_url/manifest.json".parse().unwrap(),
+        path: ResourcePath {
+            resource: META_RESOURCE_NAME.to_owned(),
+            r#type: "series".to_owned(),
+            id: "tt123456".to_owned(),
+            extra: vec![],
+        },
+    };
+    let stream_request = ResourceRequest {
+        base: "https://transport_url/manifest.json".parse().unwrap(),
+        path: ResourcePath {
+            resource: STREAM_RESOURCE_NAME.to_owned(),
+            r#type: "series".to_owned(),
+            id: "tt123456:1:1".to_owned(),
+            extra: vec![],
+        },
+    };
+
+    let load_stream = |stream| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Load(ActionLoad::Player(Box::new(Selected {
+                stream,
+                stream_request: Some(stream_request.clone()),
+                meta_request: Some(meta_request.clone()),
+                subtitles_path: None,
+            }))),
+        });
+    };
+
+    TestEnv::run(|| load_stream(create_stream("binge_group")));
+    {
+        let model = runtime.model().unwrap();
+        assert_eq!(model.player.next_stream, Some(create_stream("binge_group")));
+        assert_eq!(
+            model.player.next_video.as_ref().unwrap().streams,
+            vec![create_stream("binge_group")],
+        );
+    }
+
+    TestEnv::run(|| load_stream(create_stream("binge_group_1")));
+    {
+        let model = runtime.model().unwrap();
+        assert_eq!(
+            model.player.next_stream,
+            Some(create_stream("binge_group_1")),
+        );
+        assert_eq!(
+            model.player.next_video.as_ref().unwrap().streams,
+            vec![create_stream("binge_group_1")],
+        );
+    }
+
+    TestEnv::run(|| load_stream(create_stream("binge_group_other")));
+    {
+        let model = runtime.model().unwrap();
+        assert!(model.player.next_stream.is_none());
+        assert!(model.player.next_video.as_ref().unwrap().streams.is_empty());
+    }
+}

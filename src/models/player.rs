@@ -1059,7 +1059,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     _ => Effects::none().unchanged(),
                 };
 
-                let next_video_effects = next_streams_effects.join(next_video_update::<E>(self));
+                let next_video_effects =
+                    if meta_item_effects.has_changed || next_streams_effects.has_changed {
+                        next_streams_effects.join(next_video_update::<E>(self))
+                    } else {
+                        next_streams_effects
+                    };
 
                 let series_info_effects =
                     series_info_update(&mut self.series_info, &self.selected, &self.meta_item);
@@ -1407,14 +1412,12 @@ fn next_video_update<E: Env + 'static>(player: &mut Player) -> Effects {
             .join(eq_update(&mut player.next_video, None));
     };
 
-    let mut request = request.to_owned();
+    let mut request = request.clone();
     request.path.id.clone_from(&video.id);
     let next_streams = player.next_streams.get_or_insert_with(|| ResourceLoadable {
-        request: request.to_owned(),
+        request: request.clone(),
         content: None,
     });
-    // Reconcile the request before inspecting cached streams so that a previous
-    // episode or addon cannot supply the stream for this video.
     let next_streams_effects = resource_update_with_vector_content::<E, _>(
         next_streams,
         ResourceAction::ResourceRequested { request: &request },
@@ -1426,9 +1429,9 @@ fn next_video_update<E: Env + 'static>(player: &mut Player) -> Effects {
             .cloned(),
         _ => None,
     };
-    let mut video = video.to_owned();
+    let mut video = video.clone();
     if let Some(stream) = &next_stream {
-        video.streams = vec![stream.to_owned()];
+        video.streams = vec![stream.clone()];
     }
 
     next_streams_effects
