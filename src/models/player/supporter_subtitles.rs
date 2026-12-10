@@ -606,7 +606,7 @@ impl Player {
         while let Some(candidate) = local.candidates.get(local.candidate_index) {
             let cues = if let Some(result) = fetched.take() {
                 let parsed = result.as_ref().ok().map(|body| parse_subtitle_cues(body));
-                if parsed.as_ref().map_or(true, Vec::is_empty) {
+                if parsed.as_ref().is_none_or(Vec::is_empty) {
                     if !local.used_proxy {
                         if let Some(proxy_url) = candidate.url.as_ref().and_then(|url| {
                             streaming_server_subtitles_vtt_url(
@@ -939,7 +939,7 @@ impl Player {
         language: Option<&str>,
     ) -> SubtitleLookup {
         let addon_matches = |resource: &ResourceLoadable<Vec<Subtitles>>| {
-            addon_url.map_or(true, |url| resource.request.base == *url)
+            addon_url.is_none_or(|url| resource.request.base == *url)
         };
         if let Some(id) = subtitle_id {
             match self.find_subtitle(
@@ -1110,9 +1110,7 @@ fn is_open_subtitles_base(profile: &Profile, base: &Url) -> bool {
 }
 
 fn language_matches(subtitle: &Subtitles, language: Option<&str>) -> bool {
-    language.map_or(true, |language| {
-        subtitle.lang.eq_ignore_ascii_case(language)
-    })
+    language.is_none_or(|language| subtitle.lang.eq_ignore_ascii_case(language))
 }
 
 fn resource_error_to_ctx_error(error: &ResourceError) -> CtxError {

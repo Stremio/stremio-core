@@ -130,7 +130,7 @@ fn test_delete_server_url() {
             .read()
             .unwrap()
             .get(STREAMING_SERVER_URLS_STORAGE_KEY)
-            .map_or(true, |data| {
+            .is_none_or(|data| {
                 let stored_bucket: ServerUrlsBucket = serde_json::from_str(data).unwrap();
                 !stored_bucket.items.contains_key(&initial_url)
             }),

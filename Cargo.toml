@@ -11,14 +11,14 @@ opt-level = 's'
 codegen-units = 1
 
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["stremio-core-web", "stremio-derive", "stremio-watched-bitfield"]
 
 [workspace.package]
 authors = ["Smart Code OOD"]
-edition = "2021"
+edition = "2024"
 # When upgrading MSRV make sure to update the msrv.yaml workflow
-rust-version = "1.77"
+rust-version = "1.85"
 
 [workspace.dependencies]
 serde = { version = "1", default-features = false }

@@ -551,7 +551,7 @@ fn plan_sync_with_api<E: Env + 'static>(library: &LibraryBucket, auth_key: &Auth
                 let pull_ids = remote_mtimes
                     .iter()
                     .filter(|(id, remote_mtime)| {
-                        local_mtimes.get(*id).map_or(true, |(local_mtime, _)| {
+                        local_mtimes.get(*id).is_none_or(|(local_mtime, _)| {
                             local_mtime.timestamp() < remote_mtime.timestamp()
                         })
                     })
@@ -562,7 +562,7 @@ fn plan_sync_with_api<E: Env + 'static>(library: &LibraryBucket, auth_key: &Auth
                     .iter()
                     .filter(|(id, (local_mtime, should_sync))| {
                         *should_sync
-                            && remote_mtimes.get(*id).map_or(true, |remote_mtime| {
+                            && remote_mtimes.get(*id).is_none_or(|remote_mtime| {
                                 remote_mtime.timestamp() < local_mtime.timestamp()
                             })
                     })

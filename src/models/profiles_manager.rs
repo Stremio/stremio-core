@@ -743,7 +743,7 @@ fn build_content_settings_items(
 
 fn fetch_user<E: Env + 'static>(
     request: &APIRequest,
-) -> impl Future<Output = Result<User, CtxError>> {
+) -> impl Future<Output = Result<User, CtxError>> + use<E> {
     fetch_api::<E, _, _, User>(request)
         .map_err(CtxError::from)
         .and_then(|result| match result {
