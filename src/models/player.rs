@@ -1073,7 +1073,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(library_item_state_effects)
                     .join(watched_effects)
             }
-            Msg::Internal(Internal::DownloadsChanged(_)) => {
+            Msg::Internal(Internal::DownloadsChanged(finished_changed)) => {
                 let meta_item_effects = meta_item_fallback(
                     &mut self.meta_item,
                     &mut self.meta_item_from_snapshot,
@@ -1106,6 +1106,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .join(library_item_effects)
                         .join(library_item_state_effects)
                         .join(watched_effects)
+                } else if *finished_changed {
+                    meta_item_effects.join(next_video_update::<E>(self, ctx))
                 } else {
                     meta_item_effects
                 }
