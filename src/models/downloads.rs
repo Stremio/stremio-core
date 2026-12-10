@@ -49,14 +49,16 @@ pub struct DownloadsItem {
 impl<E: Env + 'static> UpdateWithCtx<E> for Downloads {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         match msg {
-            Msg::Internal(Internal::DownloadsChanged(_) | Internal::LibraryChanged(_)) => {
-                eq_update(
-                    &mut self.titles,
-                    titles(&ctx.downloads, &ctx.library, &ctx.profile.uid()),
-                )
-                .join(eq_update(&mut self.loaded, ctx.downloads.loaded))
-                .join(eq_update(&mut self.failed, ctx.downloads.failed))
-            }
+            Msg::Internal(
+                Internal::DownloadsChanged(_)
+                | Internal::LibraryChanged(_)
+                | Internal::ProfileChanged,
+            ) => eq_update(
+                &mut self.titles,
+                titles(&ctx.downloads, &ctx.library, &ctx.profile.uid()),
+            )
+            .join(eq_update(&mut self.loaded, ctx.downloads.loaded))
+            .join(eq_update(&mut self.failed, ctx.downloads.failed)),
             _ => Effects::none().unchanged(),
         }
     }
