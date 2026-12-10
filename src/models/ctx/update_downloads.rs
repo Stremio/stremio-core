@@ -537,6 +537,7 @@ async fn post_download<E: Env + 'static>(
         .iter()
         .cloned()
         .chain(addon_subtitles)
+        .filter(|subtitles| is_http(&subtitles.url))
         .collect::<Vec<_>>();
     let subtitles_assets = context
         .languages
@@ -572,7 +573,7 @@ async fn post_download<E: Env + 'static>(
     let artwork_assets = artwork.into_iter().filter_map(|(key, url)| {
         Some(AddDownloadAsset {
             key: key.to_owned(),
-            url: Some(url?),
+            url: Some(url.filter(is_http)?),
             content: None,
             lang: None,
             label: None,
@@ -608,6 +609,10 @@ async fn post_download<E: Env + 'static>(
         })
         .expect("request builder failed");
     E::fetch::<_, Download>(request).await
+}
+
+fn is_http(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
 }
 
 fn download_url(stream: &Stream, server_url: &Url) -> Option<Url> {
