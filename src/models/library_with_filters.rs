@@ -243,6 +243,9 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryWithFilters
                     _ => Effects::none().unchanged(),
                 }
             }
+            Msg::Internal(Internal::DownloadsChanged(true)) if self.selected.is_some() => {
+                Effects::none()
+            }
             Msg::Internal(Internal::LibraryChanged(_) | Internal::NotificationsChanged) => {
                 let selectable_effects = selectable_update::<F>(
                     &mut self.selectable,

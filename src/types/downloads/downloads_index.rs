@@ -8,6 +8,7 @@ use crate::{
     types::{
         downloads::{Download, DownloadAssetStatus, DownloadStatus},
         resource::{MetaItem, Stream, StreamBehaviorHints, StreamSource, Subtitles},
+        streams::StreamsItem,
     },
 };
 
@@ -78,6 +79,45 @@ impl DownloadsIndex {
                 })
                 .unwrap_or_default(),
         })
+    }
+
+    pub fn meta_item(&self, meta_id: &str) -> Option<&MetaItem> {
+        self.meta_items.get(meta_id).and_then(Loadable::ready)
+    }
+
+    pub fn streams_item(
+        &self,
+        server_url: &Url,
+        meta_id: &str,
+        video_id: &str,
+    ) -> Option<StreamsItem> {
+        let download = self
+            .items
+            .iter()
+            .filter(|download| {
+                download.status == DownloadStatus::Finished
+                    && download.meta_id() == Some(meta_id)
+                    && download.video_id() == Some(video_id)
+            })
+            .max_by_key(|download| download.created_at)?;
+        let package = download.package.as_ref()?;
+        Some(StreamsItem {
+            stream: self.local_stream(server_url, download)?,
+            r#type: package.meta_request.path.r#type.to_owned(),
+            meta_id: meta_id.to_owned(),
+            video_id: video_id.to_owned(),
+            meta_transport_url: package.meta_request.base.to_owned(),
+            stream_transport_url: package.stream_request.base.to_owned(),
+            state: None,
+            mtime: download.created_at.unwrap_or_default(),
+        })
+    }
+
+    pub fn is_local_stream(stream: &Stream) -> bool {
+        matches!(
+            &stream.source,
+            StreamSource::Url { url } if url.path().ends_with("/downloader/stream")
+        )
     }
 }
 
