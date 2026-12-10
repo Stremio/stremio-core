@@ -1,22 +1,18 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, fmt};
 
 use derivative::Derivative;
 use derive_more::Deref;
 use either::Either;
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_with::{
-    serde_as, DefaultOnError, DefaultOnNull, DeserializeAs, DisplayFromStr, IfIsHumanReadable,
-    NoneAsEmptyString, PickFirst,
+use serde::{
+    de::{self, Unexpected, Visitor},
+    Deserialize, Deserializer, Serialize,
 };
+use serde_with::{serde_as, DefaultOnError, DefaultOnNull, DeserializeAs, NoneAsEmptyString};
 use url::Url;
 
-use crate::{
-    constants::{EPG_DATE_EXTRA_PROP, SKIP_EXTRA_PROP},
-    types::{
-        addon::{ExtraValue, ResourcePath},
-        UniqueVec, UniqueVecAdapter,
-    },
-};
+use crate::constants::{EPG_DATE_EXTRA_PROP, SKIP_EXTRA_PROP};
+use crate::types::addon::{ExtraValue, ResourcePath};
+use crate::types::{UniqueVec, UniqueVecAdapter};
 
 /// Re-export the semver::Version
 pub use semver::Version;
@@ -484,19 +480,59 @@ impl Default for OptionsLimit {
     }
 }
 
+struct BoolOrString;
+
+impl<'de> DeserializeAs<'de, bool> for BoolOrString {
+    fn deserialize_as<D>(deserializer: D) -> Result<bool, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct BoolOrStringVisitor;
+
+        impl Visitor<'_> for BoolOrStringVisitor {
+            type Value = bool;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a boolean or \"true\"/\"false\"")
+            }
+
+            fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(value)
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                match value {
+                    "true" => Ok(true),
+                    "false" => Ok(false),
+                    _ => Err(E::invalid_value(Unexpected::Str(value), &self)),
+                }
+            }
+        }
+
+        deserializer.deserialize_any(BoolOrStringVisitor)
+    }
+}
+
 #[serde_as]
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ManifestBehaviorHints {
     #[serde(default)]
+    #[serde_as(deserialize_as = "BoolOrString")]
     pub adult: bool,
     #[serde(default)]
+    #[serde_as(deserialize_as = "BoolOrString")]
     pub p2p: bool,
     #[serde(default)]
-    #[serde_as(deserialize_as = "IfIsHumanReadable<PickFirst<(_, DisplayFromStr)>, _>")]
+    #[serde_as(deserialize_as = "BoolOrString")]
     pub configurable: bool,
     #[serde(default)]
+    #[serde_as(deserialize_as = "BoolOrString")]
     pub configuration_required: bool,
     #[serde(default)]
+    #[serde_as(deserialize_as = "BoolOrString")]
     pub epg_provider: bool,
 }

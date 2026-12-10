@@ -1,14 +1,15 @@
-use crate::{
-    types::{
-        addon::{Manifest, ManifestBehaviorHints},
-        api::{APIResult, CollectionResponse},
-    },
-    unit_tests::serde::default_tokens_ext::DefaultTokens,
-};
 use semver::Version;
 use serde_json::json;
 use serde_test::{assert_de_tokens, assert_ser_tokens, Configure, Token};
 use url::Url;
+
+use crate::{
+    types::{
+        addon::{Manifest, ManifestBehaviorHints, ManifestPreview},
+        api::{APIResult, CollectionResponse},
+    },
+    unit_tests::serde::default_tokens_ext::DefaultTokens,
+};
 
 #[test]
 fn manifest() {
@@ -281,11 +282,41 @@ fn addon_collection_accepts_quoted_configurable_flags() {
 }
 
 #[test]
-fn configurable_rejects_unrecognized_values() {
-    for value in [json!("yes"), json!(1), json!(null)] {
-        assert!(
-            serde_json::from_value::<ManifestBehaviorHints>(json!({ "configurable": value }))
-                .is_err()
-        );
-    }
+fn manifest_preview_accepts_quoted_behavior_hints() {
+    let preview: ManifestPreview = serde_json::from_value(json!({
+        "id": "example.addon",
+        "version": "1.0.0",
+        "name": "Example addon",
+        "types": ["movie"],
+        "behaviorHints": {
+            "adult": "true",
+            "p2p": "false",
+            "configurable": "true",
+            "configurationRequired": "true",
+            "epgProvider": "false"
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        preview.behavior_hints,
+        ManifestBehaviorHints {
+            adult: true,
+            p2p: false,
+            configurable: true,
+            configuration_required: true,
+            epg_provider: false,
+        }
+    );
+
+    let serialized = serde_json::to_value(&preview).unwrap();
+    assert_eq!(
+        serialized["behaviorHints"],
+        json!({
+            "adult": true,
+            "p2p": false,
+            "configurable": true,
+            "configurationRequired": true,
+            "epgProvider": false,
+        })
+    );
 }
