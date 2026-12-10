@@ -134,13 +134,13 @@ fn catalog_and_items_update<E: Env + 'static>(
                             .filter(|info| info.start_time < info.end_time)
                             .map(|info| info.end_time)
                             .max();
-                        elapsed.map_or(true, |elapsed| {
+                        elapsed.is_none_or(|elapsed| {
                             elapsed >= Duration::minutes(15)
                                 || (elapsed >= Duration::minutes(1)
                                     && coverage_end.is_some_and(|end| end <= E::now()))
                         })
                     }
-                    _ => elapsed.map_or(true, |elapsed| elapsed >= Duration::minutes(1)),
+                    _ => elapsed.is_none_or(|elapsed| elapsed >= Duration::minutes(1)),
                 };
                 if stale {
                     resource.content = None;

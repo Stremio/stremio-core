@@ -2,6 +2,7 @@ use crate::{BitField8, Error};
 use std::{
     fmt::{self, Display},
     str::FromStr,
+    sync::{Arc, OnceLock},
 };
 
 /// (De)Serializable field that tracks which videos have been watched
@@ -25,7 +26,7 @@ use std::{
 ///     .parse::<WatchedField>()
 ///     .expect("Should parse");
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct WatchedField {
     /// The anchor video id
     ///
@@ -35,15 +36,43 @@ pub struct WatchedField {
     /// watched video.
     anchor_length: usize,
     bitfield: BitField8,
+    serialized: Arc<OnceLock<String>>,
 }
+
+impl WatchedField {
+    fn serialized(&self) -> Result<&str, std::io::Error> {
+        if let Some(serialized) = self.serialized.get() {
+            return Ok(serialized);
+        }
+        let bitfield = String::try_from(&self.bitfield)?;
+        let serialized = format!("{}:{}:{}", self.anchor_video, self.anchor_length, bitfield);
+        Ok(self.serialized.get_or_init(|| serialized))
+    }
+}
+
+impl fmt::Debug for WatchedField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WatchedField")
+            .field("anchor_video", &self.anchor_video)
+            .field("anchor_length", &self.anchor_length)
+            .field("bitfield", &self.bitfield)
+            .finish()
+    }
+}
+
+impl PartialEq for WatchedField {
+    fn eq(&self, other: &Self) -> bool {
+        self.anchor_video == other.anchor_video
+            && self.anchor_length == other.anchor_length
+            && self.bitfield == other.bitfield
+    }
+}
+
+impl Eq for WatchedField {}
 
 impl Display for WatchedField {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{}:{}",
-            self.anchor_video, self.anchor_length, self.bitfield
-        )
+        f.write_str(self.serialized().map_err(|_| fmt::Error)?)
     }
 }
 
@@ -59,6 +88,7 @@ impl From<WatchedBitField> for WatchedField {
             anchor_video: last_video_id,
             anchor_length: last_id + 1,
             bitfield: watched_bit_field.bitfield,
+            serialized: Arc::default(),
         }
     }
 }
@@ -90,6 +120,7 @@ impl FromStr for WatchedField {
             bitfield,
             anchor_video: anchor_video_id,
             anchor_length,
+            serialized: Arc::new(OnceLock::from(string.to_owned())),
         })
     }
 }
@@ -101,7 +132,8 @@ impl FromStr for WatchedField {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WatchedBitField {
     bitfield: BitField8,
-    video_ids: Vec<String>,
+    video_ids: Arc<[String]>,
+    indices_by_id: Arc<[usize]>,
 }
 
 impl WatchedBitField {
@@ -111,16 +143,16 @@ impl WatchedBitField {
             bitfield.set(i, *val);
         }
 
-        WatchedBitField {
-            bitfield,
-            video_ids,
-        }
+        Self::new(bitfield, video_ids)
     }
 
     pub fn new(bitfield: BitField8, video_ids: Vec<String>) -> WatchedBitField {
+        let mut indices_by_id: Vec<_> = (0..video_ids.len()).collect();
+        indices_by_id.sort_by(|&a, &b| video_ids[a].cmp(&video_ids[b]));
         Self {
             bitfield,
-            video_ids,
+            video_ids: video_ids.into(),
+            indices_by_id: indices_by_id.into(),
         }
     }
 
@@ -141,13 +173,11 @@ impl WatchedBitField {
             // in case of an previous empty array, this will be 0
             if offset != 0 {
                 // Resize the buffer
-                let mut resized_wbf = WatchedBitField {
-                    bitfield: BitField8::new(video_ids.len()),
-                    video_ids: video_ids.clone(),
-                };
+                let len = video_ids.len();
+                let mut resized_wbf = Self::new(BitField8::new(len), video_ids);
 
                 // rewrite the old buf into the new one, applying the offset
-                for i in 0..video_ids.len() {
+                for i in 0..len {
                     // TODO: Check what will happen if we change it to `usize`
                     let id_in_prev = i as i32 + offset;
                     if id_in_prev >= 0 && (id_in_prev as usize) < bitfield.length {
@@ -156,17 +186,11 @@ impl WatchedBitField {
                 }
                 Ok(resized_wbf)
             } else {
-                Ok(WatchedBitField {
-                    bitfield,
-                    video_ids,
-                })
+                Ok(Self::new(bitfield, video_ids))
             }
         } else {
             // videoId could not be found, return a totally blank buf
-            Ok(WatchedBitField {
-                bitfield: BitField8::new(video_ids.len()),
-                video_ids,
-            })
+            Ok(Self::new(BitField8::new(video_ids.len()), video_ids))
         }
     }
 
@@ -187,8 +211,18 @@ impl WatchedBitField {
         self.bitfield.get(idx)
     }
 
+    fn video_position(&self, video_id: &str) -> Option<usize> {
+        let at = self
+            .indices_by_id
+            .partition_point(|&index| self.video_ids[index].as_str() < video_id);
+        self.indices_by_id
+            .get(at)
+            .copied()
+            .filter(|&index| self.video_ids[index] == video_id)
+    }
+
     pub fn get_video(&self, video_id: &str) -> bool {
-        if let Some(pos) = self.video_ids.iter().position(|s| *s == video_id) {
+        if let Some(pos) = self.video_position(video_id) {
             self.bitfield.get(pos)
         } else {
             false
@@ -204,7 +238,7 @@ impl WatchedBitField {
     }
 
     pub fn set_video(&mut self, video_id: &str, v: bool) {
-        if let Some(pos) = self.video_ids.iter().position(|s| *s == video_id) {
+        if let Some(pos) = self.video_position(video_id) {
             self.bitfield.set(pos, v);
         }
     }
@@ -234,7 +268,7 @@ impl From<WatchedBitField> for BitField8 {
 mod serde {
     use std::str::FromStr;
 
-    use serde::{de, Serialize};
+    use serde::{de, ser, Serialize};
 
     use super::WatchedField;
 
@@ -254,7 +288,7 @@ mod serde {
         where
             S: serde::Serializer,
         {
-            serializer.serialize_str(&self.to_string())
+            serializer.serialize_str(self.serialized().map_err(ser::Error::custom)?)
         }
     }
 }
@@ -356,13 +390,23 @@ mod tests {
     #[test]
     fn deserialize_empty() {
         let watched = WatchedBitField::construct_and_resize("undefined:1:eJwDAAAAAAE=", vec![]);
-        assert_eq!(
-            watched,
-            Ok(WatchedBitField {
-                bitfield: BitField8::new(0),
-                video_ids: vec![]
-            })
+        assert_eq!(watched, Ok(WatchedBitField::new(BitField8::new(0), vec![])));
+    }
+
+    #[test]
+    fn repeated_video_ids_use_the_first_position() {
+        let original = WatchedBitField::construct_from_array(
+            vec![false, false, true],
+            vec!["z".into(), "a".into(), "z".into()],
         );
+        let mut updated = original.clone();
+        assert!(!original.get_video("z"));
+        updated.set_video("z", true);
+        assert!(updated.get(0));
+        assert!(!original.get(0));
+        updated.set_video("z", false);
+        assert!(updated.get(2));
+        assert!(!updated.get_video("missing"));
     }
 
     #[test]
@@ -378,5 +422,41 @@ mod tests {
             "anchor should point to the last watched video, got: {}",
             serialized
         );
+    }
+
+    fn watched_bit_field(serialized: &str) -> WatchedBitField {
+        let video_ids = (1..=16).map(|i| format!("tt2934286:1:{}", i)).collect();
+        WatchedBitField::construct_and_resize(serialized, video_ids).unwrap()
+    }
+
+    #[test]
+    fn watched_field_from_bitfield_serializes_in_storage_format() {
+        let serialized = "tt2934286:1:5:5:eJyTZwAAAEAAIA==";
+        let field = WatchedField::from(watched_bit_field(serialized));
+
+        assert_eq!(field.to_string(), serialized);
+        assert_eq!(field.to_string(), serialized);
+        #[cfg(feature = "serde")]
+        assert_eq!(
+            serde_json::to_value(&field).unwrap(),
+            serde_json::json!(serialized)
+        );
+    }
+
+    #[test]
+    fn watched_field_equality_ignores_serialization_state() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<WatchedField>();
+
+        let serialized = "tt2934286:1:5:5:eJyTZwAAAEAAIA==";
+        let parsed = serialized.parse::<WatchedField>().unwrap();
+        let built = WatchedField::from(watched_bit_field(serialized));
+        let built_clone = built.clone();
+
+        assert_eq!(parsed, built);
+        assert_eq!(built.to_string(), parsed.to_string());
+        assert_eq!(parsed, built);
+        assert_eq!(built_clone, parsed);
+        assert_eq!(built_clone.to_string(), serialized);
     }
 }

@@ -19,6 +19,9 @@ pub use settings::*;
 mod statistics;
 pub use statistics::*;
 
+mod download_info;
+pub use download_info::*;
+
 use super::resource::SeriesInfo;
 use crate::types::{torrent::InfoHash, DefaultOnBool};
 
