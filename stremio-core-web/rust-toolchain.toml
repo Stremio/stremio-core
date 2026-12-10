@@ -1,3 +1,4 @@
 [toolchain]
 channel = "1.95"
 targets = ["wasm32-unknown-unknown"]
+components = ["rust-src"]
