@@ -45,6 +45,8 @@ use once_cell::sync::Lazy;
 
 mod subtitle_alignment;
 mod supporter_subtitles;
+#[cfg(test)]
+pub(crate) use supporter_subtitles::streaming_server_subtitles_vtt_url;
 pub use supporter_subtitles::{
     SupporterSubtitles, SupporterSubtitlesAutoSync, SupporterSubtitlesAutoSyncContext,
     SupporterSubtitlesAutoSyncSummary,
