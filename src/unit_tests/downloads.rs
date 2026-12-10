@@ -554,6 +554,59 @@ fn failed_downloads_list_is_reported() {
 }
 
 #[test]
+fn first_downloads_answer_marks_the_list_as_loaded() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    fn available(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            GET_ALL_URL => {
+                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    fn unavailable(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            GET_ALL_URL => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
+            _ => default_fetch_handler(request),
+        }
+    }
+
+    *FETCH_HANDLER.write().unwrap() = Box::new(available);
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(TestModel::default(), vec![], 1000);
+    assert!(!runtime.model().unwrap().downloads.loaded);
+    let runtime = Arc::new(RwLock::new(runtime));
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime) move || {
+            runtime.read().unwrap().dispatch(RuntimeAction {
+                field: None,
+                action: Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+            });
+        }),
+    );
+    let runtime = runtime.read().unwrap();
+    let downloads = &runtime.model().unwrap().downloads;
+    assert!(downloads.loaded && !downloads.failed);
+    assert!(
+        EVENTS.read().unwrap().iter().any(|event| matches!(
+            event.downcast_ref::<RuntimeEvent<TestEnv, TestModel>>(),
+            Some(RuntimeEvent::NewState(fields, _)) if fields == &vec![TestModelField::Downloads]
+        )),
+        "an empty first answer notifies the model"
+    );
+
+    *FETCH_HANDLER.write().unwrap() = Box::new(unavailable);
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel::default(), vec![], 1000);
+    dispatch(
+        &runtime,
+        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+    );
+    let downloads = &runtime.model().unwrap().downloads;
+    assert!(downloads.loaded && downloads.failed);
+}
+
+#[test]
 fn only_add_requires_the_downloads_feature() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {

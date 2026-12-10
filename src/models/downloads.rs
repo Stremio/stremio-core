@@ -24,6 +24,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct Downloads {
     pub titles: Vec<DownloadsTitle>,
+    pub loaded: bool,
     pub failed: bool,
 }
 
@@ -53,6 +54,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Downloads {
                     &mut self.titles,
                     titles(&ctx.downloads, &ctx.library, &ctx.profile.uid()),
                 )
+                .join(eq_update(&mut self.loaded, ctx.downloads.loaded))
                 .join(eq_update(&mut self.failed, ctx.downloads.failed))
             }
             _ => Effects::none().unchanged(),
