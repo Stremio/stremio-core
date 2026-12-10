@@ -67,6 +67,7 @@ fn series_meta_item() -> MetaItem {
         "id": "tt2",
         "type": "series",
         "name": "Series",
+        "poster": "data:image/png;base64,iVBORw0KGgo=",
         "videos": [
             { "id": "tt2:1:1", "title": "Episode 1", "season": 1, "episode": 1, "streams": [{ "url": "https://media.example/1.mkv" }] },
             { "id": "tt2:1:2", "title": "Episode 2", "season": 1, "episode": 2, "thumbnail": "https://images.example/2.jpg" }
@@ -364,7 +365,10 @@ fn add_download_sends_package_and_assets_in_one_request() {
     let package = package("tt2", "series", Some(episode(2)));
     let stream: Stream = serde_json::from_value(json!({
         "url": "https://media.example/video.mkv",
-        "subtitles": [{ "id": "embedded", "lang": "eng", "url": "https://media.example/embedded.srt", "label": "Embedded" }],
+        "subtitles": [
+            { "id": "refused", "lang": "eng", "url": "ftp://media.example/refused.srt" },
+            { "id": "embedded", "lang": "eng", "url": "https://media.example/embedded.srt", "label": "Embedded" }
+        ],
         "behaviorHints": { "filename": "video.mkv" }
     }))
     .unwrap();
@@ -409,7 +413,8 @@ fn add_download_sends_package_and_assets_in_one_request() {
             json!({ "key": "subtitles-0", "url": "https://media.example/embedded.srt", "lang": "eng", "label": "Embedded", "id": "embedded" }),
             json!({ "key": "subtitles-1", "url": "https://subtitles.example/a.srt", "lang": "eng", "id": "a" }),
             json!({ "key": "subtitles-2", "url": "https://subtitles.example/d.srt", "lang": "bul", "id": "d" }),
-        ]
+        ],
+        "assets with a url the server refuses are left out"
     );
 }
 
@@ -1125,6 +1130,9 @@ fn downloads_follow_the_loaded_profile() {
             "https://api.strem.io/api/datastoreGet" => {
                 Box::new(APIResult::Ok(LibraryItemsResponse(vec![])))
             }
+            "https://api.strem.io/api/getUser" => {
+                Box::new(APIResult::Ok(auth("user_a", None).user))
+            }
             url if url.starts_with("https://") => {
                 return future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env()
             }
@@ -1196,6 +1204,24 @@ fn downloads_follow_the_loaded_profile() {
                 title("tt2", None, &["shared"]),
             ],
             stream_url("other")
+        )
+    );
+
+    dispatch(
+        &runtime,
+        Action::Ctx(ActionCtx::PullUserFromAPI {
+            token: Some(AuthKey("key_user_a".to_owned())),
+        }),
+    );
+    assert_eq!(
+        state(&runtime),
+        (
+            vec![
+                title("tt2", None, &["shared"]),
+                title("tt1", Some("profile_b"), &["kid"]),
+                title("tt1", Some("user_a"), &["own"]),
+            ],
+            stream_url("own")
         )
     );
 }
@@ -1583,6 +1609,61 @@ fn add_season_reports_a_failed_meta_as_one_error() {
                 download_ids: vec![],
                 skipped: 0,
             }),
+        }]
+    );
+}
+
+#[test]
+fn add_season_fails_only_when_every_add_failed() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        if request.method == "POST" || request.url == season_stream_url("tt3:1:1") {
+            return future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env();
+        }
+        season_fetch_handler(request)
+    }
+    fn partial_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        if request.method == "POST" && !request.body.contains("8a.mkv") {
+            return season_fetch_handler(request);
+        }
+        fetch_handler(request)
+    }
+    let action = add_season(
+        json!({ "infoHash": SEASON_HASH, "fileIdx": 2, "behaviorHints": { "bingeGroup": "addon-1080p" } }),
+    );
+
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    season_runtime(
+        Some(auth("user_a", None)),
+        LibraryBucket::default(),
+        true,
+        action.clone(),
+    );
+    assert_eq!(
+        season_events(),
+        vec![Event::Error {
+            error: CtxError::Env(EnvError::Fetch("unavailable".to_owned())),
+            source: Box::new(Event::DownloadSeasonAdded {
+                download_ids: vec![],
+                skipped: 0,
+            }),
+        }]
+    );
+
+    REQUESTS.write().unwrap().clear();
+    EVENTS.write().unwrap().clear();
+    *FETCH_HANDLER.write().unwrap() = Box::new(partial_fetch_handler);
+    season_runtime(
+        Some(auth("user_a", None)),
+        LibraryBucket::default(),
+        true,
+        action,
+    );
+    assert_eq!(
+        season_events(),
+        vec![Event::DownloadSeasonAdded {
+            download_ids: vec!["id-tt3:1:2".to_owned(), "id-tt3:1:3".to_owned()],
+            skipped: 4,
         }]
     );
 }
