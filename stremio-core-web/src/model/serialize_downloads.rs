@@ -20,6 +20,7 @@ mod model {
         },
         types::{
             downloads::{DownloadAssetStatus, DownloadStatus},
+            profile::UserId,
             resource::MetaItemPreview,
         },
     };
@@ -37,6 +38,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct Title<'a> {
         pub meta: Option<&'a MetaItemPreview>,
+        pub owner_profile_id: Option<&'a UserId>,
         pub images: Images,
         pub size: u64,
         pub items: Vec<Item<'a>>,
@@ -127,6 +129,7 @@ mod model {
             let meta = package.map(|package| &package.meta);
             Self {
                 meta,
+                owner_profile_id: title.owner_profile_id.as_ref(),
                 images: Images {
                     poster: image("poster", meta.and_then(|meta| meta.poster.as_ref())),
                     background: image("background", meta.and_then(|meta| meta.background.as_ref())),

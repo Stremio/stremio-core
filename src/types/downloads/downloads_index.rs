@@ -7,6 +7,7 @@ use crate::{
     runtime::EnvError,
     types::{
         downloads::{Download, DownloadAssetStatus, DownloadStatus},
+        profile::UID,
         resource::{MetaItem, Stream, StreamBehaviorHints, StreamSource, Subtitles},
         streams::StreamsItem,
     },
@@ -21,6 +22,15 @@ pub struct DownloadsIndex {
 }
 
 impl DownloadsIndex {
+    pub fn visible<'a>(&'a self, uid: &'a UID) -> impl Iterator<Item = &'a Download> {
+        self.items.iter().filter(move |download| {
+            download.owner().map_or(true, |owner| {
+                uid.as_ref()
+                    .is_some_and(|uid| owner.profile_id == *uid || owner.account_id == *uid)
+            })
+        })
+    }
+
     pub fn asset_url(&self, server_url: &Url, download: &Download, key: &str) -> Option<Url> {
         download.finished_asset(key)?;
         Some(downloader_url(
@@ -88,18 +98,25 @@ impl DownloadsIndex {
     pub fn streams_item(
         &self,
         server_url: &Url,
+        uid: &UID,
         meta_id: &str,
         video_id: &str,
     ) -> Option<StreamsItem> {
         let download = self
-            .items
-            .iter()
+            .visible(uid)
             .filter(|download| {
                 download.status == DownloadStatus::Finished
                     && download.meta_id() == Some(meta_id)
                     && download.video_id() == Some(video_id)
             })
-            .max_by_key(|download| download.created_at)?;
+            .max_by_key(|download| {
+                (
+                    download
+                        .owner()
+                        .map_or(true, |owner| Some(&owner.profile_id) == uid.as_ref()),
+                    download.created_at,
+                )
+            })?;
         let package = download.package.as_ref()?;
         Some(StreamsItem {
             stream: self.local_stream(server_url, download)?,

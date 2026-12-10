@@ -17,8 +17,8 @@ use crate::{
     types::{
         addon::{AggrRequest, ExtraExt, ResourcePath, ResourceRequest},
         downloads::{
-            downloader_url, AddDownloadAsset, AddDownloadRequest, Download, DownloadPackage,
-            DownloadStatus, DownloadsIndex, DownloadsResponse,
+            downloader_url, AddDownloadAsset, AddDownloadRequest, Download, DownloadOwner,
+            DownloadPackage, DownloadStatus, DownloadsIndex, DownloadsResponse,
         },
         profile::Profile,
         resource::{get_download_url, MetaItem, Stream, Subtitles},
@@ -61,6 +61,15 @@ pub fn update_downloads<E: Env + 'static>(
                     .unchanged()
                 }
                 ActionDownloads::Add { .. } => Effects::none().unchanged(),
+                ActionDownloads::Pause(id)
+                | ActionDownloads::Resume(id)
+                | ActionDownloads::Remove(id)
+                    if !downloads
+                        .visible(&profile.uid())
+                        .any(|download| download.id == *id) =>
+                {
+                    Effects::none().unchanged()
+                }
                 ActionDownloads::Pause(id) => {
                     Effects::one(update_download::<E>(server_url, ipc_key, "pause", id)).unchanged()
                 }
@@ -250,6 +259,14 @@ fn add_download<E: Env + 'static>(
         .unwrap_or_default();
     let url = downloader_url(server_url, ipc_key, "add", &[]);
     let addons = profile.addons.to_owned();
+    let owner = profile.auth.as_ref().map(|auth| DownloadOwner {
+        profile_id: auth.user.id.clone(),
+        account_id: auth
+            .user
+            .parent_id
+            .clone()
+            .unwrap_or_else(|| auth.user.id.clone()),
+    });
     let languages = [
         &profile.settings.subtitles_language,
         &profile.settings.secondary_subtitles_language,
@@ -364,6 +381,7 @@ fn add_download<E: Env + 'static>(
                 stream,
                 meta: meta_item.preview.to_owned(),
                 video,
+                owner,
             };
             let meta_asset = AddDownloadAsset {
                 key: "meta".to_owned(),

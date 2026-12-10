@@ -99,6 +99,7 @@ pub fn serialize_library<F>(
                 let downloaded_stream = library_item.state.video_id.as_ref().and_then(|video_id| {
                     ctx.downloads.streams_item(
                         &ctx.profile.settings.streaming_server_url,
+                        &ctx.profile.uid(),
                         &library_item.id,
                         video_id,
                     )

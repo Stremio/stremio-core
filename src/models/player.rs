@@ -1589,6 +1589,7 @@ fn next_stream_update(
         .and_then(|(meta_request, next_streams)| {
             ctx.downloads.streams_item(
                 &ctx.profile.settings.streaming_server_url,
+                &ctx.profile.uid(),
                 &meta_request.path.id,
                 &next_streams.request.path.id,
             )

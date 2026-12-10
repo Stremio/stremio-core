@@ -15,6 +15,7 @@ use crate::{
     types::{
         downloads::{Download, DownloadsIndex},
         library::{LibraryBucket, LibraryItem},
+        profile::{UserId, UID},
         resource::MetaItemPreview,
     },
 };
@@ -30,6 +31,7 @@ pub struct Downloads {
 #[serde(rename_all = "camelCase")]
 pub struct DownloadsTitle {
     pub meta: Option<MetaItemPreview>,
+    pub owner_profile_id: Option<UserId>,
     pub size: u64,
     pub items: Vec<DownloadsItem>,
 }
@@ -47,21 +49,28 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Downloads {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         match msg {
             Msg::Internal(Internal::DownloadsChanged(_) | Internal::LibraryChanged(_)) => {
-                eq_update(&mut self.titles, titles(&ctx.downloads, &ctx.library))
-                    .join(eq_update(&mut self.failed, ctx.downloads.failed))
+                eq_update(
+                    &mut self.titles,
+                    titles(&ctx.downloads, &ctx.library, &ctx.profile.uid()),
+                )
+                .join(eq_update(&mut self.failed, ctx.downloads.failed))
             }
             _ => Effects::none().unchanged(),
         }
     }
 }
 
-fn titles(downloads: &DownloadsIndex, library: &LibraryBucket) -> Vec<DownloadsTitle> {
+fn titles(downloads: &DownloadsIndex, library: &LibraryBucket, uid: &UID) -> Vec<DownloadsTitle> {
     downloads
-        .items
-        .iter()
-        .into_group_map_by(|download| download.meta_id())
+        .visible(uid)
+        .into_group_map_by(|download| {
+            (
+                download.meta_id(),
+                download.owner().map(|owner| owner.profile_id.as_ref()),
+            )
+        })
         .into_iter()
-        .map(|(meta_id, mut items)| {
+        .map(|((meta_id, owner_profile_id), mut items)| {
             let newest = items
                 .iter()
                 .max_by_key(|download| download.created_at)
@@ -119,11 +128,15 @@ fn titles(downloads: &DownloadsIndex, library: &LibraryBucket) -> Vec<DownloadsT
                     meta_id.is_none(),
                     Reverse(newest.and_then(|download| download.created_at)),
                     meta_id,
+                    owner_profile_id,
                 ),
                 DownloadsTitle {
                     meta: newest
                         .and_then(|download| download.package.as_ref())
                         .map(|package| package.meta.to_owned()),
+                    owner_profile_id: newest
+                        .and_then(Download::owner)
+                        .map(|owner| owner.profile_id.clone()),
                     size: items.iter().map(|item| item.download.total).sum(),
                     items,
                 },

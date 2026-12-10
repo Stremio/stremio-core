@@ -37,8 +37,8 @@ use crate::{
         addon::{ResourcePath, ResourceRequest},
         api::{APIResult, AuthenticateProfileResponse, LibraryItemModified, SuccessResponse},
         downloads::{
-            Download, DownloadAsset, DownloadAssetStatus, DownloadPackage, DownloadStatus,
-            DownloadsIndex, DownloadsResponse,
+            Download, DownloadAsset, DownloadAssetStatus, DownloadOwner, DownloadPackage,
+            DownloadStatus, DownloadsIndex, DownloadsResponse,
         },
         library::{LibraryBucket, LibraryItem, LibraryItemState},
         profile::{Auth, AuthKey, Profile, Settings, User},
@@ -127,6 +127,7 @@ fn download(episode: u32) -> Download {
             },
             meta: snapshot().preview,
             video: Some(video(episode)),
+            owner: None,
         }),
         assets: vec![DownloadAsset {
             key: "meta".to_owned(),
@@ -538,7 +539,7 @@ fn continue_watching_player_link_uses_the_finished_download() {
     let server_url: Url = SERVER_URL.parse().unwrap();
     let mut library_item = library_item(None);
     library_item.state.time_offset = 5000;
-    let streams_item = downloads.streams_item(&server_url, "tt123456", "tt123456:1:1");
+    let streams_item = downloads.streams_item(&server_url, &None, "tt123456", "tt123456:1:1");
 
     let player = LibraryItemDeepLinks::from((
         &library_item,
@@ -611,6 +612,9 @@ fn profile_runtime(
 ) {
     API_ONLINE.store(false, Ordering::SeqCst);
     *FETCH_HANDLER.write().unwrap() = Box::new(api_fetch_handler);
+    let library = LibraryBucket::new(Some("user_a".into()), library_item.into_iter().collect());
+    let (continue_watching_preview, _) =
+        ContinueWatchingPreview::new(&library, &Default::default());
     Runtime::<TestEnv, _>::new(
         TestModel {
             ctx: Ctx {
@@ -624,13 +628,11 @@ fn profile_runtime(
                     }),
                     ..Default::default()
                 },
-                library: LibraryBucket::new(
-                    Some("user_a".into()),
-                    library_item.into_iter().collect(),
-                ),
+                library,
                 downloads,
                 ..Default::default()
             },
+            continue_watching_preview,
             ..Default::default()
         },
         vec![],
@@ -744,4 +746,97 @@ fn offline_progress_of_a_profile_is_pushed_with_its_own_key() {
     dispatch(&runtime, Action::Ctx(ActionCtx::SyncLibraryWithAPI));
 
     assert_eq!(pushed_library_items("key_user_a"), vec!["tt123456"]);
+}
+
+fn owned_download(episode: u32, id: &str, profile_id: &str) -> Download {
+    let mut download = download(episode);
+    download.id = id.to_owned();
+    if let Some(package) = &mut download.package {
+        package.owner = Some(DownloadOwner {
+            profile_id: profile_id.into(),
+            account_id: "user_a".into(),
+        });
+    }
+    download
+}
+
+#[test]
+fn next_stream_comes_only_from_downloads_of_the_loaded_profile() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let downloads = DownloadsIndex {
+        items: vec![download(1), owned_download(2, "ep2_a", "user_a")],
+        ..downloads(Some(snapshot()))
+    };
+    let stream = local_stream(&downloads, 1);
+    let next_stream = downloads
+        .local_stream(&SERVER_URL.parse().unwrap(), &downloads.items[1])
+        .unwrap();
+    let (runtime, _rx) = profile_runtime(downloads, None);
+
+    load_episode_1(&runtime, stream.clone());
+    assert_eq!(
+        runtime.model().unwrap().player.next_stream,
+        Some(next_stream)
+    );
+
+    API_ONLINE.store(true, Ordering::SeqCst);
+    switch_profile(&runtime, "profile_b");
+    API_ONLINE.store(false, Ordering::SeqCst);
+    load_episode_1(&runtime, stream);
+    assert_eq!(runtime.model().unwrap().player.next_stream, None);
+}
+
+#[test]
+fn switching_profile_relinks_continue_watching_and_library() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let downloads = DownloadsIndex {
+        items: vec![
+            owned_download(1, "ep1_a", "user_a"),
+            owned_download(1, "ep1_b", "profile_b"),
+        ],
+        ..downloads(None)
+    };
+    let mut library_item = library_item(None);
+    library_item.state.time_offset = 5000;
+    let (runtime, _rx) = profile_runtime(downloads, Some(library_item));
+    let downloaded_stream = |runtime: &Runtime<TestEnv, TestModel>| {
+        let model = runtime.model().unwrap();
+        model
+            .ctx
+            .downloads
+            .streams_item(
+                &model.ctx.profile.settings.streaming_server_url,
+                &model.ctx.profile.uid(),
+                "tt123456",
+                "tt123456:1:1",
+            )
+            .map(|streams_item| streams_item.stream.source)
+    };
+    let stream_source = |id: &str| {
+        Some(StreamSource::Url {
+            url: format!("http://127.0.0.1:11470/ipc/downloader/stream?id={id}&external=1")
+                .parse()
+                .unwrap(),
+        })
+    };
+
+    assert_eq!(downloaded_stream(&runtime), stream_source("ep1_a"));
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .continue_watching_preview
+            .items
+            .len(),
+        1
+    );
+
+    API_ONLINE.store(true, Ordering::SeqCst);
+    EVENTS.write().unwrap().clear();
+    switch_profile(&runtime, "profile_b");
+
+    assert_eq!(downloaded_stream(&runtime), stream_source("ep1_b"));
+    let model = runtime.model().unwrap();
+    assert!(model.continue_watching_preview.items.is_empty());
+    assert!(model.library.catalog.is_empty());
 }
