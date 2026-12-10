@@ -20,9 +20,9 @@ use crate::types::api::SuccessResponse;
 use crate::types::empty_string_as_null;
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::streaming_server::{
-    CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo, DownloadInfo, GetHTTPSResponse,
-    NetworkInfo, Settings, SettingsOption, SettingsResponse, Statistics, StatisticsRequest,
-    TorrentStatisticsRequest,
+    join_path, join_path_with_query, CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo,
+    DownloadInfo, GetHTTPSResponse, NetworkInfo, Settings, SettingsOption, SettingsResponse,
+    Statistics, StatisticsRequest, TorrentStatisticsRequest,
 };
 use crate::types::torrent::InfoHash;
 
@@ -683,7 +683,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
 }
 
 fn get_settings<E: Env + 'static>(url: &Url) -> Effect {
-    let endpoint = url.join("settings").expect("url builder failed");
+    let endpoint = join_path(url, ["settings"]).expect("url builder failed");
     let request = Request::get(endpoint.as_str())
         .body(())
         .expect("request builder failed");
@@ -700,7 +700,7 @@ fn get_settings<E: Env + 'static>(url: &Url) -> Effect {
 }
 
 fn get_playback_devices<E: Env + 'static>(url: &Url, generation: u64) -> Effect {
-    let endpoint = url.join("casting").expect("url builder failed");
+    let endpoint = join_path(url, ["casting"]).expect("url builder failed");
     let request = Request::get(endpoint.as_str())
         .body(())
         .expect("request builder failed");
@@ -716,7 +716,7 @@ fn get_playback_devices<E: Env + 'static>(url: &Url, generation: u64) -> Effect 
 }
 
 fn get_network_info<E: Env + 'static>(url: &Url) -> Effect {
-    let endpoint = url.join("network-info").expect("url builder failed");
+    let endpoint = join_path(url, ["network-info"]).expect("url builder failed");
     let request = Request::get(endpoint.as_str())
         .body(())
         .expect("request builder failed");
@@ -732,7 +732,7 @@ fn get_network_info<E: Env + 'static>(url: &Url) -> Effect {
 }
 
 fn get_device_info<E: Env + 'static>(url: &Url) -> Effect {
-    let endpoint = url.join("device-info").expect("url builder failed");
+    let endpoint = join_path(url, ["device-info"]).expect("url builder failed");
     let request = Request::get(endpoint.as_str())
         .body(())
         .expect("request builder failed");
@@ -749,7 +749,7 @@ fn get_device_info<E: Env + 'static>(url: &Url) -> Effect {
 
 fn set_cache_root<E: Env + 'static>(url: &Url, root: &str, generation: u64) -> Effect {
     let url = url.clone();
-    let endpoint = url.join("settings").expect("url builder failed");
+    let endpoint = join_path(&url, ["settings"]).expect("url builder failed");
     let request = Request::post(endpoint.as_str())
         .header(http::header::CONTENT_TYPE, "application/json")
         .body(serde_json::json!({ "cacheRoot": root }))
@@ -812,7 +812,7 @@ fn set_settings<E: Env + 'static>(
         proxy_streams_enabled: settings.proxy_streams_enabled.to_owned(),
         transcode_profile: settings.transcode_profile.to_owned(),
     };
-    let endpoint = url.join("settings").expect("url builder failed");
+    let endpoint = join_path(url, ["settings"]).expect("url builder failed");
     let request = Request::post(endpoint.as_str())
         .header(http::header::CONTENT_TYPE, "application/json")
         .body(body)
@@ -992,9 +992,7 @@ fn play_on_device<E: Env + 'static>(url: &Url, args: &PlayOnDeviceArgs) -> Effec
         time: u64,
     }
     let device = args.device.clone();
-    let endpoint = url
-        .join(&format!("casting/{device}/player"))
-        .expect("url builder failed");
+    let endpoint = join_path(url, ["casting", &device, "player"]).expect("url builder failed");
     let body = Body {
         source: args.source.to_owned(),
         time: args.time.unwrap_or(0),
@@ -1019,12 +1017,15 @@ fn get_https_endpoint<E: Env + 'static>(
     auth_key: &AuthKey,
     ip_address: &String,
 ) -> Effect {
-    let endpoint = url
-        .join(&format!(
-            "get-https?authKey={}&ipAddress={}",
-            auth_key, ip_address,
-        ))
-        .expect("url builder failed");
+    let endpoint = join_path_with_query(
+        url,
+        ["get-https"],
+        [
+            ("authKey", auth_key.0.as_str()),
+            ("ipAddress", ip_address.as_str()),
+        ],
+    )
+    .expect("url builder failed");
     let request = Request::get(endpoint.as_str())
         .header(http::header::CONTENT_TYPE, "application/json")
         .body(())
@@ -1054,12 +1055,20 @@ fn update_remote_url<E: Env + 'static>(
     }
 }
 
-fn download_request<E: Env + 'static, OUT, F>(url: &Url, path: String, map: F) -> Effect
+fn download_request<E: Env + 'static, OUT, F>(
+    url: &Url,
+    ipc_key: &str,
+    action: &str,
+    query: &[(&str, &str)],
+    map: F,
+) -> Effect
 where
     OUT: for<'de> Deserialize<'de> + ConditionalSend + 'static,
     F: FnOnce(Result<OUT, EnvError>) -> Msg + ConditionalSend + 'static,
 {
-    let endpoint = url.join(&path).expect("URL construction failed");
+    let endpoint =
+        join_path_with_query(url, [ipc_key, "downloader", action], query.iter().copied())
+            .expect("URL construction failed");
 
     let request = Request::get(endpoint.as_str())
         .body(())
@@ -1069,56 +1078,76 @@ where
 }
 
 fn add_download<E: Env + 'static>(url: &Url, download_url: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/add?url={}", ipc_key, download_url);
-    let download_url = download_url.to_string();
-    download_request::<E, DownloadInfo, _>(url, path, move |result| {
-        Msg::Internal(Internal::StreamingServerAddDownloadResult(
-            download_url,
-            result,
-        ))
-    })
+    let download_url_owned = download_url.to_owned();
+    download_request::<E, DownloadInfo, _>(
+        url,
+        ipc_key,
+        "add",
+        &[("url", download_url)],
+        move |result| {
+            Msg::Internal(Internal::StreamingServerAddDownloadResult(
+                download_url_owned,
+                result,
+            ))
+        },
+    )
 }
 
 fn get_all_downloads<E: Env + 'static>(url: &Url, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/getAll", ipc_key);
-    download_request::<E, Vec<DownloadInfo>, _>(url, path, move |result| {
+    download_request::<E, Vec<DownloadInfo>, _>(url, ipc_key, "getAll", &[], move |result| {
         Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result))
     })
 }
 
 fn get_download_by_id<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/get?id={}", ipc_key, id);
-    let id = id.to_string();
-    download_request::<E, DownloadInfo, _>(url, path, move |result| {
-        Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result))
+    let id_owned = id.to_owned();
+    download_request::<E, DownloadInfo, _>(url, ipc_key, "get", &[("id", id)], move |result| {
+        Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(
+            id_owned, result,
+        ))
     })
 }
 
 fn pause_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/pause?id={}", ipc_key, id);
-    let id = id.to_string();
-    download_request::<E, serde_json::Value, _>(url, path, move |result| {
-        let res = result.map(|_| ());
-        Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, res))
-    })
+    let id_owned = id.to_owned();
+    download_request::<E, serde_json::Value, _>(
+        url,
+        ipc_key,
+        "pause",
+        &[("id", id)],
+        move |result| {
+            let res = result.map(|_| ());
+            Msg::Internal(Internal::StreamingServerPauseDownloadResult(id_owned, res))
+        },
+    )
 }
 
 fn resume_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/resume?id={}", ipc_key, id);
-    let id = id.to_string();
-    download_request::<E, serde_json::Value, _>(url, path, move |result| {
-        let res = result.map(|_| ());
-        Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, res))
-    })
+    let id_owned = id.to_owned();
+    download_request::<E, serde_json::Value, _>(
+        url,
+        ipc_key,
+        "resume",
+        &[("id", id)],
+        move |result| {
+            let res = result.map(|_| ());
+            Msg::Internal(Internal::StreamingServerResumeDownloadResult(id_owned, res))
+        },
+    )
 }
 
 fn remove_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let path = format!("/{}/downloader/remove?id={}", ipc_key, id);
-    let id = id.to_string();
-    download_request::<E, serde_json::Value, _>(url, path, move |result| {
-        let res = result.map(|_| ());
-        Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id, res))
-    })
+    let id_owned = id.to_owned();
+    download_request::<E, serde_json::Value, _>(
+        url,
+        ipc_key,
+        "remove",
+        &[("id", id)],
+        move |result| {
+            let res = result.map(|_| ());
+            Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id_owned, res))
+        },
+    )
 }
 
 #[cfg(test)]
