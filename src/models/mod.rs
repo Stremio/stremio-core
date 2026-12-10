@@ -2,6 +2,7 @@ pub mod common;
 pub mod ctx;
 
 pub mod addon_details;
+pub mod board_catalogs;
 pub mod calendar;
 pub mod catalog_with_filters;
 pub mod catalogs_with_extra;
@@ -16,4 +17,5 @@ pub mod live_tv_guide;
 pub mod local_search;
 pub mod meta_details;
 pub mod player;
+pub mod profiles_manager;
 pub mod streaming_server;

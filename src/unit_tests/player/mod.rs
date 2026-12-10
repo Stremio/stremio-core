@@ -1,9 +1,11 @@
 mod addon_events;
-mod audio_preference;
+mod auto_sync;
 mod mark_video_as_watched;
 mod next_stream;
-mod subtitle_preference;
-mod video_scale;
+mod skip_gaps;
+mod stream_state;
+mod subtitle_addon_change;
+mod video_info;
 
 use crate::{
     models::{

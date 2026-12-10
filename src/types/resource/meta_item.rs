@@ -306,10 +306,12 @@ impl MetaItem {
         if self.is_live() {
             return None;
         }
-        let (position, current) = self
-            .videos
-            .iter()
-            .find_position(|video| video.id == video_id)?;
+        let position = self.videos.iter().position(|video| video.id == video_id)?;
+        self.next_video_at(position, now)
+    }
+
+    pub(crate) fn next_video_at(&self, position: usize, now: &DateTime<Utc>) -> Option<&Video> {
+        let current = self.videos.get(position)?;
         self.videos.get(position + 1).filter(|next| {
             let cur_season = current
                 .series_info
@@ -399,6 +401,11 @@ pub struct VideoEpgInfo {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde_as(deserialize_as = "DefaultOnError<VecSkipError<_>>")]
     pub ratings: Vec<ContentRating>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde_as(deserialize_as = "DefaultOnError")]
+    pub background: Option<Url>,
 }
 
 impl VideoEpgInfo {
@@ -615,6 +622,8 @@ mod tests {
                     directors: vec![],
                     links: vec![],
                     ratings: vec![],
+                    imdb_id: None,
+                    background: None,
                 }),
                 ..Default::default()
             }

@@ -3,12 +3,14 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Runtime, RuntimeAction};
 use crate::types::addon::{Descriptor, Manifest};
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::unit_tests::{TestEnv, REQUESTS, STORAGE};
 use semver::Version;
@@ -89,6 +91,8 @@ fn actionctx_addon_upgrade() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -182,6 +186,8 @@ fn actionctx_addon_upgrade_fail_due_to_different_url() {
                 },
                 LibraryBucket::default(),
                 StreamsBucket::default(),
+                ContentSettingsBucket::default(),
+                StreamPresetsBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

@@ -1,11 +1,14 @@
-use std::{collections::HashMap, sync::RwLock, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{OnceLock, RwLock},
+    time::Duration,
+};
 
 use chrono::{offset::TimeZone, DateTime, Utc};
 use futures::{future, Future, FutureExt, TryFutureExt};
 use gloo_utils::format::JsValueSerdeExt;
 use http::{Method, Request};
 use once_cell::sync::Lazy;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -23,16 +26,14 @@ use stremio_core::{
         msg::{Action, ActionCtx, Event},
         Env, EnvError, EnvFuture, EnvFutureExt, TryEnvFuture,
     },
-    types::{api::AuthRequest, resource::StreamSource},
+    types::{api::AuthRequest, remote_config::ClientInfo, resource::StreamSource},
 };
 
-use crate::{
-    event::{UIEvent, WebEvent},
-    model::WebModel,
-};
+use crate::{event::UIEvent, model::WebModel};
 
 const UNKNOWN_ERROR: &str = "Unknown Error";
 const INSTALLATION_ID_STORAGE_KEY: &str = "installation_id";
+const MAX_FETCH_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 #[wasm_bindgen]
 extern "C" {
@@ -40,6 +41,8 @@ extern "C" {
     static APP_VERSION: String;
     #[wasm_bindgen(js_namespace = ["self"], js_name = shell_version)]
     static SHELL_VERSION: Option<String>;
+    #[wasm_bindgen(js_namespace = ["self"], js_name = client_info)]
+    static CLIENT_INFO: Option<String>;
     #[wasm_bindgen(catch, js_namespace = ["self"])]
     async fn get_location_hash() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_namespace = ["self"])]
@@ -53,10 +56,16 @@ extern "C" {
 static INSTALLATION_ID: Lazy<RwLock<Option<String>>> = Lazy::new(Default::default);
 static VISIT_ID: Lazy<String> = Lazy::new(|| hex::encode(WebEnv::random_buffer(10)));
 static ANALYTICS: Lazy<Analytics<WebEnv>> = Lazy::new(Default::default);
-static PLAYER_REGEX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^/player/([^/]*)(?:/([^/]*)/([^/]*)/([^/]*)/([^/]*)/([^/]*))?$")
-        .expect("Player Regex failed to build")
-});
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostClientInfo {
+    platform: Option<String>,
+    os: Option<String>,
+    notification_templates: Option<Vec<String>>,
+}
+
+static HOST_CLIENT_INFO: OnceLock<HostClientInfo> = OnceLock::new();
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,23 +123,21 @@ impl WebEnv {
             })
             .boxed_env()
     }
-    pub fn emit_to_analytics(event: &WebEvent, model: &WebModel, path: &str) {
-        let (name, data) = match event {
-            WebEvent::UIEvent(UIEvent::LocationPathChanged { prev_path }) => (
+    pub fn ui_event_analytics(event: &UIEvent) -> (String, serde_json::Value) {
+        match event {
+            UIEvent::LocationPathChanged { prev_path } => (
                 "stateChange".to_owned(),
                 json!({ "previousURL": sanitize_location_path(prev_path) }),
             ),
-            WebEvent::UIEvent(UIEvent::Search {
+            UIEvent::Search {
                 query,
                 responses_count,
-            }) => (
+            } => (
                 "search".to_owned(),
                 json!({ "query": query, "rows": responses_count }),
             ),
-            WebEvent::UIEvent(UIEvent::Share { url }) => {
-                ("share".to_owned(), json!({ "url": url }))
-            }
-            WebEvent::UIEvent(UIEvent::StreamClicked { stream }) => (
+            UIEvent::Share { url } => ("share".to_owned(), json!({ "url": url })),
+            UIEvent::StreamClicked { stream } => (
                 "streamClicked".to_owned(),
                 json!({
                     "type": match &stream.source {
@@ -144,99 +151,111 @@ impl WebEnv {
                         StreamSource::Tar { .. } => "Tar",
                         StreamSource::Nzb { .. } => "Nzb",
                         StreamSource::External { .. } => "External",
-                        StreamSource::PlayerFrame { .. } => "PlayerFrame"
+                        StreamSource::PlayerFrame { .. } => "PlayerFrame",
+                        StreamSource::None { .. } =>  "None",
                     }
                 }),
             ),
-            WebEvent::CoreEvent(core_event) => match core_event.as_ref() {
-                Event::UserAuthenticated { auth_request } => (
-                    "login".to_owned(),
-                    json!({
-                        "type": match auth_request {
-                            AuthRequest::Login { facebook, .. } if *facebook => "facebook",
-                            AuthRequest::Login { .. } => "login",
-                            AuthRequest::Facebook { .. } => "authWithFacebook",
-                            AuthRequest::Apple { .. } => "authWithApple",
-                            AuthRequest::LoginWithToken { .. } => "loginWithToken",
-                            AuthRequest::Register { .. } => "register",
-                        },
-                    }),
-                ),
-                Event::AddonInstalled { transport_url, id } => (
-                    "installAddon".to_owned(),
-                    json!({
-                        "addonTransportUrl": transport_url,
-                        "addonID": id
-                    }),
-                ),
-                Event::AddonUninstalled { transport_url, id } => (
-                    "removeAddon".to_owned(),
-                    json!({
-                        "addonTransportUrl": transport_url,
-                        "addonID": id
-                    }),
-                ),
-                Event::PlayerPlaying { load_time, context } => (
-                    "playerPlaying".to_owned(),
-                    json!({
-                        "loadTime": load_time,
-                        "player": context
-                    }),
-                ),
-                Event::PlayerStopped { context } => {
-                    ("playerStopped".to_owned(), json!({ "player": context }))
-                }
-                Event::PlayerEnded {
-                    context,
-                    is_binge_enabled,
-                    is_playing_next_video,
-                } => (
-                    "playerEnded".to_owned(),
-                    json!({
-                       "player": context,
-                       "isBingeEnabled": is_binge_enabled,
-                       "isPlayingNextVideo": is_playing_next_video
-                    }),
-                ),
-                Event::TraktPlaying { context } => {
-                    ("traktPlaying".to_owned(), json!({ "player": context }))
-                }
-                Event::TraktPaused { context } => {
-                    ("traktPaused".to_owned(), json!({ "player": context }))
-                }
-                _ => return,
-            },
-            WebEvent::CoreAction(core_action) => match core_action.as_ref() {
-                Action::Ctx(ActionCtx::AddToLibrary(meta_preview)) => {
-                    let library_item = model.ctx.library.items.get(&meta_preview.id);
-                    (
-                        "addToLib".to_owned(),
-                        json!({
-                            "libItemID":  &meta_preview.id,
-                            "libItemType": &meta_preview.r#type,
-                            "libItemName": &meta_preview.name,
-                            "wasTemp": library_item.map(|library_item| library_item.temp).unwrap_or_default(),
-                            "isReadded": library_item.map(|library_item| library_item.removed).unwrap_or_default(),
-                        }),
-                    )
-                }
-                Action::Ctx(ActionCtx::RemoveFromLibrary(id)) => {
-                    match model.ctx.library.items.get(id) {
-                        Some(library_item) => (
-                            "removeFromLib".to_owned(),
-                            json!({
-                                "libItemID":  &library_item.id,
-                                "libItemType": &library_item.r#type,
-                                "libItemName": &library_item.name,
-                            }),
-                        ),
-                        _ => return,
-                    }
-                }
-                Action::Ctx(ActionCtx::Logout) => ("logout".to_owned(), serde_json::Value::Null),
-                _ => return,
-            },
+        }
+    }
+    pub fn core_event_analytics(event: &Event) -> Option<(String, serde_json::Value)> {
+        let analytics = match event {
+            Event::UserAuthenticated { auth_request } => (
+                "login".to_owned(),
+                json!({
+                    "type": match auth_request {
+                        AuthRequest::Login { facebook, .. } if *facebook => "facebook",
+                        AuthRequest::Login { .. } => "login",
+                        AuthRequest::Facebook { .. } => "authWithFacebook",
+                        AuthRequest::Apple { .. } => "authWithApple",
+                        AuthRequest::LoginWithToken { .. } => "loginWithToken",
+                        AuthRequest::Register { .. } => "register",
+                    },
+                }),
+            ),
+            Event::AddonInstalled { transport_url, id } => (
+                "installAddon".to_owned(),
+                json!({
+                    "addonTransportUrl": transport_url,
+                    "addonID": id
+                }),
+            ),
+            Event::AddonUninstalled { transport_url, id } => (
+                "removeAddon".to_owned(),
+                json!({
+                    "addonTransportUrl": transport_url,
+                    "addonID": id
+                }),
+            ),
+            Event::PlayerPlaying { load_time, context } => (
+                "playerPlaying".to_owned(),
+                json!({
+                    "loadTime": load_time,
+                    "player": context
+                }),
+            ),
+            Event::PlayerStopped { context } => {
+                ("playerStopped".to_owned(), json!({ "player": context }))
+            }
+            Event::PlayerEnded {
+                context,
+                is_binge_enabled,
+                is_playing_next_video,
+            } => (
+                "playerEnded".to_owned(),
+                json!({
+                   "player": context,
+                   "isBingeEnabled": is_binge_enabled,
+                   "isPlayingNextVideo": is_playing_next_video
+                }),
+            ),
+            Event::TraktPlaying { context } => {
+                ("traktPlaying".to_owned(), json!({ "player": context }))
+            }
+            Event::TraktPaused { context } => {
+                ("traktPaused".to_owned(), json!({ "player": context }))
+            }
+            _ => return None,
         };
+        Some(analytics)
+    }
+    pub fn core_action_analytics(
+        action: &Action,
+        model: &WebModel,
+    ) -> Option<(String, serde_json::Value)> {
+        let analytics = match action {
+            Action::Ctx(ActionCtx::AddToLibrary(meta_preview)) => {
+                let library_item = model.ctx.library.items.get(&meta_preview.id);
+                (
+                    "addToLib".to_owned(),
+                    json!({
+                        "libItemID":  &meta_preview.id,
+                        "libItemType": &meta_preview.r#type,
+                        "libItemName": &meta_preview.name,
+                        "wasTemp": library_item.map(|library_item| library_item.temp).unwrap_or_default(),
+                        "isReadded": library_item.map(|library_item| library_item.removed).unwrap_or_default(),
+                    }),
+                )
+            }
+            Action::Ctx(ActionCtx::RemoveFromLibrary(id)) => {
+                match model.ctx.library.items.get(id) {
+                    Some(library_item) => (
+                        "removeFromLib".to_owned(),
+                        json!({
+                            "libItemID":  &library_item.id,
+                            "libItemType": &library_item.r#type,
+                            "libItemName": &library_item.name,
+                        }),
+                    ),
+                    _ => return None,
+                }
+            }
+            Action::Ctx(ActionCtx::Logout) => ("logout".to_owned(), serde_json::Value::Null),
+            _ => return None,
+        };
+        Some(analytics)
+    }
+    pub fn emit_to_analytics(name: String, data: serde_json::Value, model: &WebModel, path: &str) {
         ANALYTICS.emit(name, data, &model.ctx, &model.streaming_server, path);
     }
     pub fn send_next_analytics_batch() -> impl Future<Output = ()> {
@@ -284,17 +303,6 @@ impl Env for WebEnv {
         let (parts, body) = request.into_parts();
         let url = parts.uri.to_string();
         let method = parts.method.as_str();
-        let headers = {
-            let mut headers = HashMap::new();
-            for (key, value) in parts.headers.iter() {
-                let key = key.as_str().to_owned();
-                let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
-                headers.entry(key).or_insert_with(Vec::new).push(value);
-            }
-            <JsValue as JsValueSerdeExt>::from_serde(&headers)
-                .expect("WebEnv::fetch: JsValue from Headers failed to be built")
-        };
-
         let body = match serde_json::to_string(&body) {
             Ok(ref body) if body != "null" && parts.method != Method::GET => {
                 let js_value = JsValue::from_str(body);
@@ -303,10 +311,18 @@ impl Env for WebEnv {
             _ => None,
         };
         let mut request_options = web_sys::RequestInit::new();
-        request_options
-            .method(method)
-            .headers(&headers)
-            .body(body.as_ref());
+        request_options.method(method).body(body.as_ref());
+        if !parts.headers.is_empty() {
+            let mut headers = HashMap::new();
+            for (key, value) in parts.headers.iter() {
+                let key = key.as_str().to_owned();
+                let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
+                headers.entry(key).or_insert_with(Vec::new).push(value);
+            }
+            let headers = <JsValue as JsValueSerdeExt>::from_serde(&headers)
+                .expect("WebEnv::fetch: JsValue from Headers failed to be built");
+            request_options.headers(&headers);
+        }
 
         let request = web_sys::Request::new_with_str_and_init(&url, &request_options)
             .expect("request builder failed");
@@ -352,20 +368,22 @@ impl Env for WebEnv {
             let resp = resp
                 .dyn_into::<web_sys::Response>()
                 .expect("WebEnv::fetch: Response into web_sys::Response failed to be built");
-            // status check and JSON extraction from response.
-            let resp = if ![200, 201].contains(&resp.status()) {
-                return Err(EnvError::Fetch(format!(
-                    "Unexpected HTTP status code {}",
-                    resp.status(),
-                )));
-            } else {
-                // Response.json() to JSON::Stringify
-
-                JsFuture::from(
-                    resp.text()
-                        .expect("WebEnv::fetch: Response text failed to be retrieved"),
+            let status = resp.status();
+            let resp = JsFuture::from(
+                resp.text()
+                    .expect("WebEnv::fetch: Response text failed to be retrieved"),
+            )
+            .map_err(|error| {
+                EnvError::Fetch(
+                    error
+                        .dyn_into::<js_sys::Error>()
+                        .map(|error| String::from(error.message()))
+                        .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
                 )
-                .map_err(|error| {
+            })
+            .await
+            .and_then(|js_value| {
+                js_value.dyn_into::<js_sys::JsString>().map_err(|error| {
                     EnvError::Fetch(
                         error
                             .dyn_into::<js_sys::Error>()
@@ -373,20 +391,57 @@ impl Env for WebEnv {
                             .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
                     )
                 })
-                .await
-                .and_then(|js_value| {
-                    js_value.dyn_into::<js_sys::JsString>().map_err(|error| {
-                        EnvError::Fetch(
-                            error
-                                .dyn_into::<js_sys::Error>()
-                                .map(|error| String::from(error.message()))
-                                .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
-                        )
-                    })
-                })?
-            };
+            })?;
+            if ![200, 201].contains(&status) {
+                return response_deserialize(resp).map_err(|_| {
+                    EnvError::Fetch(format!("Unexpected HTTP status code {}", status))
+                });
+            }
 
             response_deserialize(resp)
+        }
+        .boxed_local()
+    }
+
+    fn fetch_text(request: Request<()>) -> TryEnvFuture<String> {
+        let (parts, _) = request.into_parts();
+        let url = parts.uri.to_string();
+        let mut request_options = web_sys::RequestInit::new();
+        request_options.method(parts.method.as_str());
+
+        let request = match web_sys::Request::new_with_str_and_init(&url, &request_options) {
+            Ok(request) => request,
+            Err(error) => return future::err(js_fetch_error(error)).boxed_local(),
+        };
+
+        let promise = global().fetch_with_request(&request);
+        async move {
+            let resp = JsFuture::from(promise)
+                .await
+                .map_err(js_fetch_error)?
+                .dyn_into::<web_sys::Response>()
+                .map_err(js_fetch_error)?;
+            let status = resp.status();
+            if ![200, 201].contains(&status) {
+                return Err(EnvError::Fetch(format!(
+                    "Unexpected HTTP status code {}",
+                    status
+                )));
+            }
+            let text = JsFuture::from(resp.text().map_err(js_fetch_error)?)
+                .await
+                .map_err(js_fetch_error)?
+                .dyn_into::<js_sys::JsString>()
+                .map_err(js_fetch_error)?;
+            if text.length() as usize > MAX_FETCH_TEXT_BYTES {
+                return Err(EnvError::Fetch("Response body too large".to_owned()));
+            }
+            let text = String::from(text);
+            if text.len() > MAX_FETCH_TEXT_BYTES {
+                return Err(EnvError::Fetch("Response body too large".to_owned()));
+            }
+
+            Ok(text)
         }
         .boxed_local()
     }
@@ -469,6 +524,38 @@ impl Env for WebEnv {
         ANALYTICS.flush().boxed_local()
     }
 
+    fn client_info() -> ClientInfo {
+        let host = HOST_CLIENT_INFO.get_or_init(|| {
+            CLIENT_INFO
+                .as_deref()
+                .and_then(|client_info| serde_json::from_str::<HostClientInfo>(client_info).ok())
+                .unwrap_or_default()
+        });
+        let platform = if cfg!(feature = "theater") {
+            "theater"
+        } else {
+            match host.platform.as_deref() {
+                Some("web") => "web",
+                Some("desktop") => "desktop",
+                _ => "unknown",
+            }
+        };
+        ClientInfo {
+            platform: platform.to_owned(),
+            os: host.os.as_deref().map(str::to_lowercase),
+            app_version: Some(APP_VERSION.to_owned()),
+            shell_version: SHELL_VERSION.to_owned(),
+            installation_id: INSTALLATION_ID
+                .read()
+                .expect("installation id read failed")
+                .to_owned(),
+            notification_templates: match platform {
+                "unknown" => vec![],
+                _ => host.notification_templates.clone().unwrap_or_default(),
+            },
+        }
+    }
+
     fn analytics_context(
         ctx: &Ctx,
         streaming_server: &StreamingServer,
@@ -516,25 +603,14 @@ fn sanitize_location_path(path: &str) -> String {
                 .query()
                 .map(|query| format!("?{}", query))
                 .unwrap_or_default();
-            let path = match PLAYER_REGEX.captures(url.path()) {
-                Some(captures) => {
-                    match (
-                        captures.get(3),
-                        captures.get(4),
-                        captures.get(5),
-                        captures.get(6),
-                    ) {
-                        (Some(match_3), Some(match_4), Some(match_5), Some(match_6)) => {
-                            format!(
-                                "/player/***/***/{cap_3}/{cap_4}/{cap_5}/{cap_6}",
-                                cap_3 = match_3.as_str(),
-                                cap_4 = match_4.as_str(),
-                                cap_5 = match_5.as_str(),
-                                cap_6 = match_6.as_str(),
-                            )
-                        }
-                        _ => "/player/***".to_owned(),
-                    }
+            let player_segments = url
+                .path()
+                .strip_prefix("/player/")
+                .map(|path| path.split('/').collect::<Vec<_>>());
+            let path = match player_segments.as_deref() {
+                Some([_]) => "/player/***".to_owned(),
+                Some([_, _, cap_3, cap_4, cap_5, cap_6]) => {
+                    format!("/player/***/***/{cap_3}/{cap_4}/{cap_5}/{cap_6}")
                 }
                 _ => url.path().to_owned(),
             };
@@ -548,6 +624,15 @@ fn global() -> WorkerGlobalScope {
     js_sys::global()
         .dyn_into::<WorkerGlobalScope>()
         .expect("worker global scope is not available")
+}
+
+fn js_fetch_error(error: JsValue) -> EnvError {
+    EnvError::Fetch(
+        error
+            .dyn_into::<js_sys::Error>()
+            .map(|error| String::from(error.message()))
+            .unwrap_or_else(|_| UNKNOWN_ERROR.to_owned()),
+    )
 }
 
 fn response_deserialize<OUT>(response: js_sys::JsString) -> Result<OUT, EnvError>

@@ -1,14 +1,17 @@
 pub mod addon;
 pub mod api;
+pub mod content_settings;
 pub mod events;
 pub mod library;
 pub mod notifications;
 pub mod player;
 pub mod profile;
 pub mod rating;
+pub mod remote_config;
 pub mod resource;
 pub mod search_history;
 pub mod server_urls;
+pub mod stream_presets;
 pub mod streaming_server;
 pub mod streams;
 pub mod torrent;
