@@ -159,6 +159,13 @@ pub enum ActionDownloads {
         stream_request: ResourceRequest,
         meta_request: ResourceRequest,
     },
+    /// Download the missing episodes of the picked episode's season (Supporters only).
+    #[serde(rename_all = "camelCase")]
+    AddSeason {
+        stream: Stream,
+        stream_request: ResourceRequest,
+        meta_request: ResourceRequest,
+    },
     /// Pause a download by its id.
     Pause(String),
     /// Resume a download by its id.

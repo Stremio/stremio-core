@@ -5,12 +5,17 @@ use std::{
 
 use enclose::enclose;
 use futures::future;
+use itertools::Itertools;
 use serde_json::{json, Value};
 use stremio_derive::Model;
 
 use crate::{
     constants::SUBTITLES_RESOURCE_NAME,
-    models::{common::Loadable, ctx::Ctx, downloads::Downloads},
+    models::{
+        common::Loadable,
+        ctx::{Ctx, CtxError},
+        downloads::Downloads,
+    },
     runtime::{
         msg::{Action, ActionCtx, ActionDownloads, ActionStreamingServer, Event},
         EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
@@ -1140,4 +1145,409 @@ fn downloads_follow_the_loaded_profile() {
             stream_url("other")
         )
     );
+}
+
+const SEASON_HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+const OTHER_HASH: &str = "fedcba9876543210fedcba9876543210fedcba98";
+
+fn season_stream_url(video_id: &str) -> String {
+    format!(
+        "https://streams.example/stream/series/{}.json",
+        video_id.replace(':', "%3A")
+    )
+}
+
+fn season_meta_item() -> MetaItem {
+    let released = "2020-01-01T00:00:00Z";
+    serde_json::from_value(json!({
+        "id": "tt3",
+        "type": "series",
+        "name": "Season",
+        "videos": [
+            { "id": "tt3:1:1", "title": "Watched", "season": 1, "episode": 1, "released": released },
+            { "id": "tt3:1:2", "title": "Picked", "season": 1, "episode": 2, "released": released },
+            { "id": "tt3:1:3", "title": "Same torrent", "season": 1, "episode": 3, "released": released },
+            { "id": "tt3:1:4", "title": "No match", "season": 1, "episode": 4, "released": released },
+            { "id": "tt3:1:5", "title": "Addon error", "season": 1, "episode": 5, "released": released },
+            { "id": "tt3:1:6", "title": "Downloaded", "season": 1, "episode": 6, "released": released },
+            { "id": "tt3:1:7", "title": "Unreleased", "season": 1, "episode": 7, "released": "2999-01-01T00:00:00Z" },
+            { "id": "tt3:1:8", "title": "First match", "season": 1, "episode": 8 },
+            { "id": "tt3:2:1", "title": "Next season", "season": 2, "episode": 1, "released": released }
+        ]
+    }))
+    .unwrap()
+}
+
+fn season_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+    let streams = |streams: Value| {
+        future::ok(Box::new(
+            serde_json::from_value::<ResourceResponse>(json!({ "streams": streams })).unwrap(),
+        ) as Box<dyn Any + Send>)
+        .boxed_env()
+    };
+    let url = request.url.as_str();
+    if url == season_stream_url("tt3:1:3") {
+        return streams(json!([
+            { "infoHash": SEASON_HASH, "fileIdx": 9, "behaviorHints": { "bingeGroup": "addon-720p" } },
+            { "url": "https://media.example/3.mkv", "behaviorHints": { "bingeGroup": "addon-1080p" } },
+            { "infoHash": OTHER_HASH, "fileIdx": 0, "behaviorHints": { "bingeGroup": "addon-1080p" } },
+            { "infoHash": SEASON_HASH, "fileIdx": 3, "behaviorHints": { "bingeGroup": "addon-1080p" } }
+        ]));
+    }
+    if url == season_stream_url("tt3:1:4") {
+        return streams(json!([
+            { "url": "https://media.example/4.mkv", "behaviorHints": { "bingeGroup": "addon-720p" } }
+        ]));
+    }
+    if url == season_stream_url("tt3:1:5") {
+        return future::err(EnvError::Fetch("addon down".to_owned())).boxed_env();
+    }
+    if url == season_stream_url("tt3:1:8") {
+        return streams(json!([
+            { "url": "https://media.example/8-720p.mkv", "behaviorHints": { "bingeGroup": "addon-720p" } },
+            { "url": "https://media.example/8a.mkv", "behaviorHints": { "bingeGroup": "addon-1080p" } },
+            { "url": "https://media.example/8b.mkv", "behaviorHints": { "bingeGroup": "addon-1080p" } }
+        ]));
+    }
+    match url {
+        GET_ALL_URL => {
+            let added = REQUESTS
+                .read()
+                .unwrap()
+                .iter()
+                .filter(|request| request.method == "POST")
+                .map(|request| {
+                    let body = serde_json::from_str::<Value>(&request.body).unwrap();
+                    let video_id = body["package"]["streamRequest"]["path"]["id"].as_str().unwrap().to_owned();
+                    json!({
+                        "id": format!("id-{video_id}"), "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0,
+                        "fileName": null, "package": body["package"]
+                    })
+                })
+                .collect::<Vec<_>>();
+            let downloaded = json!({
+                "id": "downloaded", "status": "error", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null,
+                "package": owned(package("tt3", "series", Some(json!({ "id": "tt3:1:6", "title": "Downloaded", "season": 1, "episode": 6 }))), "user_a", "user_a")
+            });
+            let kid = json!({
+                "id": "kid", "status": "finished", "total": 1, "downloaded": 1, "progress": 100, "speed": 0, "fileName": "kid.mkv",
+                "package": owned(package("tt3", "series", Some(json!({ "id": "tt3:1:3", "title": "Same torrent", "season": 1, "episode": 3 }))), "profile_b", "user_a")
+            });
+            future::ok(Box::new(
+                serde_json::from_value::<DownloadsResponse>(json!([downloaded, kid]
+                    .into_iter()
+                    .chain(added)
+                    .collect::<Vec<_>>()))
+                .unwrap(),
+            ) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        "https://meta.example/meta/series/tt3.json" => {
+            future::ok(Box::new(ResourceResponse::Meta {
+                meta: season_meta_item(),
+            }) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        "http://127.0.0.1:11470/ipc/downloader/add" if request.method == "POST" => {
+            let body = serde_json::from_str::<Value>(&request.body).unwrap();
+            let video_id = body["package"]["streamRequest"]["path"]["id"]
+                .as_str()
+                .unwrap();
+            future::ok(Box::new(
+                serde_json::from_value::<Download>(json!({
+                    "id": format!("id-{video_id}"), "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null
+                }))
+                .unwrap(),
+            ) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        url if url.starts_with("http://127.0.0.1:11470/ipc/downloader/remove?id=") => {
+            future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
+        }
+        _ => default_fetch_handler(request),
+    }
+}
+
+fn add_season(stream: Value) -> Action {
+    let package = package("tt3", "series", Some(json!({ "id": "tt3:1:2" })));
+    Action::Ctx(ActionCtx::Downloads(ActionDownloads::AddSeason {
+        stream: serde_json::from_value(stream).unwrap(),
+        stream_request: serde_json::from_value(package["streamRequest"].clone()).unwrap(),
+        meta_request: serde_json::from_value(package["metaRequest"].clone()).unwrap(),
+    }))
+}
+
+fn season_runtime(
+    auth: Option<Auth>,
+    library: LibraryBucket,
+    ipc_key: bool,
+    action: Action,
+) -> Arc<RwLock<Runtime<TestEnv, TestModel>>> {
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: Profile {
+                    auth,
+                    addons: vec![],
+                    ..Default::default()
+                },
+                library,
+                ..Default::default()
+            },
+            downloads: Default::default(),
+        },
+        vec![],
+        1000,
+    );
+    if ipc_key {
+        dispatch(
+            &runtime,
+            Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+        );
+    }
+    let runtime = Arc::new(RwLock::new(runtime));
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime) move || {
+            runtime.read().unwrap().dispatch(RuntimeAction { field: None, action });
+        }),
+    );
+    runtime
+}
+
+fn season_events() -> Vec<Event> {
+    EVENTS
+        .read()
+        .unwrap()
+        .iter()
+        .filter_map(
+            |event| match event.downcast_ref::<RuntimeEvent<TestEnv, TestModel>>() {
+                Some(RuntimeEvent::CoreEvent(
+                    event @ (Event::DownloadSeasonAdded { .. }
+                    | Event::DownloadAdded { .. }
+                    | Event::Error { .. }),
+                )) => Some(event.to_owned()),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+fn posted() -> Vec<(String, Value)> {
+    REQUESTS
+        .read()
+        .unwrap()
+        .iter()
+        .filter(|request| request.method == "POST")
+        .map(|request| {
+            let body = serde_json::from_str::<Value>(&request.body).unwrap();
+            (
+                body["package"]["streamRequest"]["path"]["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+                body,
+            )
+        })
+        .sorted_by(|(a, _), (b, _)| a.cmp(b))
+        .collect()
+}
+
+#[test]
+fn add_season_downloads_the_binge_matches_of_the_season() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(season_fetch_handler);
+
+    let season_video_ids = season_meta_item()
+        .videos
+        .iter()
+        .map(|video| video.id.to_owned())
+        .collect::<Vec<_>>();
+    let mut watched = vec![false; season_video_ids.len()];
+    watched[0] = true;
+    let mut library = LibraryBucket::default();
+    library.items.insert(
+        "tt3".to_owned(),
+        library_item(
+            "tt3",
+            "series",
+            LibraryItemState {
+                watched: Some(
+                    WatchedBitField::construct_from_array(watched, season_video_ids).into(),
+                ),
+                ..Default::default()
+            },
+        ),
+    );
+    let picked = json!({ "infoHash": SEASON_HASH, "fileIdx": 2, "behaviorHints": { "bingeGroup": "addon-1080p" } });
+    let runtime = season_runtime(
+        Some(auth("user_a", None)),
+        library,
+        true,
+        add_season(picked.clone()),
+    );
+
+    let urls = requested_urls();
+    assert_eq!(
+        urls.iter()
+            .filter(|url| *url == "https://meta.example/meta/series/tt3.json")
+            .count(),
+        1,
+        "the meta is requested once"
+    );
+    assert_eq!(
+        urls.iter()
+            .filter(|url| url.starts_with("https://streams.example/"))
+            .sorted()
+            .collect::<Vec<_>>(),
+        ["tt3:1:3", "tt3:1:4", "tt3:1:5", "tt3:1:8"]
+            .map(season_stream_url)
+            .iter()
+            .collect::<Vec<_>>(),
+        "only the picked addon is asked, and only for episodes still missing"
+    );
+    let posted = posted();
+    assert_eq!(
+        posted
+            .iter()
+            .map(|(video_id, body)| (video_id.as_str(), body["url"].as_str().unwrap()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                "tt3:1:2",
+                "http://127.0.0.1:11470/0123456789abcdef0123456789abcdef01234567/2?external=1&download=1"
+            ),
+            (
+                "tt3:1:3",
+                "http://127.0.0.1:11470/0123456789abcdef0123456789abcdef01234567/3?external=1&download=1"
+            ),
+            ("tt3:1:8", "https://media.example/8a.mkv"),
+        ]
+    );
+    assert_eq!(
+        serde_json::from_value::<Stream>(posted[0].1["package"]["stream"].clone()).unwrap(),
+        serde_json::from_value::<Stream>(picked).unwrap()
+    );
+    assert_eq!(
+        posted[1].1["package"]["streamRequest"]["base"],
+        "https://streams.example/manifest.json"
+    );
+    assert_eq!(posted[1].1["package"]["video"]["title"], "Same torrent");
+    assert_eq!(
+        posted[2].1["package"]["owner"],
+        json!({ "profileId": "user_a", "accountId": "user_a" })
+    );
+    assert_eq!(
+        season_events(),
+        vec![Event::DownloadSeasonAdded {
+            download_ids: vec![
+                "id-tt3:1:2".to_owned(),
+                "id-tt3:1:3".to_owned(),
+                "id-tt3:1:8".to_owned()
+            ],
+            skipped: 2,
+        }],
+        "one result event and no DownloadAdded per episode"
+    );
+    assert_eq!(urls.last().unwrap(), GET_ALL_URL, "the list reloads once");
+
+    let runtime = runtime.read().unwrap();
+    let model = runtime.model().unwrap();
+    assert_eq!(
+        visible_titles(&model),
+        vec![
+            title("tt3", Some("profile_b"), &["kid"]),
+            title(
+                "tt3",
+                Some("user_a"),
+                &["id-tt3:1:2", "id-tt3:1:3", "downloaded", "id-tt3:1:8"]
+            ),
+        ],
+        "the result ids are the listed downloads that Remove takes"
+    );
+}
+
+#[test]
+fn add_season_without_a_binge_group_adds_only_the_picked_episode() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(season_fetch_handler);
+
+    season_runtime(
+        Some(auth("user_a", None)),
+        LibraryBucket::default(),
+        true,
+        add_season(json!({ "url": "https://media.example/2.mkv" })),
+    );
+
+    assert!(!requested_urls()
+        .iter()
+        .any(|url| url.starts_with("https://streams.example/")));
+    assert_eq!(
+        posted()
+            .iter()
+            .map(|(video_id, body)| (video_id.as_str(), body["url"].as_str().unwrap()))
+            .collect::<Vec<_>>(),
+        vec![("tt3:1:2", "https://media.example/2.mkv")]
+    );
+    assert_eq!(
+        season_events(),
+        vec![Event::DownloadSeasonAdded {
+            download_ids: vec!["id-tt3:1:2".to_owned()],
+            skipped: 5,
+        }]
+    );
+}
+
+#[test]
+fn add_season_reports_a_failed_meta_as_one_error() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            "https://meta.example/meta/series/tt3.json" => {
+                future::err(EnvError::Fetch("meta down".to_owned())).boxed_env()
+            }
+            _ => season_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    season_runtime(
+        Some(auth("user_a", None)),
+        LibraryBucket::default(),
+        true,
+        add_season(
+            json!({ "url": "https://media.example/2.mkv", "behaviorHints": { "bingeGroup": "addon-1080p" } }),
+        ),
+    );
+
+    assert!(posted().is_empty());
+    assert_eq!(
+        season_events(),
+        vec![Event::Error {
+            error: CtxError::Env(EnvError::Fetch("meta down".to_owned())),
+            source: Box::new(Event::DownloadSeasonAdded {
+                download_ids: vec![],
+                skipped: 0,
+            }),
+        }]
+    );
+}
+
+#[test]
+fn add_season_requires_the_downloads_feature_and_the_ipc_key() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(season_fetch_handler);
+    let stream = json!({ "url": "https://media.example/2.mkv", "behaviorHints": { "bingeGroup": "addon-1080p" } });
+
+    season_runtime(
+        Some(auth("user_a", None)),
+        LibraryBucket::default(),
+        false,
+        add_season(stream.clone()),
+    );
+    season_runtime(None, LibraryBucket::default(), true, add_season(stream));
+
+    assert_eq!(requested_urls(), vec![GET_ALL_URL]);
+    assert!(season_events().is_empty());
 }

@@ -182,6 +182,7 @@ pub enum Internal {
     DownloadsListResult(Url, String, Result<Vec<Download>, EnvError>),
     DownloadsMetaItemResult(String, Result<MetaItem, EnvError>),
     DownloadsAddResult(String, Result<(), EnvError>),
+    DownloadsSeasonAddResult(Result<(Vec<String>, usize), EnvError>),
     DownloadsUpdateResult(String, Result<(), EnvError>),
     /// Dispatched when downloads change with a flag if the finished downloads changed.
     DownloadsChanged(bool),
