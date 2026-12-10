@@ -431,13 +431,13 @@
                             .filter(|info| info.start_time &lt; info.end_time)
                             .map(|info| info.end_time)
                             .max();
-                        elapsed.map_or(<span class="bool-val">true</span>, |elapsed| {
+                        elapsed.is_none_or(|elapsed| {
                             elapsed &gt;= Duration::minutes(<span class="number">15</span>)
                                 || (elapsed &gt;= Duration::minutes(<span class="number">1</span>)
                                     &amp;&amp; coverage_end.is_some_and(|end| end &lt;= E::now()))
                         })
                     }
-                    <span class="kw">_ </span>=&gt; elapsed.map_or(<span class="bool-val">true</span>, |elapsed| elapsed &gt;= Duration::minutes(<span class="number">1</span>)),
+                    <span class="kw">_ </span>=&gt; elapsed.is_none_or(|elapsed| elapsed &gt;= Duration::minutes(<span class="number">1</span>)),
                 };
                 <span class="kw">if </span>stale {
                     resource.content = <span class="prelude-val">None</span>;

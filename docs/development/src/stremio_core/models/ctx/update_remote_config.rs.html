@@ -442,8 +442,7 @@
 <a href="#441" id="441">441</a>
 <a href="#442" id="442">442</a>
 <a href="#443" id="443">443</a>
-<a href="#444" id="444">444</a>
-<a href="#445" id="445">445</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Duration, Utc};
+<a href="#444" id="444">444</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
 <span class="kw">use </span>http::Request;
 <span class="kw">use </span>serde::Deserialize;
@@ -688,7 +687,7 @@
 }
 
 <span class="kw">fn </span>is_newer(started_at: DateTime&lt;Utc&gt;, applied_started_at: <span class="prelude-ty">Option</span>&lt;DateTime&lt;Utc&gt;&gt;) -&gt; bool {
-    applied_started_at.map_or(<span class="bool-val">true</span>, |applied_started_at| started_at &gt; applied_started_at)
+    applied_started_at.is_none_or(|applied_started_at| started_at &gt; applied_started_at)
 }
 
 <span class="kw">fn </span>notification_rev(remote_config: <span class="kw-2">&amp;</span>RemoteConfig, id: <span class="kw-2">&amp;</span>str, button: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
@@ -697,9 +696,8 @@
         .iter()
         .find(|notification| {
             notification.id == id
-                &amp;&amp; button.map_or(<span class="bool-val">true</span>, |button| {
-                    notification.buttons.iter().any(|item| item.id == button)
-                })
+                &amp;&amp; button
+                    .is_none_or(|button| notification.buttons.iter().any(|item| item.id == button))
         })
         .map(|notification| notification.rev)
 }
@@ -760,7 +758,7 @@
         .entry(account_key(<span class="kw-2">&amp;</span>E::client_info(), profile))
         .or_default()
         .insert(<span class="macro">format!</span>(<span class="string">"{id}:{rev}"</span>), now);
-    <span class="kw">if </span>!item.is_some_and(|item| item.targeting.accounts.is_some()) {
+    <span class="kw">if </span>item.is_none_or(|item| item.targeting.accounts.is_none()) {
         bucket.last_interaction_at = <span class="prelude-val">Some</span>(now);
     }
 }

@@ -444,7 +444,9 @@
 <a href="#443" id="443">443</a>
 <a href="#444" id="444">444</a>
 <a href="#445" id="445">445</a>
-<a href="#446" id="446">446</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{BTreeMap, HashMap};
+<a href="#446" id="446">446</a>
+<a href="#447" id="447">447</a>
+<a href="#448" id="448">448</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{BTreeMap, HashMap};
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>semver::Version;
@@ -656,7 +658,7 @@
         .filter(|item| now &lt; item.ends_at)
         .filter(|item| audience.matches(<span class="kw-2">&amp;</span>item.id, <span class="kw-2">&amp;</span>item.targeting))
         .filter(|item| {
-            dismissed.map_or(<span class="bool-val">true</span>, |dismissed| {
+            dismissed.is_none_or(|dismissed| {
                 !dismissed.contains_key(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{}:{}"</span>, item.id, item.rev))
             })
         })
@@ -686,14 +688,14 @@
         targeting
             .platforms
             .as_ref()
-            .map_or(<span class="bool-val">true</span>, |platforms| platforms.contains(<span class="kw-2">&amp;</span><span class="self">self</span>.client.platform))
-            &amp;&amp; targeting.os.as_ref().map_or(<span class="bool-val">true</span>, |os_list| {
+            .is_none_or(|platforms| platforms.contains(<span class="kw-2">&amp;</span><span class="self">self</span>.client.platform))
+            &amp;&amp; targeting.os.as_ref().is_none_or(|os_list| {
                 <span class="self">self</span>.client
                     .os
                     .as_ref()
                     .is_some_and(|os| os_list.iter().any(|entry| entry.eq_ignore_ascii_case(os)))
             })
-            &amp;&amp; targeting.countries.as_ref().map_or(<span class="bool-val">true</span>, |rule| {
+            &amp;&amp; targeting.countries.as_ref().is_none_or(|rule| {
                 <span class="self">self</span>.country.as_ref().is_some_and(|country| <span class="kw">match </span>rule {
                     CountriesRule::Include(list) =&gt; {
                         list.iter().any(|entry| entry.eq_ignore_ascii_case(country))
@@ -703,41 +705,43 @@
                     }
                 })
             })
-            &amp;&amp; targeting.languages.as_ref().map_or(<span class="bool-val">true</span>, |languages| {
+            &amp;&amp; targeting.languages.as_ref().is_none_or(|languages| {
                 languages
                     .iter()
                     .any(|entry| language_matches(entry, <span class="kw-2">&amp;</span><span class="self">self</span>.language))
             })
-            &amp;&amp; targeting.app_version.as_ref().map_or(<span class="bool-val">true</span>, |range| {
-                version_matches(range, <span class="self">self</span>.client.app_version.as_deref())
-            })
-            &amp;&amp; targeting.shell_version.as_ref().map_or(<span class="bool-val">true</span>, |range| {
-                version_matches(range, <span class="self">self</span>.client.shell_version.as_deref())
-            })
+            &amp;&amp; targeting
+                .app_version
+                .as_ref()
+                .is_none_or(|range| version_matches(range, <span class="self">self</span>.client.app_version.as_deref()))
+            &amp;&amp; targeting
+                .shell_version
+                .as_ref()
+                .is_none_or(|range| version_matches(range, <span class="self">self</span>.client.shell_version.as_deref()))
             &amp;&amp; targeting
                 .auth
-                .map_or(<span class="bool-val">true</span>, |auth| (auth == AuthRule::LoggedIn) == user.is_some())
-            &amp;&amp; targeting.supporter.map_or(<span class="bool-val">true</span>, |supporter| {
+                .is_none_or(|auth| (auth == AuthRule::LoggedIn) == user.is_some())
+            &amp;&amp; targeting.supporter.is_none_or(|supporter| {
                 user.is_some_and(|user| {
                     user.premium_expire
                         .is_some_and(|premium_expire| premium_expire &gt; <span class="self">self</span>.now)
                         == supporter
                 })
             })
-            &amp;&amp; targeting.registered.as_ref().map_or(<span class="bool-val">true</span>, |range| {
+            &amp;&amp; targeting.registered.as_ref().is_none_or(|range| {
                 user.is_some_and(|user| {
                     range
                         .after
-                        .map_or(<span class="bool-val">true</span>, |after| after &lt;= user.date_registered)
+                        .is_none_or(|after| after &lt;= user.date_registered)
                         &amp;&amp; range
                             .before
-                            .map_or(<span class="bool-val">true</span>, |before| user.date_registered &lt; before)
+                            .is_none_or(|before| user.date_registered &lt; before)
                 })
             })
-            &amp;&amp; targeting.marketing_consent.map_or(<span class="bool-val">true</span>, |<span class="kw">_</span>| {
+            &amp;&amp; targeting.marketing_consent.is_none_or(|<span class="kw">_</span>| {
                 user.is_some_and(|user| user.parent_id.is_none() &amp;&amp; user.gdpr_consent.marketing)
             })
-            &amp;&amp; targeting.rollout_percent.map_or(<span class="bool-val">true</span>, |percent| {
+            &amp;&amp; targeting.rollout_percent.is_none_or(|percent| {
                 <span class="self">self</span>.client
                     .installation_id
                     .as_ref()
@@ -745,12 +749,12 @@
                         point(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{item_id}:rollout:{installation_id}"</span>)) &lt; threshold(percent)
                     })
             })
-            &amp;&amp; targeting.experiment.as_ref().map_or(<span class="bool-val">true</span>, |rule| {
+            &amp;&amp; targeting.experiment.as_ref().is_none_or(|rule| {
                 <span class="self">self</span>.experiments
                     .get(<span class="kw-2">&amp;</span>rule.id)
                     .is_some_and(|assignment| rule.variants.contains(<span class="kw-2">&amp;</span>assignment.variant))
             })
-            &amp;&amp; targeting.accounts.as_ref().map_or(<span class="bool-val">true</span>, |rule| {
+            &amp;&amp; targeting.accounts.as_ref().is_none_or(|rule| {
                 account_id(<span class="self">self</span>.profile).is_some_and(|account_id| {
                     <span class="kw">let </span>hash = account_hash(<span class="kw-2">&amp;</span>rule.salt, <span class="kw-2">&amp;</span>account_id);
                     rule.hashes
@@ -758,7 +762,7 @@
                         .any(|entry| entry.eq_ignore_ascii_case(<span class="kw-2">&amp;</span>hash))
                 })
             })
-            &amp;&amp; targeting.settings.as_ref().map_or(<span class="bool-val">true</span>, |entries| {
+            &amp;&amp; targeting.settings.as_ref().is_none_or(|entries| {
                 <span class="self">self</span>.settings.as_ref().is_some_and(|settings| {
                     entries.iter().all(|(path, value)| {
                         path.split(<span class="string">'.'</span>)
@@ -876,8 +880,8 @@
     version
         .and_then(|version| Version::parse(version).ok())
         .is_some_and(|version| {
-            range.min.as_ref().map_or(<span class="bool-val">true</span>, |min| <span class="kw-2">&amp;</span>version &gt;= min)
-                &amp;&amp; range.max.as_ref().map_or(<span class="bool-val">true</span>, |max| <span class="kw-2">&amp;</span>version &lt;= max)
+            range.min.as_ref().is_none_or(|min| <span class="kw-2">&amp;</span>version &gt;= min)
+                &amp;&amp; range.max.as_ref().is_none_or(|max| <span class="kw-2">&amp;</span>version &lt;= max)
         })
 }
 

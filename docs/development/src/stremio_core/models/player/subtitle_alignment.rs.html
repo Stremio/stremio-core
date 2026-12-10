@@ -1243,10 +1243,10 @@
     <span class="kw">while </span>offset_ms &lt;= SUPPORTER_SUBTITLES_MAX_OFFSET_MS {
         <span class="kw">let </span>result = score_at(offset_ms);
         scores.insert(offset_ms, result);
-        <span class="kw">if </span>best.map_or(<span class="bool-val">true</span>, |current| is_better_score(result, current)) {
+        <span class="kw">if </span>best.is_none_or(|current| is_better_score(result, current)) {
             best = <span class="prelude-val">Some</span>(result);
         }
-        <span class="kw">if </span>best_contain.map_or(<span class="bool-val">true</span>, |current| is_better_containment(result, current)) {
+        <span class="kw">if </span>best_contain.is_none_or(|current| is_better_containment(result, current)) {
             best_contain = <span class="prelude-val">Some</span>(result);
         }
         offset_ms += <span class="number">1000</span>;

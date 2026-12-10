@@ -1415,9 +1415,7 @@
 <a href="#1414" id="1414">1414</a>
 <a href="#1415" id="1415">1415</a>
 <a href="#1416" id="1416">1416</a>
-<a href="#1417" id="1417">1417</a>
-<a href="#1418" id="1418">1418</a>
-<a href="#1419" id="1419">1419</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{HashMap, HashSet};
+<a href="#1417" id="1417">1417</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{HashMap, HashSet};
 
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -2025,7 +2023,7 @@
         <span class="kw">while let </span><span class="prelude-val">Some</span>(candidate) = local.candidates.get(local.candidate_index) {
             <span class="kw">let </span>cues = <span class="kw">if let </span><span class="prelude-val">Some</span>(result) = fetched.take() {
                 <span class="kw">let </span>parsed = result.as_ref().ok().map(|body| parse_subtitle_cues(body));
-                <span class="kw">if </span>parsed.as_ref().map_or(<span class="bool-val">true</span>, Vec::is_empty) {
+                <span class="kw">if </span>parsed.as_ref().is_none_or(Vec::is_empty) {
                     <span class="kw">if </span>!local.used_proxy {
                         <span class="kw">if let </span><span class="prelude-val">Some</span>(proxy_url) = candidate.url.as_ref().and_then(|url| {
                             streaming_server_subtitles_vtt_url(
@@ -2358,7 +2356,7 @@
         language: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
     ) -&gt; SubtitleLookup {
         <span class="kw">let </span>addon_matches = |resource: <span class="kw-2">&amp;</span>ResourceLoadable&lt;Vec&lt;Subtitles&gt;&gt;| {
-            addon_url.map_or(<span class="bool-val">true</span>, |url| resource.request.base == <span class="kw-2">*</span>url)
+            addon_url.is_none_or(|url| resource.request.base == <span class="kw-2">*</span>url)
         };
         <span class="kw">if let </span><span class="prelude-val">Some</span>(id) = subtitle_id {
             <span class="kw">match </span><span class="self">self</span>.find_subtitle(
@@ -2529,9 +2527,7 @@
 }
 
 <span class="kw">fn </span>language_matches(subtitle: <span class="kw-2">&amp;</span>Subtitles, language: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) -&gt; bool {
-    language.map_or(<span class="bool-val">true</span>, |language| {
-        subtitle.lang.eq_ignore_ascii_case(language)
-    })
+    language.is_none_or(|language| subtitle.lang.eq_ignore_ascii_case(language))
 }
 
 <span class="kw">fn </span>resource_error_to_ctx_error(error: <span class="kw-2">&amp;</span>ResourceError) -&gt; CtxError {

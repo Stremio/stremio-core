@@ -1854,7 +1854,7 @@
 
 <span class="kw">fn </span>fetch_user&lt;E: Env + <span class="lifetime">'static</span>&gt;(
     request: <span class="kw-2">&amp;</span>APIRequest,
-) -&gt; <span class="kw">impl </span>Future&lt;Output = <span class="prelude-ty">Result</span>&lt;User, CtxError&gt;&gt; {
+) -&gt; <span class="kw">impl </span>Future&lt;Output = <span class="prelude-ty">Result</span>&lt;User, CtxError&gt;&gt; + <span class="kw">use</span>&lt;E&gt; {
     fetch_api::&lt;E, <span class="kw">_</span>, <span class="kw">_</span>, User&gt;(request)
         .map_err(CtxError::from)
         .and_then(|result| <span class="kw">match </span>result {

@@ -628,7 +628,7 @@
                     ManifestResource::Full { id_prefixes, .. } =&gt; id_prefixes.as_ref(),
                 };
                 <span class="kw">let </span>type_supported = types.is_some_and(|types| types.contains(<span class="kw-2">&amp;</span>path.r#type));
-                <span class="kw">let </span>id_supported = id_prefixes.map_or(<span class="bool-val">true</span>, |id_prefixes| {
+                <span class="kw">let </span>id_supported = id_prefixes.is_none_or(|id_prefixes| {
                     <span class="comment">// if prefixes are empty, all ids are supported
                     </span>id_prefixes.is_empty()
                     <span class="comment">// if we have prefixes, check if any match

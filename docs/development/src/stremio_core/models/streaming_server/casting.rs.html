@@ -487,10 +487,10 @@
         id: u64,
         result: <span class="kw-2">&amp;</span><span class="prelude-ty">Result</span>&lt;(), EnvError&gt;,
     ) -&gt; Effects {
-        <span class="kw">if </span>!<span class="self">self
+        <span class="kw">if </span><span class="self">self
             </span>.casting_requests
             .front()
-            .is_some_and(|request| request.session.id == id)
+            .is_none_or(|request| request.session.id != id)
         {
             <span class="kw">return </span>Effects::none().unchanged();
         }

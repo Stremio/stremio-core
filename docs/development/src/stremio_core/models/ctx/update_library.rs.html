@@ -1231,7 +1231,7 @@
                 <span class="kw">let </span>pull_ids = remote_mtimes
                     .iter()
                     .filter(|(id, remote_mtime)| {
-                        local_mtimes.get(<span class="kw-2">*</span>id).map_or(<span class="bool-val">true</span>, |(local_mtime, <span class="kw">_</span>)| {
+                        local_mtimes.get(<span class="kw-2">*</span>id).is_none_or(|(local_mtime, <span class="kw">_</span>)| {
                             local_mtime.timestamp() &lt; remote_mtime.timestamp()
                         })
                     })
@@ -1242,7 +1242,7 @@
                     .iter()
                     .filter(|(id, (local_mtime, should_sync))| {
                         <span class="kw-2">*</span>should_sync
-                            &amp;&amp; remote_mtimes.get(<span class="kw-2">*</span>id).map_or(<span class="bool-val">true</span>, |remote_mtime| {
+                            &amp;&amp; remote_mtimes.get(<span class="kw-2">*</span>id).is_none_or(|remote_mtime| {
                                 remote_mtime.timestamp() &lt; local_mtime.timestamp()
                             })
                     })

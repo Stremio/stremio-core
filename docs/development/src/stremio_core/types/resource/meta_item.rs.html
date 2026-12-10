@@ -975,7 +975,7 @@
                         &amp;&amp; info.start_time &gt; now
                         &amp;&amp; current
                             .and_then(|video| video.epg_info.as_ref())
-                            .map_or(<span class="bool-val">true</span>, |current| info.start_time &gt;= current.end_time)
+                            .is_none_or(|current| info.start_time &gt;= current.end_time)
                 })
             })
             .min_by_key(|video| video.epg_info.as_ref().map(|info| info.start_time));
@@ -1008,7 +1008,7 @@
             <span class="kw">let </span>released = next
                 .released
                 .as_ref()
-                .map_or(<span class="bool-val">true</span>, |released| released &lt;= now);
+                .is_none_or(|released| released &lt;= now);
             (next_season != <span class="number">0 </span>|| cur_season == next_season) &amp;&amp; released
         })
     }

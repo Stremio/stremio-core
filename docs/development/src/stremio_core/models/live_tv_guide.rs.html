@@ -880,7 +880,7 @@
             Msg::Action(Action::LiveTvGuide(ActionLiveTvGuide::RefreshLive)) =&gt; {
                 <span class="kw">let </span>stale = <span class="self">self
                     </span>.last_loaded
-                    .map_or(<span class="bool-val">true</span>, |loaded| E::now() - loaded &gt;= Duration::minutes(<span class="number">15</span>));
+                    .is_none_or(|loaded| E::now() - loaded &gt;= Duration::minutes(<span class="number">15</span>));
                 <span class="kw">let </span>loading = <span class="self">self
                     </span>.catalog
                     .iter()
