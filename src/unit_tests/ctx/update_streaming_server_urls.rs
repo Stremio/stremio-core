@@ -2,12 +2,14 @@ use crate::constants::{STREAMING_SERVER_URL, STREAMING_SERVER_URLS_STORAGE_KEY};
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Env, Runtime, RuntimeAction};
+use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::StreamsBucket;
 use crate::unit_tests::{TestEnv, STORAGE};
 use stremio_derive::Model;
@@ -25,6 +27,8 @@ fn test_add_server_url() {
         Profile::default(),
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        StreamPresetsBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -85,6 +89,8 @@ fn test_delete_server_url() {
         profile,
         LibraryBucket::default(),
         StreamsBucket::default(),
+        ContentSettingsBucket::default(),
+        StreamPresetsBucket::default(),
         server_urls,
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -124,7 +130,7 @@ fn test_delete_server_url() {
             .read()
             .unwrap()
             .get(STREAMING_SERVER_URLS_STORAGE_KEY)
-            .map_or(true, |data| {
+            .is_none_or(|data| {
                 let stored_bucket: ServerUrlsBucket = serde_json::from_str(data).unwrap();
                 !stored_bucket.items.contains_key(&initial_url)
             }),

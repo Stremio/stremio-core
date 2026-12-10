@@ -7,7 +7,7 @@ on:
 env:
   NODE_VERSION: 12
   WASM_PACK_VERSION: 0.13.1
-  RUST_VERSION: '1.77'
+  RUST_VERSION: '1.95'
 
 jobs:
   prerelease-stremio-core-web:

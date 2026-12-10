@@ -1,11 +1,10 @@
 use crate::models::common::{
-    board_plan, board_spotlight_requests, eq_update, resource_effect,
-    resource_update_with_vector_content, CatalogPage, Loadable, ResourceAction, ResourceLoadable,
+    board_plan, eq_update, resource_effect, resource_update_with_vector_content,
+    spotlight_requests_from_plan, CatalogPage, Loadable, ResourceAction, ResourceLoadable,
 };
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionLoad, Internal, Msg};
 use crate::runtime::{Effects, Env, UpdateWithCtx};
-use crate::types::profile::Profile;
 use crate::types::resource::MetaItemPreview;
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +25,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for BoardCatalogs {
             Msg::Action(Action::Load(ActionLoad::BoardCatalogs(selected))) => {
                 let selected_effects = eq_update(&mut self.selected, Some(selected.to_owned()));
                 let catalogs_effects =
-                    catalogs_update::<E>(&mut self.catalogs, &self.selected, &ctx.profile, false);
+                    catalogs_update::<E>(&mut self.catalogs, &self.selected, ctx, false);
                 selected_effects.join(catalogs_effects)
             }
             Msg::Action(Action::Unload) => {
@@ -45,8 +44,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for BoardCatalogs {
                     )
                 })
                 .unwrap_or_else(|| Effects::none().unchanged()),
-            Msg::Internal(Internal::ProfileChanged) => {
-                catalogs_update::<E>(&mut self.catalogs, &self.selected, &ctx.profile, true)
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) => {
+                catalogs_update::<E>(&mut self.catalogs, &self.selected, ctx, true)
             }
             _ => Effects::none().unchanged(),
         }
@@ -56,14 +56,14 @@ impl<E: Env + 'static> UpdateWithCtx<E> for BoardCatalogs {
 fn catalogs_update<E: Env + 'static>(
     catalogs: &mut Vec<CatalogPage<MetaItemPreview>>,
     selected: &Option<Selected>,
-    profile: &Profile,
+    ctx: &Ctx,
     keep_errors: bool,
 ) -> Effects {
     let (next_catalogs, effects) = match selected {
         Some(Selected { all }) => {
-            let spotlight_requests = board_spotlight_requests(profile);
-            board_plan(profile)
-                .into_iter()
+            let plan = board_plan(&ctx.profile, &ctx.content_settings);
+            let spotlight_requests = spotlight_requests_from_plan(&ctx.profile, &plan);
+            plan.into_iter()
                 .map(|(_, _, request)| {
                     catalogs
                         .iter()
