@@ -413,15 +413,16 @@ fn add_season<E: Env + 'static>(
                 .collect::<Vec<_>>();
             let results = future::join_all(episodes.into_iter().map(|video| async {
                 if video.id == stream_request.path.id {
-                    return post_download::<E>(
-                        &context,
-                        &meta_item,
-                        picked_url.to_owned(),
-                        stream.to_owned(),
-                        stream_request.to_owned(),
-                    )
-                    .await
-                    .ok();
+                    return Some(
+                        post_download::<E>(
+                            &context,
+                            &meta_item,
+                            picked_url.to_owned(),
+                            stream.to_owned(),
+                            stream_request.to_owned(),
+                        )
+                        .await,
+                    );
                 }
                 stream.behavior_hints.binge_group.as_ref()?;
                 let mut episode_request = stream_request.to_owned();
@@ -439,24 +440,29 @@ fn add_season<E: Env + 'static>(
                     .or_else(|| matches.first())?
                     .to_owned();
                 let episode_url = download_url(&episode_stream, &server_url)?;
-                post_download::<E>(
-                    &context,
-                    &meta_item,
-                    episode_url,
-                    episode_stream,
-                    episode_request,
+                Some(
+                    post_download::<E>(
+                        &context,
+                        &meta_item,
+                        episode_url,
+                        episode_stream,
+                        episode_request,
+                    )
+                    .await,
                 )
-                .await
-                .ok()
             }))
             .await;
-            let skipped = results.iter().filter(|result| result.is_none()).count();
-            let download_ids = results
+            let episodes_count = results.len();
+            let (download_ids, errors): (Vec<_>, Vec<_>) = results
                 .into_iter()
                 .flatten()
-                .map(|download| download.id)
-                .collect();
-            Ok((download_ids, skipped))
+                .map_ok(|download| download.id)
+                .partition_result();
+            let skipped = episodes_count - download_ids.len();
+            match errors.into_iter().next() {
+                Some(error) if download_ids.is_empty() => Err(error),
+                _ => Ok((download_ids, skipped)),
+            }
         }
         .map(|result| Msg::Internal(Internal::DownloadsSeasonAddResult(result)))
         .boxed_env(),
