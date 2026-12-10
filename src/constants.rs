@@ -9,6 +9,7 @@ use crate::types::addon::{Descriptor, ExtraProp, OptionsLimit};
 
 pub const SCHEMA_VERSION_STORAGE_KEY: &str = "schema_version";
 pub const PROFILE_STORAGE_KEY: &str = "profile";
+pub const PROFILE_PIN_STORAGE_KEY: &str = "profile_pin";
 pub const LIBRARY_STORAGE_KEY: &str = "library";
 pub const LIBRARY_RECENT_STORAGE_KEY: &str = "library_recent";
 pub const STREAMS_STORAGE_KEY: &str = "streams";
