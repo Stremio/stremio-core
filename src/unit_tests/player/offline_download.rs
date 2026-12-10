@@ -534,6 +534,61 @@ fn next_stream_comes_from_the_finished_download_of_the_next_video() {
 }
 
 #[test]
+fn next_stream_follows_the_finished_downloads_during_playback() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    static GET_ALL_REQUESTS: AtomicU64 = AtomicU64::new(0);
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            "http://127.0.0.1:11470/ipc/downloader/getAll" => {
+                let mut running = download(2);
+                running.status = DownloadStatus::Running;
+                let next = match GET_ALL_REQUESTS.fetch_add(1, Ordering::SeqCst) {
+                    0 => Some(running),
+                    1 => Some(download(2)),
+                    _ => None,
+                };
+                let items = std::iter::once(download(1)).chain(next).collect();
+                future::ok(Box::new(DownloadsResponse(items)) as Box<dyn Any + Send>).boxed_env()
+            }
+            _ => offline_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    let downloads = DownloadsIndex {
+        items: vec![download(1)],
+        ..downloads(Some(snapshot()))
+    };
+    let stream = local_stream(&downloads, 1);
+    let next_stream = local_stream(&downloads, 2);
+    let (runtime, _rx) = runtime(downloads, library_item(None));
+
+    load_episode_1(&runtime, stream);
+    let next_streams = (0..3)
+        .map(|_| {
+            dispatch(
+                &runtime,
+                Action::Ctx(ActionCtx::Downloads(ActionDownloads::Refresh)),
+            );
+            let model = runtime.model().unwrap();
+            (
+                model.player.next_stream.to_owned(),
+                model.player.next_video.as_ref().unwrap().streams.to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        next_streams,
+        vec![
+            (None, vec![]),
+            (Some(next_stream.clone()), vec![next_stream]),
+            (None, vec![]),
+        ],
+        "a running download is not used and a removed one is dropped"
+    );
+}
+
+#[test]
 fn continue_watching_player_link_uses_the_finished_download() {
     let downloads = downloads(None);
     let server_url: Url = SERVER_URL.parse().unwrap();
