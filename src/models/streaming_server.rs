@@ -1012,18 +1012,11 @@ fn play_on_device<E: Env + 'static>(url: &Url, args: &PlayOnDeviceArgs) -> Effec
     .into()
 }
 
-fn get_https_endpoint<E: Env + 'static>(
-    url: &Url,
-    auth_key: &AuthKey,
-    ip_address: &String,
-) -> Effect {
+fn get_https_endpoint<E: Env + 'static>(url: &Url, auth_key: &AuthKey, ip_address: &str) -> Effect {
     let endpoint = join_path_with_query(
         url,
         ["get-https"],
-        [
-            ("authKey", auth_key.0.as_str()),
-            ("ipAddress", ip_address.as_str()),
-        ],
+        [("authKey", auth_key.0.as_str()), ("ipAddress", ip_address)],
     )
     .expect("url builder failed");
     let request = Request::get(endpoint.as_str())
