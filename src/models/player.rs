@@ -156,6 +156,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         let effects = match msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) => {
+                let seek_history_effects = seek_update::<E>(
+                    self.selected.as_ref(),
+                    self.video_params.as_ref(),
+                    self.series_info.as_ref(),
+                    self.library_item.as_ref(),
+                    &mut self.seek_history,
+                    None,
+                    &ctx.profile,
+                );
                 let same_video = self.selected.as_ref().is_some_and(|previous| {
                     previous
                         .meta_request
@@ -368,6 +377,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 }
                 trakt_event_effects
                     .join(stop_event_effects)
+                    .join(seek_history_effects)
                     .join(item_state_update_effects)
                     .join(selected_effects)
                     .join(meta_item_effects)
@@ -835,7 +845,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // use the current LibraryItem time offset as the outro time.
                     self.library_item
                         .as_ref()
-                        .map(|library_item| library_item.state.time_offset),
+                        .map(|library_item| library_item.state.time_offset)
+                        .filter(|_| !self.ended),
                     &ctx.profile,
                 );
 
@@ -1739,7 +1750,7 @@ fn seek_update<E: Env + 'static>(
             let premium = auth
                 .user
                 .premium_expire
-                .filter(|premium_expire| premium_expire > &Utc::now());
+                .filter(|premium_expire| premium_expire > &E::now());
 
             // only if user is not premium
             premium.is_none()
