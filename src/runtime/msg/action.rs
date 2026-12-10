@@ -17,7 +17,7 @@ use crate::{
         profiles_manager::Selected as ProfilesManagerSelected,
     },
     types::{
-        addon::Descriptor,
+        addon::{Descriptor, ResourceRequest},
         api::AuthRequest,
         content_settings::{CatalogWeights, ContentSettingsKey},
         library::LibraryItemId,
@@ -143,6 +143,28 @@ pub enum ActionCtx {
         pin: Option<String>,
     },
     RemoteConfig(ActionRemoteConfig),
+    /// Downloads kept by the streaming server, see `ctx.downloads`.
+    Downloads(ActionDownloads),
+}
+
+#[derive(Clone, Deserialize, Debug)]
+#[serde(tag = "action", content = "args")]
+pub enum ActionDownloads {
+    /// Reload the download list from the streaming server.
+    Refresh,
+    /// Download a stream with its meta, artwork and subtitles (Supporters only).
+    #[serde(rename_all = "camelCase")]
+    Add {
+        stream: Stream,
+        stream_request: ResourceRequest,
+        meta_request: ResourceRequest,
+    },
+    /// Pause a download by its id.
+    Pause(String),
+    /// Resume a download by its id.
+    Resume(String),
+    /// Remove a download and its files by its id.
+    Remove(String),
 }
 
 #[derive(Clone, Deserialize, Debug)]

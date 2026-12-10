@@ -16,6 +16,7 @@ use crate::{
             SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
             SupporterTokenResponse,
         },
+        downloads::Download,
         library::{LibraryBucket, LibraryItem, LibraryItemId},
         profile::{Auth, AuthKey, Profile, Settings, User},
         rating::{RatingGetStatusResponse, RatingSendResponse},
@@ -178,6 +179,12 @@ pub enum Internal {
     StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
     /// Result for removing download by id.
     StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
+    DownloadsListResult(Url, String, Result<Vec<Download>, EnvError>),
+    DownloadsMetaItemResult(String, Result<MetaItem, EnvError>),
+    DownloadsAddResult(String, Result<(), EnvError>),
+    DownloadsUpdateResult(String, Result<(), EnvError>),
+    /// Dispatched when downloads change with a flag if the finished downloads changed.
+    DownloadsChanged(bool),
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.
