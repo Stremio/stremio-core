@@ -169,7 +169,10 @@
 <a href="#168" id="168">168</a>
 <a href="#169" id="169">169</a>
 <a href="#170" id="170">170</a>
-<a href="#171" id="171">171</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
+<a href="#171" id="171">171</a>
+<a href="#172" id="172">172</a>
+<a href="#173" id="173">173</a>
+<a href="#174" id="174">174</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::ResourceRequest;
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -230,6 +233,8 @@
     <span class="kw">pub </span>profile_lock_timeout: <span class="prelude-ty">Option</span>&lt;u32&gt;,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>profile_lock_last_activity: <span class="prelude-ty">Option</span>&lt;DateTime&lt;Utc&gt;&gt;,
+    <span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>player_landscape_lock: bool,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>show_clock_in_player: bool,
     <span class="attr">#[serde(default)]
@@ -333,6 +338,7 @@
             discord_rpc_enabled: <span class="bool-val">false</span>,
             profile_lock_timeout: <span class="prelude-val">Some</span>(<span class="number">0</span>),
             profile_lock_last_activity: <span class="prelude-val">None</span>,
+            player_landscape_lock: <span class="bool-val">false</span>,
             show_clock_in_player: <span class="bool-val">false</span>,
             subtitles_hide_other_langs: <span class="bool-val">false</span>,
             board_spotlight: BoardSpotlight::default(),
