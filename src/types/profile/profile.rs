@@ -1,12 +1,18 @@
-use crate::constants::OFFICIAL_ADDONS;
-use crate::runtime::Env;
-use crate::types::addon::Descriptor;
-use crate::types::profile::{Auth, AuthKey, Settings, UserFeatures};
-use crate::types::{UniqueVec, UniqueVecAdapter};
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_with::serde_as;
 use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_with::{serde_as, VecSkipError};
 use url::Url;
+
+use crate::{
+    constants::OFFICIAL_ADDONS,
+    runtime::Env,
+    types::{
+        addon::Descriptor,
+        profile::{Auth, AuthKey, Settings, UserFeatures},
+        UniqueVec, UniqueVecAdapter,
+    },
+};
 
 use super::UserId;
 
@@ -24,7 +30,7 @@ pub struct Profile {
     /// Master account auth key, stored when using a profile user
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master_key: Option<AuthKey>,
-    #[serde_as(deserialize_as = "UniqueVec<Vec<_>, DescriptorUniqueVecAdapter>")]
+    #[serde_as(deserialize_as = "UniqueVec<VecSkipError<_>, DescriptorUniqueVecAdapter>")]
     pub addons: Vec<Descriptor>,
     /// This locking flag is raised when the API addon fetch request has failed
     /// in order to avoid overwriting the user's addons in the API
