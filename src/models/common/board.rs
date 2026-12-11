@@ -32,6 +32,7 @@ pub fn board_plan<'a>(
     content_settings: &ContentSettingsBucket,
 ) -> Vec<(&'a Descriptor, &'a ManifestCatalog, ResourceRequest)> {
     let extra = vec![];
+    let mut seen = HashSet::new();
     AggrRequest::AllCatalogs {
         extra: &extra,
         r#type: &None,
@@ -57,6 +58,8 @@ pub fn board_plan<'a>(
     .sorted_by_key(|(addon, catalog, _)| {
         content_settings.catalog_position(&ContentSettingsGroup::Board, addon, catalog)
     })
+    // Board requests all use the catalog resource with no extra values.
+    .filter(|(addon, catalog, _)| seen.insert((&addon.transport_url, &catalog.r#type, &catalog.id)))
     .collect()
 }
 
