@@ -21,6 +21,7 @@ use crate::types::{
 pub fn update_profile<E: Env + 'static>(
     profile: &mut Profile,
     streams: &mut StreamsBucket,
+    addons_generation: &mut u64,
     status: &CtxStatus,
     msg: &Msg,
 ) -> Effects {
@@ -40,6 +41,7 @@ pub fn update_profile<E: Env + 'static>(
             };
             if *profile != next_profile {
                 *profile = next_profile;
+                *addons_generation += 1;
                 Effects::msg(Msg::Internal(Internal::ProfileChanged))
             } else {
                 Effects::none().unchanged()
@@ -99,7 +101,10 @@ pub fn update_profile<E: Env + 'static>(
             .unchanged(),
         },
         Msg::Action(Action::Ctx(ActionCtx::PullAddonsFromAPI)) => match profile.auth_key() {
-            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            Some(auth_key) => {
+                *addons_generation += 1;
+                Effects::one(pull_addons_from_api::<E>(auth_key, *addons_generation)).unchanged()
+            }
             _ => {
                 let next_addons = profile
                     .addons
@@ -138,6 +143,7 @@ pub fn update_profile<E: Env + 'static>(
                     .collect();
                 if profile.addons != next_addons {
                     profile.addons = next_addons;
+                    *addons_generation += 1;
                     Effects::msg(Msg::Event(Event::AddonsPulledFromAPI { transport_urls }))
                         .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
                 } else {
@@ -199,6 +205,7 @@ pub fn update_profile<E: Env + 'static>(
                 return addon_upgrade_error_effects(addon, OtherError::AddonIsProtected);
             }
             addon.clone_into(&mut profile.addons[addon_position]);
+            *addons_generation += 1;
             let push_to_api_effects = match profile.auth_key() {
                 Some(auth_key) => {
                     Effects::one(push_addons_to_api::<E>(profile.addons.to_owned(), auth_key))
@@ -240,6 +247,7 @@ pub fn update_profile<E: Env + 'static>(
             if let Some(addon_position) = addon_position {
                 if !profile.addons[addon_position].flags.protected && !addon.flags.protected {
                     profile.addons.remove(addon_position);
+                    *addons_generation += 1;
 
                     // Remove stream related to this addon from the streams bucket
                     streams
@@ -410,8 +418,10 @@ pub fn update_profile<E: Env + 'static>(
 
             if *profile != next_profile {
                 *profile = next_profile;
+                *addons_generation += 1;
                 let save_effect = Effects::msg(Msg::Internal(Internal::ProfileChanged));
-                let addons_effect = Effects::one(pull_addons_from_api::<E>(&auth.key));
+                let addons_effect =
+                    Effects::one(pull_addons_from_api::<E>(&auth.key, *addons_generation));
                 let profile_switched_event = Effects::msg(Msg::Event(Event::ProfileSwitched {
                     uid: Some(auth.user.id.clone()),
                 }));
@@ -424,7 +434,10 @@ pub fn update_profile<E: Env + 'static>(
             }
         }
         Msg::Internal(Internal::ActiveProfileDataImported) => match profile.auth_key() {
-            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            Some(auth_key) => {
+                *addons_generation += 1;
+                Effects::one(pull_addons_from_api::<E>(auth_key, *addons_generation)).unchanged()
+            }
             _ => Effects::none().unchanged(),
         },
         Msg::Internal(Internal::InstallAddon {
@@ -458,6 +471,7 @@ pub fn update_profile<E: Env + 'static>(
                     } else {
                         profile.addons.push(addon.to_owned());
                     };
+                    *addons_generation += 1;
                     let push_to_api_effects = match profile.auth_key() {
                         Some(auth_key) => {
                             if *update_all_profiles {
@@ -510,6 +524,7 @@ pub fn update_profile<E: Env + 'static>(
                     ..
                 }),
             ) if loading_auth_request == auth_request => {
+                *addons_generation += 1;
                 let (mut settings, inactive_settings) =
                     profile.settings_for(Some(&auth.user.id), Settings::default());
                 // The saved streaming server URLs are reset on login as well
@@ -531,10 +546,11 @@ pub fn update_profile<E: Env + 'static>(
             }
             _ => Effects::none().unchanged(),
         },
-        Msg::Internal(Internal::AddonsAPIResult(
-            APIRequest::AddonCollectionGet { auth_key, .. },
+        Msg::Internal(Internal::AddonsAPIResult {
+            auth_key,
+            generation,
             result,
-        )) if profile.auth_key() == Some(auth_key) => {
+        }) if profile.auth_key() == Some(auth_key) && *addons_generation == *generation => {
             let profile_effects = match result {
                 Ok(addons) => {
                     let prev_transport_urls = profile
@@ -753,9 +769,10 @@ fn push_user_to_api<E: Env + 'static>(user: User, auth_key: &AuthKey) -> Effect 
     .into()
 }
 
-fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
+fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey, generation: u64) -> Effect {
+    let auth_key = auth_key.to_owned();
     let request = APIRequest::AddonCollectionGet {
-        auth_key: auth_key.to_owned(),
+        auth_key: auth_key.clone(),
         update: true,
     };
     EffectFuture::Concurrent(
@@ -766,7 +783,13 @@ fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
             .map_ok(|CollectionResponse { addons, .. }| addons)
-            .map(move |result| Msg::Internal(Internal::AddonsAPIResult(request, result)))
+            .map(move |result| {
+                Msg::Internal(Internal::AddonsAPIResult {
+                    auth_key,
+                    generation,
+                    result,
+                })
+            })
             .boxed_env(),
     )
     .into()
