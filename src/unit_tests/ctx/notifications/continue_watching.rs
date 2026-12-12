@@ -60,6 +60,7 @@ fn continue_watching_refreshes_after_pulling_episode_notifications() {
             ..Default::default()
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let response: ResourceResponse = serde_json::from_value(json!({
         "metasDetailed": [{
@@ -107,6 +108,7 @@ fn continue_watching_refreshes_after_pulling_episode_notifications() {
             r#type: None,
             sort: Default::default(),
             page: Default::default(),
+            folder: None,
         },
     })));
     assert!(runtime

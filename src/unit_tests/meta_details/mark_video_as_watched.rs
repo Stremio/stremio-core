@@ -120,6 +120,7 @@ fn create_library_item(video_id: &str) -> LibraryItem {
             ..Default::default()
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     }
 }
 
