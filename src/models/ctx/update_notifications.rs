@@ -1,6 +1,6 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::Duration;
 use futures::FutureExt;
 use lazysort::SortedBy;
 use once_cell::sync::Lazy;
@@ -160,14 +160,16 @@ pub fn update_notifications<E: Env + 'static>(
                 Effects::none().unchanged()
             };
 
-            let notifications_effects = if notification_items_effects.has_changed {
-                Effects::msg(Msg::Internal(Internal::NotificationsChanged))
-            } else {
-                Effects::none().unchanged()
-            };
-            notification_catalogs_effects
-                .join(notification_items_effects)
-                .join(notifications_effects)
+            notification_catalogs_effects.join(notifications_changed(notification_items_effects))
+        }
+        // Playback and watched-state changes can change the count immediately.
+        // Removal and disabling notifications have their own dismissal effect.
+        Msg::Internal(Internal::UpdateLibraryItem(item)) if item.should_pull_notifications() => {
+            notifications_changed(update_notification_items::<E>(
+                &mut notifications.items,
+                notification_catalogs,
+                library,
+            ))
         }
         Msg::Internal(Internal::DismissNotificationItem(id)) => {
             dismiss_notification_item::<E>(library, notifications, id)
@@ -179,154 +181,102 @@ pub fn update_notifications<E: Env + 'static>(
     }
 }
 
+fn notifications_changed(effects: Effects) -> Effects {
+    if effects.has_changed {
+        effects.join(Effects::msg(Msg::Internal(Internal::NotificationsChanged)))
+    } else {
+        effects
+    }
+}
+
 fn update_notification_items<E: Env + 'static>(
     notification_items: &mut HashMap<MetaItemId, HashMap<VideoId, NotificationItem>>,
     notification_catalogs: &[ResourceLoadable<Vec<MetaItem>>],
     library: &LibraryBucket,
 ) -> Effects {
-    let selected_catalogs = notification_catalogs
+    let now = E::now();
+    let mut catalog_items = HashMap::new();
+    for meta in notification_catalogs
         .iter()
-        // take all catalogs with successful result or error
-        .filter(|catalog| {
-            matches!(
-                &catalog.content,
-                Some(Loadable::Ready(_)) | Some(Loadable::Err(_))
-            )
-        })
-        .collect::<Vec<_>>();
+        .filter_map(|catalog| catalog.content.as_ref().and_then(Loadable::ready))
+        .flatten()
+        .filter(|meta| !meta.videos.is_empty())
+    {
+        catalog_items
+            .entry(meta.preview.id.as_str())
+            .or_insert(meta);
+    }
 
-    // shared function to decide if a given video should be included in notifications
-    // or excluded
-    // returns the video_released DateTime extracted from the arguments if it should be retained
-    let should_retail_video_released = |last_watched: Option<&DateTime<Utc>>,
-                                        video_released: Option<&DateTime<Utc>>|
-     -> Option<DateTime<Utc>> {
-        match (last_watched, video_released) {
-            (Some(last_watched), Some(video_released)) => {
-                if last_watched < video_released &&
-                        // exclude future videos (i.e. that will air in the future)
-                        video_released <= &E::now()
-                {
-                    Some(*video_released)
-                } else {
-                    None
+    let mut next_notification_items = HashMap::new();
+    for (meta_id, item) in &library.items {
+        if !item.should_pull_notifications() {
+            continue;
+        }
+        let state = &item.state;
+        let watched_anchor = state
+            .watched
+            .as_ref()
+            .and_then(|field| field.watched_anchor());
+        let eligible = |released| {
+            released <= now
+                && state
+                    .notifications_dismissed_at
+                    .map_or(true, |date| date < released)
+        };
+        let mut videos = HashMap::new();
+        if let Some(meta) = catalog_items.get(meta_id.as_str()) {
+            let anchor = watched_anchor.and_then(|id| meta.videos.iter().find(|v| v.id == id));
+            // Use the library entry's creation date once we can read per-episode
+            // watch history. Series playback time does not tell us which episodes were watched.
+            let cutoff = match anchor {
+                Some(anchor) => item.ctime.or(anchor.released).or(state.last_watched),
+                None => state.last_watched,
+            };
+            let watched = anchor.map(|_| state.watched_bitfield(&meta.videos));
+            // Some addons return only their latest episodes. If the watch anchor
+            // is absent, keep alerts already established for episodes still listed.
+            let cached = watched_anchor
+                .filter(|_| anchor.is_none())
+                .and_then(|_| notification_items.get(meta_id));
+            for video in meta.videos_iter() {
+                if let Some(released) = video.released.filter(|&released| {
+                    eligible(released)
+                        && (cutoff.is_some_and(|cutoff| cutoff < released)
+                            || (item.ctime.map_or(true, |created| created < released)
+                                && cached.is_some_and(|items| items.contains_key(&video.id))))
+                        && !watched
+                            .as_ref()
+                            .is_some_and(|field| field.get_video(&video.id))
+                }) {
+                    videos
+                        .entry(video.id.clone())
+                        .or_insert_with(|| NotificationItem {
+                            meta_id: meta_id.clone(),
+                            video_id: video.id.clone(),
+                            video_released: released,
+                        });
                 }
             }
-            // if you've never watched an episode, then we want to include new videos
-            (None, Some(video_released)) => Some(*video_released),
-            _ => None,
+        } else if let Some(cached) = notification_items.get(meta_id) {
+            // The cached alerts already passed the catalog rule. Playback time is
+            // not a reliable cutoff for them while the catalog is unavailable.
+            let cutoff = if watched_anchor.is_some() {
+                item.ctime
+            } else {
+                state.last_watched
+            };
+            videos.extend(cached.iter().filter_map(|(id, video)| {
+                let released = video.video_released;
+                (eligible(released)
+                    && cutoff.map_or(true, |cutoff| cutoff < released)
+                    && watched_anchor != Some(id.as_str()))
+                .then(|| (id.clone(), video.clone()))
+            }));
         }
-    };
-
-    let next_notification_items =
-        library
-            .items
-            .iter()
-            .fold(HashMap::new(), |mut map, (meta_id, library_item)| {
-                // Exit early if we don't need to pull notifications for the library item
-                if !library_item.should_pull_notifications() {
-                    return map;
-                }
-
-                // find the first occurrence of the meta item inside the catalogs
-                let meta_item = match selected_catalogs.iter().find_map(|catalog| {
-                    catalog
-                        .content
-                        .as_ref()
-                        .and_then(|content| content.ready())
-                        .and_then(|content| {
-                            content.iter().find(|meta_item| {
-                                &meta_item.preview.id == meta_id && !meta_item.videos.is_empty()
-                            })
-                        })
-                }) {
-                    Some(meta_item) => meta_item,
-                    _ => {
-                        // try to default to currently existing notifications in the bucket before returning
-                        match notification_items.get(meta_id) {
-                            Some(existing_notifications) if !existing_notifications.is_empty() => {
-                                let filtered_current_notifs = existing_notifications
-                                    .iter()
-                                    .filter_map(|(video_id, notif_item)| {
-                                        // filter by the same requirements as new videos
-                                        // to remove videos that no longer match
-                                        if should_retail_video_released(
-                                            library_item.state.last_watched.as_ref(),
-                                            Some(&notif_item.video_released),
-                                        )
-                                        .is_some()
-                                        {
-                                            Some((video_id.to_owned(), notif_item.to_owned()))
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .collect();
-                                map.insert(meta_id.to_owned(), filtered_current_notifs);
-                            }
-                            _ => {
-                                // in any other case - skip it, e.g. meta_id not found or empty notifications
-                            }
-                        }
-
-                        return map;
-                    }
-                };
-
-                let mut meta_notifs: &mut HashMap<_, _> =
-                    map.entry(meta_id.to_owned()).or_default();
-
-                // meta items videos
-                meta_item
-                    .videos_iter()
-                    .filter_map(
-                        |video| match (&library_item.state.last_watched, video.released) {
-                            (Some(last_watched), Some(video_released)) => {
-                                if should_retail_video_released(
-                                    Some(last_watched),
-                                    Some(&video_released),
-                                )
-                                .is_some()
-                                {
-                                    Some((&library_item.id, &video.id, video_released))
-                                } else {
-                                    None
-                                }
-                            }
-                            _ => None,
-                        },
-                    )
-                    // We need to manually `fold()` instead of `collect()`,
-                    // otherwise the last seen element with a given key
-                    // will be present in the final HashMap instead of the first occurrence.
-                    .fold(
-                        &mut meta_notifs,
-                        |meta_notifs, (meta_id, video_id, video_released)| {
-                            let notif_entry = meta_notifs.entry(video_id.to_owned());
-
-                            // for now just skip same videos that already exist
-                            // leave the first one found in the Vec.
-                            if let Entry::Vacant(new) = notif_entry {
-                                let notification = NotificationItem {
-                                    meta_id: meta_id.to_owned(),
-                                    video_id: video_id.to_owned(),
-                                    video_released,
-                                };
-
-                                new.insert(notification);
-                            }
-
-                            meta_notifs
-                        },
-                    );
-
-                // if not videos were added and the hashmap is empty, just remove the MetaItem record all together
-                if meta_notifs.is_empty() {
-                    map.remove(meta_id);
-                }
-
-                map
-            });
+        if !videos.is_empty() {
+            next_notification_items.insert(meta_id.clone(), videos);
+        }
+    }
 
     eq_update(notification_items, next_notification_items)
 }
@@ -372,13 +322,10 @@ fn dismiss_notification_item<E: Env + 'static>(
 ) -> Effects {
     match notifications.items.remove(id) {
         Some(_) => {
-            // when dismissing notifications, make sure we update the `last_watched`
-            // of the LibraryItem this way if we've only `DismissedNotificationItem`
-            // the next time we `PullNotifications` we won't see the same notifications.
             let library_item_effects = match library.items.get(id) {
                 Some(library_item) => {
                     let mut library_item = library_item.to_owned();
-                    library_item.state.last_watched = Some(E::now());
+                    library_item.state.notifications_dismissed_at = Some(E::now());
 
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                         .unchanged()
