@@ -4,7 +4,7 @@ use crate::types::addon::Descriptor;
 use crate::types::profile::{Auth, AuthKey, Settings, UserFeatures};
 use crate::types::{UniqueVec, UniqueVecAdapter};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_with::serde_as;
+use serde_with::{serde_as, DefaultOnNull, IfIsHumanReadable};
 use std::collections::BTreeMap;
 use url::Url;
 
@@ -31,6 +31,8 @@ pub struct Profile {
     /// if they install a new addon locally when we have defaulted to the official ones
     #[serde(default)]
     pub addons_locked: bool,
+    #[serde(default)]
+    #[serde_as(deserialize_as = "IfIsHumanReadable<DefaultOnNull>")]
     pub settings: Settings,
     /// Settings of the other users that were active on this device, keyed by user id
     #[serde(
