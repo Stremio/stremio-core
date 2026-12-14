@@ -129,8 +129,7 @@ pub struct Player {
     /// Whether the player has reported unpaused playback for this load.
     #[serde(skip_serializing)]
     pub playback_started: bool,
-    /// Whether playback time has advanced during the current load.
-    #[serde(skip)]
+    #[serde(skip_serializing)]
     pub playback_progressed: bool,
     #[serde(skip_serializing)]
     pub ended: bool,
@@ -686,7 +685,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // send the right actions and update the times accordingly
                     // when the state changes (from seeking to playing and vice versa)
                     if time > &library_item.state.time_offset {
-                        self.playback_progressed |= *duration > 0;
+                        self.playback_progressed |= *duration > 0 && self.paused != Some(true);
                         time.clone_into(&mut library_item.state.time_offset);
                         duration.clone_into(&mut library_item.state.duration);
                     }
@@ -1385,6 +1384,7 @@ fn item_state_update<E: Env>(
         (Some(library_item), _, _)
             if marked_video_as_watched
                 || (playback_progressed
+                    && library_item.state.duration > 0
                     && library_item.state.time_offset as f64
                         > library_item.state.duration as f64 * CREDITS_THRESHOLD_COEF) =>
         {
