@@ -13,8 +13,8 @@ use crate::types::{
     content_settings::CatalogWeights,
     library::LibraryItem,
     player::VideoInfo,
-    profile::{AuthKey, User, UserId},
-    True,
+    profile::{AuthKey, DescriptorUniqueVecAdapter, User, UserId},
+    True, UniqueVec,
 };
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -48,9 +48,11 @@ impl<T> From<APIResult<T>> for Result<T, APIError> {
     }
 }
 
+#[serde_as]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionResponse {
+    #[serde_as(deserialize_as = "UniqueVec<Vec<_>, DescriptorUniqueVecAdapter>")]
     pub addons: Vec<Descriptor>,
     pub last_modified: DateTime<Utc>,
 }
@@ -224,9 +226,11 @@ pub struct ProfilesAddonsResponse {
     pub profiles: HashMap<String, ProfileDataEntry>,
 }
 
+#[serde_as]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileDataEntry {
+    #[serde_as(deserialize_as = "UniqueVec<Vec<_>, DescriptorUniqueVecAdapter>")]
     pub addons: Vec<Descriptor>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_weights: Option<CatalogWeights>,
