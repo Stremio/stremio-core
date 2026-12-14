@@ -6,7 +6,7 @@ use crate::runtime::{
     msg::{Event, Internal, Msg},
     Effect, EffectFuture, Effects, Env, EnvFutureExt,
 };
-use crate::types::server_urls::ServerUrlsBucket;
+use crate::types::{profile::UserId, server_urls::ServerUrlsBucket};
 
 use super::{CtxError, CtxStatus};
 
@@ -16,6 +16,9 @@ pub fn update_streaming_server_urls<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
+        Msg::Internal(Internal::Logout(_)) => {
+            reset_streaming_server_urls::<E>(streaming_server_urls, None)
+        }
         Msg::Action(Action::Ctx(ActionCtx::AddServerUrl(url))) => {
             streaming_server_urls.add_url::<E>(url.clone());
             Effects::msg(Msg::Internal(Internal::StreamingServerUrlsBucketChanged))
@@ -28,9 +31,10 @@ pub fn update_streaming_server_urls<E: Env + 'static>(
             (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
                 if loading_auth_request == auth_request =>
             {
-                let next_server_urls = ServerUrlsBucket::new::<E>(Some(auth.user.id.to_owned()));
-                *streaming_server_urls = next_server_urls;
-                Effects::msg(Msg::Internal(Internal::StreamingServerUrlsBucketChanged))
+                reset_streaming_server_urls::<E>(
+                    streaming_server_urls,
+                    Some(auth.user.id.to_owned()),
+                )
             }
             _ => Effects::none().unchanged(),
         },
@@ -39,6 +43,15 @@ pub fn update_streaming_server_urls<E: Env + 'static>(
         }
         _ => Effects::none().unchanged(),
     }
+}
+
+fn reset_streaming_server_urls<E: Env + 'static>(
+    streaming_server_urls: &mut ServerUrlsBucket,
+    uid: Option<UserId>,
+) -> Effects {
+    let next_server_urls = ServerUrlsBucket::new::<E>(uid);
+    *streaming_server_urls = next_server_urls;
+    Effects::msg(Msg::Internal(Internal::StreamingServerUrlsBucketChanged))
 }
 
 fn push_server_urls_to_storage<E: Env + 'static>(

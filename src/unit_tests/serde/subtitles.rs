@@ -10,6 +10,8 @@ fn subtitles() {
             lang: "lang".to_owned(),
             url: Url::parse("https://url").unwrap(),
             label: None,
+            sub_group: None,
+            sub_group_offset: None,
             fonts: vec![],
         },
         &[
@@ -36,6 +38,8 @@ fn subtitles_with_label() {
             lang: "eng".to_owned(),
             url: Url::parse("https://url").unwrap(),
             label: Some("eng #1 [opensubtitles] 1080p.BluRay".to_owned()),
+            sub_group: None,
+            sub_group_offset: None,
             fonts: vec![],
         },
         &[
@@ -65,6 +69,8 @@ fn subtitles_with_fonts() {
             lang: "eng".to_owned(),
             url: Url::parse("https://url").unwrap(),
             label: None,
+            sub_group: None,
+            sub_group_offset: None,
             fonts: vec![
                 Url::parse("https://example.com/font.ttf").unwrap(),
                 Url::parse("https://example.com/font.otf").unwrap(),

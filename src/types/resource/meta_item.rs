@@ -293,7 +293,7 @@ impl MetaItem {
                         && info.start_time > now
                         && current
                             .and_then(|video| video.epg_info.as_ref())
-                            .map_or(true, |current| info.start_time >= current.end_time)
+                            .is_none_or(|current| info.start_time >= current.end_time)
                 })
             })
             .min_by_key(|video| video.epg_info.as_ref().map(|info| info.start_time));
@@ -326,7 +326,7 @@ impl MetaItem {
             let released = next
                 .released
                 .as_ref()
-                .map_or(true, |released| released <= now);
+                .is_none_or(|released| released <= now);
             (next_season != 0 || cur_season == next_season) && released
         })
     }

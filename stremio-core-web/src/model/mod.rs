@@ -39,5 +39,8 @@ use serialize_streaming_server::*;
 mod serialize_data_export;
 use serialize_data_export::*;
 
+mod serialize_profiles_manager;
+use serialize_profiles_manager::*;
+
 mod model;
 pub use model::*;
