@@ -98,7 +98,9 @@ pub fn update_notifications<E: Env + 'static>(
                         ),
                     );
 
-                    notifications.last_updated = Some(E::now());
+                    if !catalog_resource_effects.is_empty() {
+                        notifications.last_updated = Some(E::now());
+                    }
 
                     catalog_resource_effects
                 } else {
@@ -112,8 +114,6 @@ pub fn update_notifications<E: Env + 'static>(
                 library,
             );
 
-            // When no fetch is scheduled, no result will arrive to publish changes
-            // such as an episode in the cached catalog reaching its release time.
             let publish_now = notifications_catalog_resource_effects.is_empty()
                 && notification_items_effects.has_changed;
             let effects = notifications_catalog_resource_effects.join(notification_items_effects);
