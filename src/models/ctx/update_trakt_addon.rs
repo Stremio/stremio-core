@@ -23,7 +23,9 @@ pub fn update_trakt_addon<E: Env + 'static>(
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => eq_update(trakt_addon, None),
+        Msg::Internal(Internal::Logout(_)) | Msg::Internal(Internal::ProfileSwitched { .. }) => {
+            eq_update(trakt_addon, None)
+        }
         Msg::Action(Action::Ctx(ActionCtx::InstallTraktAddon)) => {
             Effects::msg(Msg::Internal(Internal::InstallTraktAddon))
         }
@@ -52,9 +54,12 @@ pub fn update_trakt_addon<E: Env + 'static>(
                         addon.transport_url
                             == build_track_addon_url(&uid).expect("Should be valid url")
                     }) {
-                        Some(trakt_addon) => Effects::msg(Msg::Internal(Internal::UninstallAddon(
-                            trakt_addon.clone(),
-                        ))),
+                        Some(trakt_addon) => {
+                            Effects::msg(Msg::Internal(Internal::UninstallAddon {
+                                addon: trakt_addon.clone(),
+                                update_all_profiles: false,
+                            }))
+                        }
                         None => Effects::none().unchanged(),
                     }
                 }
@@ -78,7 +83,10 @@ pub fn update_trakt_addon<E: Env + 'static>(
                     ..
                 }) if trakt_addon_effects.has_changed => Effects::msgs(vec![
                     Msg::Event(Event::TraktAddonFetched { uid: profile.uid() }),
-                    Msg::Internal(Internal::InstallAddon(addon.to_owned())),
+                    Msg::Internal(Internal::InstallAddon {
+                        addon: addon.to_owned(),
+                        update_all_profiles: false,
+                    }),
                 ])
                 .unchanged(),
                 Some(DescriptorLoadable {

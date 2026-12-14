@@ -1,18 +1,26 @@
-use crate::constants::{CATALOG_RESOURCE_NAME, SKIP_EXTRA_PROP, TYPE_PRIORITIES};
-use crate::models::common::{
-    compare_with_priorities, eq_update, resource_update_with_vector_content, ResourceAction,
-    ResourceLoadable,
+use crate::{
+    constants::{CATALOG_RESOURCE_NAME, SKIP_EXTRA_PROP, TYPE_PRIORITIES},
+    models::{
+        common::{
+            compare_with_priorities, eq_update, resource_update_with_vector_content,
+            ResourceAction, ResourceLoadable,
+        },
+        ctx::Ctx,
+    },
+    runtime::{
+        msg::{Action, ActionCatalogWithFilters, ActionLoad, Internal, Msg},
+        Effects, Env, UpdateWithCtx,
+    },
+    types::{
+        addon::{
+            Descriptor, DescriptorPreview, ExtraExt, Manifest, ManifestCatalog, ResourcePath,
+            ResourceRequest, ResourceResponse,
+        },
+        content_settings::{ContentSettingsBucket, ContentSettingsGroup},
+        profile::Profile,
+        resource::MetaItemPreview,
+    },
 };
-use crate::models::ctx::Ctx;
-use crate::runtime::msg::{Action, ActionCatalogWithFilters, ActionLoad, Internal, Msg};
-use crate::runtime::{Effects, Env, UpdateWithCtx};
-use crate::types::addon::{
-    Descriptor, DescriptorPreview, ExtraExt, Manifest, ManifestCatalog, ResourcePath,
-    ResourceRequest, ResourceResponse,
-};
-use crate::types::profile::Profile;
-use crate::types::resource::MetaItemPreview;
-use boolinator::Boolinator;
 use derivative::Derivative;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
@@ -141,6 +149,7 @@ impl<T: CatalogResourceAdapter> CatalogWithFilters<T> {
             &model.selected,
             &model.catalog,
             profile,
+            &ContentSettingsBucket::default(),
         )
         .unchanged();
         (model, selectable_effects)
@@ -157,6 +166,13 @@ where
         match msg {
             Msg::Action(Action::Load(ActionLoad::CatalogWithFilters(selected)))
             | Msg::Action(Action::Load(ActionLoad::CatalogWithFiltersSelection(selected))) => {
+                let selectable_effects = selectable_update(
+                    &mut self.selectable,
+                    &self.selected,
+                    &self.catalog,
+                    &ctx.profile,
+                    &ctx.content_settings,
+                );
                 let selected_effects =
                     selected_update::<T>(&mut self.selected, &self.selectable, selected);
                 let catalog_effects = match self.selected.as_ref() {
@@ -175,12 +191,13 @@ where
                     ),
                     _ => Effects::none().unchanged(),
                 };
-                let selectable_effects = selectable_update(
+                let selectable_effects = selectable_effects.join(selectable_update(
                     &mut self.selectable,
                     &self.selected,
                     &self.catalog,
                     &ctx.profile,
-                );
+                    &ctx.content_settings,
+                ));
                 selected_effects
                     .join(catalog_effects)
                     .join(selectable_effects)
@@ -193,6 +210,7 @@ where
                     &self.selected,
                     &self.catalog,
                     &ctx.profile,
+                    &ctx.content_settings,
                 );
                 selected_effects
                     .join(catalog_effects)
@@ -211,6 +229,7 @@ where
                             &self.selected,
                             &self.catalog,
                             &ctx.profile,
+                            &ctx.content_settings,
                         );
                         catalog_effects.join(selectable_effects)
                     }
@@ -233,15 +252,18 @@ where
                         &self.selected,
                         &self.catalog,
                         &ctx.profile,
+                        &ctx.content_settings,
                     );
                     catalog_effects.join(selectable_effects)
                 })
                 .unwrap_or_else(|| Effects::none().unchanged()),
-            Msg::Internal(Internal::ProfileChanged) => selectable_update(
+            Msg::Internal(Internal::ProfileChanged)
+            | Msg::Internal(Internal::ContentSettingsChanged) => selectable_update(
                 &mut self.selectable,
                 &self.selected,
                 &self.catalog,
                 &ctx.profile,
+                &ctx.content_settings,
             ),
             Msg::Internal(Internal::LibraryChanged(_)) => Effects::none(),
             _ => Effects::none().unchanged(),
@@ -330,6 +352,7 @@ fn selectable_update<T: CatalogResourceAdapter>(
     selected: &Option<Selected>,
     catalog: &Catalog<T>,
     profile: &Profile,
+    content_settings: &ContentSettingsBucket,
 ) -> Effects {
     let selectable_catalogs = profile
         .addons
@@ -338,6 +361,14 @@ fn selectable_update<T: CatalogResourceAdapter>(
             T::catalogs(&addon.manifest)
                 .iter()
                 .map(move |manifest_catalog| (addon, manifest_catalog))
+        })
+        .filter(|(addon, manifest_catalog)| {
+            T::resource() != CATALOG_RESOURCE_NAME
+                || !content_settings.catalog_hidden(
+                    &ContentSettingsGroup::Board,
+                    addon,
+                    manifest_catalog,
+                )
         })
         .filter_map(|(addon, manifest_catalog)| {
             manifest_catalog.default_required_extra().map(|extra| {
@@ -452,32 +483,29 @@ fn selectable_update<T: CatalogResourceAdapter>(
                     extra_prop.name != SKIP_EXTRA_PROP.name && !extra_prop.options.is_empty()
                 })
                 .map(|extra_prop| {
-                    let none_option =
-                        (!extra_prop.is_required)
-                            .as_option()
-                            .map(|_| SelectableExtraOption {
-                                value: None,
-                                selected: selected
+                    let none_option = (!extra_prop.is_required).then(|| SelectableExtraOption {
+                        value: None,
+                        selected: selected
+                            .request
+                            .path
+                            .extra
+                            .iter()
+                            .all(|extra_value| extra_value.name != extra_prop.name),
+                        request: ResourceRequest {
+                            base: selected.request.base.to_owned(),
+                            path: ResourcePath {
+                                id: manifest_catalog.id.to_owned(),
+                                r#type: manifest_catalog.r#type.to_owned(),
+                                resource: selected.request.path.resource.to_owned(),
+                                extra: selected
                                     .request
                                     .path
                                     .extra
-                                    .iter()
-                                    .all(|extra_value| extra_value.name != extra_prop.name),
-                                request: ResourceRequest {
-                                    base: selected.request.base.to_owned(),
-                                    path: ResourcePath {
-                                        id: manifest_catalog.id.to_owned(),
-                                        r#type: manifest_catalog.r#type.to_owned(),
-                                        resource: selected.request.path.resource.to_owned(),
-                                        extra: selected
-                                            .request
-                                            .path
-                                            .extra
-                                            .to_owned()
-                                            .extend_one(&extra_prop, None),
-                                    },
-                                },
-                            });
+                                    .to_owned()
+                                    .extend_one(&extra_prop, None),
+                            },
+                        },
+                    });
                     let options = extra_prop
                         .options
                         .iter()
