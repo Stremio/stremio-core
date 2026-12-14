@@ -252,9 +252,35 @@
 <a href="#251" id="251">251</a>
 <a href="#252" id="252">252</a>
 <a href="#253" id="253">253</a>
-<a href="#254" id="254">254</a></pre></div><pre class="rust"><code><span class="kw">use </span>itertools::Itertools;
+<a href="#254" id="254">254</a>
+<a href="#255" id="255">255</a>
+<a href="#256" id="256">256</a>
+<a href="#257" id="257">257</a>
+<a href="#258" id="258">258</a>
+<a href="#259" id="259">259</a>
+<a href="#260" id="260">260</a>
+<a href="#261" id="261">261</a>
+<a href="#262" id="262">262</a>
+<a href="#263" id="263">263</a>
+<a href="#264" id="264">264</a>
+<a href="#265" id="265">265</a>
+<a href="#266" id="266">266</a>
+<a href="#267" id="267">267</a>
+<a href="#268" id="268">268</a>
+<a href="#269" id="269">269</a>
+<a href="#270" id="270">270</a>
+<a href="#271" id="271">271</a>
+<a href="#272" id="272">272</a>
+<a href="#273" id="273">273</a>
+<a href="#274" id="274">274</a>
+<a href="#275" id="275">275</a>
+<a href="#276" id="276">276</a>
+<a href="#277" id="277">277</a>
+<a href="#278" id="278">278</a>
+<a href="#279" id="279">279</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
+
 <span class="kw">use </span>serde::Serialize;
-<span class="kw">use </span>stremio_core::types::content_settings::ContentSettingsGroup;
+<span class="kw">use </span>stremio_core::{constants::SKIP_EXTRA_PROP, types::content_settings::ContentSettingsGroup};
 
 <span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
 </span><span class="kw">use </span>{gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -315,6 +341,10 @@
     <span class="kw">pub </span>addon: DescriptorPreview&lt;<span class="lifetime">'a</span>&gt;,
     <span class="kw">pub </span>content: <span class="prelude-ty">Option</span>&lt;Loadable&lt;Vec&lt;MetaItemPreview&lt;<span class="lifetime">'a</span>&gt;&gt;, String&gt;&gt;,
     <span class="kw">pub </span>deep_links: DiscoverDeepLinks,
+    <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+    </span><span class="kw">pub </span>next_page: <span class="prelude-ty">Option</span>&lt;bool&gt;,
+    <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+    </span><span class="kw">pub </span>loading_next_page: <span class="prelude-ty">Option</span>&lt;bool&gt;,
 }
 
 <span class="attr">#[derive(Serialize)]
@@ -323,16 +353,6 @@
     <span class="kw">pub </span>selected: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
     <span class="kw">pub </span>catalogs: Vec&lt;ResourceLoadable&lt;<span class="lifetime">'a</span>&gt;&gt;,
     <span class="kw">pub </span>spotlight: <span class="prelude-ty">Option</span>&lt;Loadable&lt;Vec&lt;MetaItemPreview&lt;<span class="lifetime">'a</span>&gt;&gt;, String&gt;&gt;,
-}
-
-<span class="kw">fn </span>catalog_items(
-    meta_items: <span class="kw-2">&amp;</span>[stremio_core::types::resource::MetaItemPreview],
-) -&gt; Vec&lt;<span class="kw-2">&amp;</span>stremio_core::types::resource::MetaItemPreview&gt; {
-    meta_items
-        .iter()
-        .unique_by(|meta_item| <span class="kw-2">&amp;</span>meta_item.id)
-        .take(CATALOG_ITEMS_COUNT)
-        .collect()
 }
 
 <span class="kw">fn </span>serialize_item&lt;<span class="lifetime">'a</span>&gt;(
@@ -375,69 +395,96 @@
     }
 }
 
-<span class="kw">fn </span>serialize_page&lt;<span class="lifetime">'a</span>&gt;(
-    catalog: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>CatalogPage&lt;stremio_core::types::resource::MetaItemPreview&gt;,
+<span class="kw">fn </span>serialize_catalog&lt;<span class="lifetime">'a</span>&gt;(
+    pages: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>[CatalogPage&lt;stremio_core::types::resource::MetaItemPreview&gt;],
     ctx: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Ctx,
     streaming_server: <span class="kw-2">&amp;</span>StreamingServer,
+    paginate: bool,
 ) -&gt; <span class="prelude-ty">Option</span>&lt;ResourceLoadable&lt;<span class="lifetime">'a</span>&gt;&gt; {
-    ctx.profile
+    <span class="kw">let </span>first_page = pages.first()<span class="question-mark">?</span>;
+    <span class="kw">let </span>request = <span class="kw-2">&amp;</span>first_page.request;
+    <span class="kw">let </span>addon = ctx
+        .profile
         .addons
         .iter()
-        .find(|addon| addon.transport_url == catalog.request.base)
-        .and_then(|addon| {
-            addon
-                .manifest
-                .catalogs
-                .iter()
-                .find(|manifest_catalog| {
-                    manifest_catalog.id == catalog.request.path.id
-                        &amp;&amp; manifest_catalog.r#type == catalog.request.path.r#type
-                })
-                .map(|manifest_catalog| (addon, manifest_catalog))
-        })
-        .map(|(addon, manifest_catalog)| ResourceLoadable {
-            id: manifest_catalog.id.to_string(),
-            name: manifest_catalog
-                .name
-                .as_ref()
-                .unwrap_or(<span class="kw-2">&amp;</span>addon.manifest.name)
-                .to_string(),
-            r#type: manifest_catalog.r#type.to_string(),
-            title: ctx.content_settings.catalog_title(
-                <span class="kw-2">&amp;</span>ContentSettingsGroup::Board,
-                addon,
-                manifest_catalog,
-            ),
-            addon: DescriptorPreview {
-                manifest: ManifestPreview {
-                    id: <span class="kw-2">&amp;</span>addon.manifest.id,
-                    name: <span class="kw-2">&amp;</span>addon.manifest.name,
-                },
-            },
-            content: <span class="kw">match </span><span class="kw-2">&amp;</span>catalog.content {
-                <span class="prelude-val">Some</span>(Loadable::Ready(meta_items)) =&gt; {
-                    <span class="kw">let </span>poster_shape = meta_items.first().map(|meta_item| <span class="kw-2">&amp;</span>meta_item.poster_shape);
-                    <span class="prelude-val">Some</span>(Loadable::Ready(
-                        catalog_items(meta_items)
-                            .into_iter()
-                            .map(|meta_item| {
-                                serialize_item(
-                                    meta_item,
-                                    poster_shape.unwrap_or(<span class="kw-2">&amp;</span>meta_item.poster_shape),
-                                    <span class="kw-2">&amp;</span>catalog.request,
-                                    ctx,
-                                    streaming_server,
-                                )
-                            })
-                            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
-                    ))
+        .find(|addon| addon.transport_url == request.base)<span class="question-mark">?</span>;
+    <span class="kw">let </span>manifest_catalog =
+        addon.manifest.catalogs.iter().find(|catalog| {
+            catalog.id == request.path.id &amp;&amp; catalog.r#type == request.path.r#type
+        })<span class="question-mark">?</span>;
+
+    <span class="kw">let </span><span class="kw-2">mut </span>last_page_grew = <span class="bool-val">false</span>;
+    <span class="kw">let </span>content = <span class="kw">match </span><span class="kw-2">&amp;</span>first_page.content {
+        <span class="prelude-val">Some</span>(Loadable::Ready(first_items)) =&gt; {
+            <span class="kw">let </span>poster_shape = first_items.first().map(|item| <span class="kw-2">&amp;</span>item.poster_shape);
+            <span class="kw">let </span><span class="kw-2">mut </span>seen = HashSet::new();
+            <span class="kw">let </span><span class="kw-2">mut </span>items = Vec::new();
+            <span class="kw">for </span>page <span class="kw">in </span>pages {
+                <span class="kw">let </span>previous_len = items.len();
+                <span class="kw">let </span>ready = page.content.as_ref().and_then(Loadable::ready);
+                <span class="kw">let </span>unique_items = ready
+                    .into_iter()
+                    .flatten()
+                    .filter(|item| seen.insert(<span class="kw-2">&amp;</span>item.id))
+                    .map(|item| {
+                        serialize_item(
+                            item,
+                            poster_shape.unwrap_or(<span class="kw-2">&amp;</span>item.poster_shape),
+                            request,
+                            ctx,
+                            streaming_server,
+                        )
+                    });
+                <span class="kw">if </span>!paginate {
+                    items.extend(unique_items.take(CATALOG_ITEMS_COUNT));
+                    <span class="kw">break</span>;
                 }
-                <span class="prelude-val">Some</span>(Loadable::Loading) =&gt; <span class="prelude-val">Some</span>(Loadable::Loading),
-                <span class="prelude-val">Some</span>(Loadable::Err(error)) =&gt; <span class="prelude-val">Some</span>(Loadable::Err(error.to_string())),
-                <span class="prelude-val">None </span>=&gt; <span class="prelude-val">None</span>,
+                items.extend(unique_items);
+                last_page_grew = items.len() &gt; previous_len;
+            }
+            <span class="prelude-val">Some</span>(Loadable::Ready(items))
+        }
+        <span class="prelude-val">Some</span>(Loadable::Loading) =&gt; <span class="prelude-val">Some</span>(Loadable::Loading),
+        <span class="prelude-val">Some</span>(Loadable::Err(error)) =&gt; <span class="prelude-val">Some</span>(Loadable::Err(error.to_string())),
+        <span class="prelude-val">None </span>=&gt; <span class="prelude-val">None</span>,
+    };
+
+    <span class="prelude-val">Some</span>(ResourceLoadable {
+        id: manifest_catalog.id.clone(),
+        name: manifest_catalog
+            .name
+            .as_ref()
+            .unwrap_or(<span class="kw-2">&amp;</span>addon.manifest.name)
+            .clone(),
+        r#type: manifest_catalog.r#type.clone(),
+        title: ctx.content_settings.catalog_title(
+            <span class="kw-2">&amp;</span>ContentSettingsGroup::Board,
+            addon,
+            manifest_catalog,
+        ),
+        addon: DescriptorPreview {
+            manifest: ManifestPreview {
+                id: <span class="kw-2">&amp;</span>addon.manifest.id,
+                name: <span class="kw-2">&amp;</span>addon.manifest.name,
             },
-            deep_links: DiscoverDeepLinks::from(<span class="kw-2">&amp;</span>catalog.request).into_web_deep_links(),
-        })
+        },
+        content,
+        deep_links: DiscoverDeepLinks::from(request).into_web_deep_links(),
+        next_page: paginate.then(|| {
+            last_page_grew
+                &amp;&amp; manifest_catalog
+                    .extra
+                    .iter()
+                    .any(|extra| extra.name == SKIP_EXTRA_PROP.name)
+        }),
+        loading_next_page: paginate.then(|| {
+            pages.len() &gt; <span class="number">1
+                </span>&amp;&amp; <span class="macro">matches!</span>(
+                    pages.last().and_then(|page| page.content.as_ref()),
+                    <span class="prelude-val">Some</span>(Loadable::Loading)
+                )
+        }),
+    })
 }
 
 <span class="kw">fn </span>serialize_spotlight&lt;<span class="lifetime">'a</span>&gt;(
@@ -475,14 +522,14 @@
         catalogs_with_extra: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>stremio_core::models::catalogs_with_extra::CatalogsWithExtra,
         ctx: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Ctx,
         streaming_server: <span class="kw-2">&amp;</span>StreamingServer,
+        paginate: bool,
     ) -&gt; <span class="self">Self </span>{
         <span class="self">Self </span>{
             selected: <span class="kw-2">&amp;</span>catalogs_with_extra.selected,
             catalogs: catalogs_with_extra
                 .catalogs
                 .iter()
-                .filter_map(|catalog| catalog.first())
-                .filter_map(|catalog| serialize_page(catalog, ctx, streaming_server))
+                .filter_map(|pages| serialize_catalog(pages, ctx, streaming_server, paginate))
                 .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
             spotlight: serialize_spotlight(<span class="kw-2">&amp;</span>catalogs_with_extra.spotlight, ctx, streaming_server),
         }
@@ -506,4 +553,7 @@
         &lt;JsValue <span class="kw">as </span>JsValueSerdeExt&gt;::from_serde(<span class="kw-2">&amp;</span>catalogs)
     }
 }
+
+<span class="attr">#[cfg(test)]
+</span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

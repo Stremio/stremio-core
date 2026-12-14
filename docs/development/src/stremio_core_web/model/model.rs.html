@@ -392,11 +392,11 @@
                 <span class="kw-2">&amp;</span><span class="self">self</span>.ctx.profile.settings,
             ),
             WebModelField::Board =&gt; {
-                <span class="comment">// let old = serialize_catalogs_with_extra(&amp;self.board, &amp;self.ctx);
-                </span><span class="kw">crate</span>::model::serialize_catalogs_with_extra::CatalogsWithExtra::new(
+                <span class="kw">crate</span>::model::serialize_catalogs_with_extra::CatalogsWithExtra::new(
                     <span class="kw-2">&amp;</span><span class="self">self</span>.board,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.ctx,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.streaming_server,
+                    <span class="bool-val">true</span>,
                 )
                 .serialize_model()
                 .expect(<span class="string">"JsValue from model::CatalogsWithExtra"</span>)
@@ -420,11 +420,11 @@
                 <span class="string">"continuewatching"</span>.to_owned(),
             ),
             WebModelField::Search =&gt; {
-                <span class="comment">// let old = serialize_catalogs_with_extra(&amp;self.search, &amp;self.ctx)
-                </span><span class="kw">crate</span>::model::serialize_catalogs_with_extra::CatalogsWithExtra::new(
+                <span class="kw">crate</span>::model::serialize_catalogs_with_extra::CatalogsWithExtra::new(
                     <span class="kw-2">&amp;</span><span class="self">self</span>.search,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.ctx,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.streaming_server,
+                    <span class="bool-val">false</span>,
                 )
                 .serialize_model()
                 .expect(<span class="string">"JsValue from model::CatalogsWithExtra"</span>)
