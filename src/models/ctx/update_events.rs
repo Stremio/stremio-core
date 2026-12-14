@@ -4,22 +4,26 @@ use futures::{future, FutureExt, TryFutureExt};
 
 use crate::constants::DISMISSED_EVENTS_STORAGE_KEY;
 use crate::models::common::{eq_update, Loadable};
-use crate::models::ctx::CtxError;
-use crate::runtime::msg::{Action, ActionCtx, Event, Internal, Msg};
+use crate::models::ctx::{CtxError, CtxStatus};
+use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
 use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-use crate::types::api::{fetch_api, APIRequest, APIResult, GetModalResponse};
-use crate::types::events::{DismissedEventsBucket, Events};
+use crate::types::{
+    api::{fetch_api, APIRequest, APIResult, GetModalResponse},
+    events::{DismissedEventsBucket, Events},
+    profile::UserId,
+};
 
 pub fn update_events<E: Env + 'static>(
     events: &mut Events,
     dismissed_events: &mut DismissedEventsBucket,
+    status: &CtxStatus,
     msg: &Msg,
 ) -> Effects {
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            let next_dismissed_events = DismissedEventsBucket::default();
-            *dismissed_events = next_dismissed_events;
-            Effects::msg(Msg::Internal(Internal::DismissedEventsChanged))
+        Msg::Internal(Internal::Logout(_)) => reset_events(events, dismissed_events, None),
+        Msg::Internal(Internal::ProfileSwitched { .. }) => {
+            // we dont reset the events on profile switch since the notifs will be reapeatedly shown to the user
+            eq_update(&mut events.modal, Loadable::Loading).join(Effects::one(get_modal::<E>()))
         }
         Msg::Action(Action::Ctx(ActionCtx::GetEvents)) => {
             eq_update(&mut events.modal, Loadable::Loading).join(Effects::one(get_modal::<E>()))
@@ -59,8 +63,27 @@ pub fn update_events<E: Env + 'static>(
         Msg::Internal(Internal::DismissedEventsChanged) => {
             Effects::one(push_dismissed_events_to_storage::<E>(dismissed_events)).unchanged()
         }
+        Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
+            (CtxStatus::Loading(loading_auth_request), Ok(CtxAuthResponse { auth, .. }))
+                if loading_auth_request == auth_request =>
+            {
+                reset_events(events, dismissed_events, Some(auth.user.id.to_owned()))
+            }
+            _ => Effects::none().unchanged(),
+        },
         _ => Effects::none().unchanged(),
     }
+}
+
+fn reset_events(
+    events: &mut Events,
+    dismissed_events: &mut DismissedEventsBucket,
+    uid: Option<UserId>,
+) -> Effects {
+    let next_dismissed_events = DismissedEventsBucket::new(uid);
+    *dismissed_events = next_dismissed_events;
+    Effects::msg(Msg::Internal(Internal::DismissedEventsChanged))
+        .join(eq_update(&mut events.modal, Loadable::Loading))
 }
 
 fn get_modal<E: Env + 'static>() -> Effect {
