@@ -10,7 +10,7 @@ Thank you for helping improve stremio-core.
 
 ## Development
 
-stremio-core requires Rust 1.77 or newer (the MSRV is checked in CI).
+stremio-core requires Rust 1.85 or newer (the MSRV is checked in CI).
 
 ```sh
 cargo build
@@ -22,6 +22,7 @@ When changing code:
 - Fix the root cause with the smallest practical change.
 - Do not include unrelated refactors, formatting, or cleanup.
 - Match the patterns and style of the surrounding code; group crate imports into a single `use crate::{...}` block.
+- Rust doc comments (`///`) are welcome on settings, persisted fields, actions and events: up to 3 lines on what it does and where it is used.
 - Follow the runtime discipline: new actions, internal messages, and events belong in `src/runtime/msg/`, and effects must resolve to `Internal` or `Event` messages, never to an `Action`.
 - Bump `SCHEMA_VERSION` in `src/constants.rs` and add a migration when changing types persisted to storage.
 - Add or update unit tests in `src/unit_tests/` for behavior changes.

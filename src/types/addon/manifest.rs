@@ -135,7 +135,7 @@ impl Manifest {
                     ManifestResource::Full { id_prefixes, .. } => id_prefixes.as_ref(),
                 };
                 let type_supported = types.is_some_and(|types| types.contains(&path.r#type));
-                let id_supported = id_prefixes.map_or(true, |id_prefixes| {
+                let id_supported = id_prefixes.is_none_or(|id_prefixes| {
                     // if prefixes are empty, all ids are supported
                     id_prefixes.is_empty()
                     // if we have prefixes, check if any match

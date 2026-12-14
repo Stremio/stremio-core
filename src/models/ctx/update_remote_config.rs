@@ -243,7 +243,7 @@ fn is_refresh_due(
 }
 
 fn is_newer(started_at: DateTime<Utc>, applied_started_at: Option<DateTime<Utc>>) -> bool {
-    applied_started_at.map_or(true, |applied_started_at| started_at > applied_started_at)
+    applied_started_at.is_none_or(|applied_started_at| started_at > applied_started_at)
 }
 
 fn notification_rev(remote_config: &RemoteConfig, id: &str, button: Option<&str>) -> Option<u32> {
@@ -252,9 +252,8 @@ fn notification_rev(remote_config: &RemoteConfig, id: &str, button: Option<&str>
         .iter()
         .find(|notification| {
             notification.id == id
-                && button.map_or(true, |button| {
-                    notification.buttons.iter().any(|item| item.id == button)
-                })
+                && button
+                    .is_none_or(|button| notification.buttons.iter().any(|item| item.id == button))
         })
         .map(|notification| notification.rev)
 }
@@ -315,7 +314,7 @@ fn dismiss<E: Env + 'static>(
         .entry(account_key(&E::client_info(), profile))
         .or_default()
         .insert(format!("{id}:{rev}"), now);
-    if !item.is_some_and(|item| item.targeting.accounts.is_some()) {
+    if item.is_none_or(|item| item.targeting.accounts.is_none()) {
         bucket.last_interaction_at = Some(now);
     }
 }

@@ -176,10 +176,10 @@ impl StreamingServer {
         id: u64,
         result: &Result<(), EnvError>,
     ) -> Effects {
-        if !self
+        if self
             .casting_requests
             .front()
-            .is_some_and(|request| request.session.id == id)
+            .is_none_or(|request| request.session.id != id)
         {
             return Effects::none().unchanged();
         }
