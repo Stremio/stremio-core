@@ -1,3 +1,8 @@
+use semver::Version;
+use serde_json::{from_value, json};
+use serde_test::{assert_de_tokens, assert_ser_tokens, Configure, Token};
+use url::Url;
+
 use crate::{
     types::{
         addon::{Manifest, ManifestBehaviorHints, ManifestPreview},
@@ -5,10 +10,6 @@ use crate::{
     },
     unit_tests::serde::default_tokens_ext::DefaultTokens,
 };
-use semver::Version;
-use serde_json::{from_value, json};
-use serde_test::{assert_de_tokens, assert_ser_tokens, Configure, Token};
-use url::Url;
 
 #[test]
 fn addon_collection_accepts_null_manifest_behavior_hints() {
@@ -28,7 +29,7 @@ fn addon_collection_accepts_null_manifest_behavior_hints() {
         "result": {
             "lastModified": "2024-01-01T00:00:00Z",
             "addons": [
-                { "transportUrl": "https://subtitles.example/manifest.json", "manifest": manifest.clone() },
+                { "transportUrl": "https://subtitles.example/manifest.json", "manifest": manifest },
                 { "transportUrl": "https://configured.example/manifest.json", "manifest": configured_manifest },
             ],
         },
