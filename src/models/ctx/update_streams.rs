@@ -41,6 +41,7 @@ pub fn update_streams<E: Env + 'static>(
                     request: meta_request,
                     content: Some(meta_content),
                 },
+            state_saved_before_meta,
         }) if !meta_content.is_loading() => {
             let meta_id = &meta_request.path.id;
             let video_id = &stream_request.path.id;
@@ -49,18 +50,24 @@ pub fn update_streams<E: Env + 'static>(
                 meta_id: meta_id.to_owned(),
                 video_id: video_id.to_owned(),
             };
-            let exact_item = streams.items.get(&key);
+            let saved_state = state_saved_before_meta
+                .then(|| streams.items.remove(&key))
+                .flatten()
+                .and_then(|item| item.adjusted_state(stream));
             let last_stream_item = match meta_content {
-                Loadable::Ready(meta_item) => exact_item
-                    .filter(|item| item.stream.is_source_match(stream))
-                    .or_else(|| streams.last_stream_item(video_id, meta_item)),
-                _ => exact_item,
+                Loadable::Ready(meta_item) => streams.last_stream_item(video_id, meta_item),
+                _ => streams.items.get(&key),
             };
             let last_stream_state = last_stream_item.and_then(|item| item.adjusted_state(stream));
 
             streams.items.insert(
                 key,
-                streams_item::<E>(stream, stream_request, meta_request, last_stream_state),
+                streams_item::<E>(
+                    stream,
+                    stream_request,
+                    meta_request,
+                    merge_state(saved_state, last_stream_state),
+                ),
             );
             Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
         }
@@ -68,7 +75,11 @@ pub fn update_streams<E: Env + 'static>(
             state,
             stream,
             stream_request,
-            meta_request,
+            meta_item:
+                ResourceLoadable {
+                    request: meta_request,
+                    content,
+                },
         }) => {
             let meta_id = &meta_request.path.id;
             let video_id = &stream_request.path.id;
@@ -81,17 +92,17 @@ pub fn update_streams<E: Env + 'static>(
                 Some(item) if item.stream.is_source_match(stream) => {
                     item.state = Some(state.to_owned());
                 }
-                _ => {
+                item if content.as_ref().is_some_and(Loadable::is_loading) => {
+                    let state = merge_state(
+                        Some(state.to_owned()),
+                        item.and_then(|item| item.adjusted_state(stream)),
+                    );
                     streams.items.insert(
                         key,
-                        streams_item::<E>(
-                            stream,
-                            stream_request,
-                            meta_request,
-                            Some(state.to_owned()),
-                        ),
+                        streams_item::<E>(stream, stream_request, meta_request, state),
                     );
                 }
+                _ => return Effects::none().unchanged(),
             }
             Effects::msg(Msg::Internal(Internal::StreamsChanged(false)))
         }
@@ -125,6 +136,27 @@ fn streams_item<E: Env>(
         stream_transport_url: stream_request.base.to_owned(),
         state,
         mtime: E::now(),
+    }
+}
+
+fn merge_state(
+    state: Option<StreamItemState>,
+    inherited: Option<StreamItemState>,
+) -> Option<StreamItemState> {
+    match (state, inherited) {
+        (Some(state), Some(inherited)) => Some(StreamItemState {
+            subtitle_track: state.subtitle_track.or(inherited.subtitle_track),
+            subtitles_enabled: state.subtitles_enabled.or(inherited.subtitles_enabled),
+            subtitle_delay: state.subtitle_delay.or(inherited.subtitle_delay),
+            subtitle_size: state.subtitle_size.or(inherited.subtitle_size),
+            subtitle_offset: state.subtitle_offset.or(inherited.subtitle_offset),
+            audio_track: state.audio_track.or(inherited.audio_track),
+            audio_delay: state.audio_delay.or(inherited.audio_delay),
+            playback_speed: state.playback_speed.or(inherited.playback_speed),
+            player_type: state.player_type.or(inherited.player_type),
+            video_scale: state.video_scale.or(inherited.video_scale),
+        }),
+        (state, inherited) => state.or(inherited),
     }
 }
 
