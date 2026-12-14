@@ -43,6 +43,13 @@ use serde::{Deserialize, Serialize};
 
 use once_cell::sync::Lazy;
 
+mod subtitle_alignment;
+mod supporter_subtitles;
+pub use supporter_subtitles::{
+    SupporterSubtitles, SupporterSubtitlesAutoSync, SupporterSubtitlesAutoSyncContext,
+    SupporterSubtitlesAutoSyncSummary,
+};
+
 /// The duration that must have passed in order for a library item to be updated.
 pub static PUSH_TO_LIBRARY_EVERY: Lazy<Duration> = Lazy::new(|| Duration::seconds(180));
 
@@ -136,6 +143,8 @@ pub struct Player {
     pub seek_history: Vec<SeekLog>,
     #[serde(skip_serializing)]
     pub skip_gaps: Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
+    #[serde(skip_serializing)]
+    pub supporter_subtitles: SupporterSubtitles,
     /// Enable or disable Seek log collection.
     ///
     /// Default: `false` (Do not collect)
@@ -304,6 +313,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     watched_update(&mut self.watched, &self.meta_item, &self.library_item);
 
                 let skip_gaps_effects = eq_update(&mut self.skip_gaps, None);
+                let auto_sync_effects = self.clear_auto_sync();
                 let intro_outro_update_effects = intro_outro_update::<E>(
                     &mut self.intro_outro,
                     &ctx.profile,
@@ -374,6 +384,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(library_item_state_effects)
                     .join(watched_effects)
                     .join(skip_gaps_effects)
+                    .join(auto_sync_effects)
                     .join(intro_outro_update_effects)
                     .join(notification_effects)
             }
@@ -441,6 +452,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 let library_item_effects = eq_update(&mut self.library_item, None);
                 let watched_effects = eq_update(&mut self.watched, None);
                 let skip_gaps_effects = eq_update(&mut self.skip_gaps, None);
+                let auto_sync_effects = self.clear_auto_sync();
                 self.analytics_context = None;
                 self.load_time = None;
                 self.loaded = false;
@@ -469,12 +481,20 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     .join(library_item_effects)
                     .join(watched_effects)
                     .join(skip_gaps_effects)
+                    .join(auto_sync_effects)
                     .join(ended_effects)
             }
             Msg::Action(Action::Player(ActionPlayer::VideoParamsChanged { video_params })) => {
+                let keep_auto_sync = self.auto_sync_matched_video(video_params.as_ref());
                 let video_params_effects =
                     eq_update(&mut self.video_params, video_params.to_owned());
+                let rerun_auto_sync = video_params_effects.has_changed && !keep_auto_sync;
 
+                let auto_sync_defer_effects = if rerun_auto_sync {
+                    self.defer_auto_sync()
+                } else {
+                    Effects::none().unchanged()
+                };
                 let subtitles_effects = subtitles_update::<E>(
                     &mut self.subtitles,
                     &self.selected,
@@ -491,10 +511,20 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
+                let auto_sync_resume_effects = if rerun_auto_sync {
+                    self.resume_auto_sync::<E>(&ctx.profile)
+                } else {
+                    Effects::none().unchanged()
+                };
 
                 video_params_effects
                     .join(subtitles_effects)
                     .join(skip_gaps_effects)
+                    .join(auto_sync_defer_effects)
+                    .join(auto_sync_resume_effects)
+            }
+            Msg::Action(Action::Player(ActionPlayer::SupporterSubtitlesAutoSync(args))) => {
+                self.auto_sync::<E>(&ctx.profile, args.as_ref())
             }
             Msg::Action(Action::Player(ActionPlayer::StreamStateChanged { state })) => {
                 Effects::msg(Msg::Internal(Internal::StreamStateChanged {
@@ -1027,6 +1057,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     Effects::none().unchanged()
                 };
 
+                let auto_sync_effects = if request.path.resource == SUBTITLES_RESOURCE_NAME {
+                    self.resume_auto_sync::<E>(&ctx.profile)
+                } else {
+                    Effects::none().unchanged()
+                };
+
                 let next_streams_effects = match self.next_streams.as_mut() {
                     Some(next_streams) if request.path.resource == STREAM_RESOURCE_NAME => {
                         resource_update_with_vector_content::<E, _>(
@@ -1106,6 +1142,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 meta_item_effects
                     .join(update_streams_effects)
                     .join(subtitles_effects)
+                    .join(auto_sync_effects)
                     .join(next_video_effects)
                     .join(next_streams_effects)
                     .join(next_stream_effects)
@@ -1144,6 +1181,26 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
 
                 skip_gaps_effects.join(intro_outro_effects)
             }
+            Msg::Internal(Internal::SupporterSubtitlesAutoSyncResult(
+                request_id,
+                context,
+                result,
+            )) => self.auto_sync_result::<E>(&ctx.profile, *request_id, context, result),
+            Msg::Internal(Internal::SupporterSubtitlesTokenResult(
+                request_id,
+                context,
+                auth_key,
+                result,
+            )) => self.auto_sync_token_result::<E>(
+                &ctx.profile,
+                *request_id,
+                context,
+                auth_key,
+                result,
+            ),
+            Msg::Internal(Internal::SupporterSubtitlesLocalFetchResult(request_id, result)) => {
+                self.auto_sync_local_fetch_result::<E>(&ctx.profile, *request_id, result)
+            }
             Msg::Internal(Internal::GetVideoInfoResult(_request, result)) => {
                 let video_info_next = match result.to_owned() {
                     Ok(response) => Loadable::Ready(response),
@@ -1156,13 +1213,19 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 if let Some(analytics_context) = &mut self.analytics_context {
                     analytics_context.has_trakt = ctx.profile.has_trakt::<E>();
                 };
-                subtitles_update::<E>(
+                let subtitles_effects = subtitles_update::<E>(
                     &mut self.subtitles,
                     &self.selected,
                     &self.video_params,
                     self.stream.as_ref(),
                     &ctx.profile.addons,
-                )
+                );
+                let auto_sync_effects = if subtitles_effects.has_changed {
+                    self.clear_auto_sync()
+                } else {
+                    Effects::none().unchanged()
+                };
+                subtitles_effects.join(auto_sync_effects)
             }
             _ => Effects::none().unchanged(),
         };

@@ -14,6 +14,8 @@ npm install
 npm run build
 ```
 
+The release build also outputs `dist/legacy/`, a build for older browsers such as the ones on Smart TVs.
+
 ### Development
 
 Building the package using [`./scripts/build.sh`](./scripts/build.sh) with `--dev` would allow you to see more logging messages being emitted, this is intended **only** for debugging as it will log messages with sensitive information!

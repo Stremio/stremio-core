@@ -103,6 +103,8 @@ fn skip_gaps_are_requested_only_when_the_request_changes() {
         hash: Some(hash.to_owned()),
         size: None,
         filename: None,
+        fps_milli: None,
+        embedded_subtitle_signature: None,
     };
     let mut player = Player {
         selected: Some(Selected {

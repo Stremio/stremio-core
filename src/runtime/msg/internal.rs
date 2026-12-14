@@ -1,32 +1,33 @@
 use chrono::{DateTime, Utc};
 use url::Url;
 
-use crate::models::common::ResourceLoadable;
-use crate::models::ctx::CtxError;
-use crate::models::link::LinkError;
-use crate::models::local_search::Searchable;
-use crate::models::streaming_server::PlaybackDevice;
-use crate::runtime::EnvError;
-use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
-use crate::types::api::{
-    APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse, GetModalResponse,
-    GetVideoInfoRequest, GetVideoInfoResponse, ImportAccountResponse, LinkCodeResponse,
-    LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest,
-    SkipGapsResponse, SuccessResponse,
-};
-use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
-use crate::types::profile::{Auth, AuthKey, Profile, Settings, User};
-use crate::types::rating::{RatingGetStatusResponse, RatingSendResponse};
-use crate::types::remote_config::RemoteConfigResponse;
-use crate::types::resource::MetaItemId;
-use crate::types::streaming_server::{
-    DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
-    StatisticsRequest,
-};
-use crate::types::streams::StreamItemState;
-use crate::types::{
-    resource::{MetaItem, Stream},
-    torrent::InfoHash,
+use crate::{
+    models::{
+        common::ResourceLoadable, ctx::CtxError, link::LinkError, local_search::Searchable,
+        player::SupporterSubtitlesAutoSyncContext, streaming_server::PlaybackDevice,
+    },
+    runtime::EnvError,
+    types::{
+        addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse},
+        api::{
+            APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse,
+            GetModalResponse, GetVideoInfoRequest, GetVideoInfoResponse, ImportAccountResponse,
+            LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest,
+            SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
+            SupporterTokenResponse,
+        },
+        library::{LibraryBucket, LibraryItem, LibraryItemId},
+        profile::{Auth, AuthKey, Profile, Settings, User},
+        rating::{RatingGetStatusResponse, RatingSendResponse},
+        remote_config::RemoteConfigResponse,
+        resource::{MetaItem, MetaItemId, Stream},
+        streaming_server::{
+            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
+            StatisticsRequest,
+        },
+        streams::StreamItemState,
+        torrent::InfoHash,
+    },
 };
 
 pub type CtxStorageResponse = (
@@ -191,6 +192,18 @@ pub enum Internal {
     SeekLogsResult(SeekLogRequest, Result<SuccessResponse, CtxError>),
     /// Retrieve the skip gaps for skipping intro and outro.
     SkipGapsResult(SkipGapsRequest, Result<SkipGapsResponse, CtxError>),
+    SupporterSubtitlesAutoSyncResult(
+        u64,
+        SupporterSubtitlesAutoSyncContext,
+        Result<ResourceResponse, CtxError>,
+    ),
+    SupporterSubtitlesTokenResult(
+        u64,
+        SupporterSubtitlesAutoSyncContext,
+        AuthKey,
+        Result<SupporterTokenResponse, CtxError>,
+    ),
+    SupporterSubtitlesLocalFetchResult(u64, Result<String, CtxError>),
     /// Result for PutVideoInfo request
     PutVideoInfoResult(PutVideoInfoRequest, Result<SuccessResponse, EnvError>),
     /// Result for GetVideoInfo request

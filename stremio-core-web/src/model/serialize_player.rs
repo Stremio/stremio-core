@@ -79,7 +79,25 @@ mod model {
         // conflicts with other subtitle ids
         pub id: String,
         pub addon_subtitle_id: &'a String,
+        pub addon_transport_url: &'a Url,
         pub origin: &'a String,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SupporterSubtitlesAutoSync<'a> {
+        pub request_id: u64,
+        pub result: Loadable<
+            &'a stremio_core::models::player::SupporterSubtitlesAutoSyncSummary,
+            &'a stremio_core::models::ctx::CtxError,
+        >,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SupporterSubtitles<'a> {
+        pub ready: bool,
+        pub auto_sync: Option<SupporterSubtitlesAutoSync<'a>>,
     }
 
     #[derive(Serialize)]
@@ -118,6 +136,7 @@ mod model {
         pub stream_state: Option<&'a StreamItemState>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub intro_outro: Option<&'a stremio_core::types::player::IntroOutro>,
+        pub supporter_subtitles: SupporterSubtitles<'a>,
         pub title: Option<String>,
         pub addon: Option<model::DescriptorPreview<'a>>,
     }
@@ -228,12 +247,12 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
             .flat_map(|(addon, subtitles)| {
                 subtitles
                     .iter()
-                    .enumerate()
                     // renames the subtitle id to avoid conflicts
-                    .map(move |(position, subtitles)| model::Subtitles {
+                    .map(move |subtitles| model::Subtitles {
                         subtitles,
-                        id: format!("{}_{}", addon.transport_url, position),
+                        id: format!("{}_{}", addon.transport_url, subtitles.id),
                         addon_subtitle_id: &subtitles.id,
+                        addon_transport_url: &addon.transport_url,
                         origin: &addon.manifest.name,
                     })
             })
@@ -327,6 +346,17 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
             }),
         stream_state: player.stream_state.as_ref(),
         intro_outro: player.intro_outro.as_ref(),
+        supporter_subtitles: model::SupporterSubtitles {
+            ready: player.auto_sync_ready(&ctx.profile),
+            auto_sync: player
+                .supporter_subtitles
+                .auto_sync
+                .as_ref()
+                .map(|auto_sync| model::SupporterSubtitlesAutoSync {
+                    request_id: auto_sync.request_id,
+                    result: auto_sync.result.as_ref(),
+                }),
+        },
         title: player.selected.as_ref().and_then(|selected| {
             player
                 .meta_item
