@@ -293,7 +293,7 @@ impl MetaItem {
                         && info.start_time > now
                         && current
                             .and_then(|video| video.epg_info.as_ref())
-                            .map_or(true, |current| info.start_time >= current.end_time)
+                            .is_none_or(|current| info.start_time >= current.end_time)
                 })
             })
             .min_by_key(|video| video.epg_info.as_ref().map(|info| info.start_time));
@@ -306,10 +306,12 @@ impl MetaItem {
         if self.is_live() {
             return None;
         }
-        let (position, current) = self
-            .videos
-            .iter()
-            .find_position(|video| video.id == video_id)?;
+        let position = self.videos.iter().position(|video| video.id == video_id)?;
+        self.next_video_at(position, now)
+    }
+
+    pub(crate) fn next_video_at(&self, position: usize, now: &DateTime<Utc>) -> Option<&Video> {
+        let current = self.videos.get(position)?;
         self.videos.get(position + 1).filter(|next| {
             let cur_season = current
                 .series_info
@@ -324,7 +326,7 @@ impl MetaItem {
             let released = next
                 .released
                 .as_ref()
-                .map_or(true, |released| released <= now);
+                .is_none_or(|released| released <= now);
             (next_season != 0 || cur_season == next_season) && released
         })
     }

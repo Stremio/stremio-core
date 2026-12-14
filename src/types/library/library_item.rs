@@ -165,26 +165,29 @@ impl LibraryItem {
         meta_item: &MetaItem,
         now: &DateTime<Utc>,
     ) {
-        let Some(mut current_id) = self.state.video_id.clone() else {
+        let Some(current_id) = self.state.video_id.as_ref() else {
             return;
         };
-        if !watched.get_video(&current_id)
-            || !meta_item.videos.iter().any(|video| {
-                video.id == current_id
-                    && video
-                        .series_info
-                        .as_ref()
-                        .is_some_and(|series_info| series_info.season == season)
-            })
-        {
+        if !watched.get_video(current_id) {
+            return;
+        }
+        let Some(mut position) = meta_item.videos.iter().position(|video| {
+            &video.id == current_id
+                && video
+                    .series_info
+                    .as_ref()
+                    .is_some_and(|info| info.season == season)
+        }) else {
+            return;
+        };
+        if meta_item.is_live() {
+            self.state.time_offset = 0;
             return;
         }
 
         loop {
-            match meta_item.next_video(&current_id, now) {
-                Some(next) if watched.get_video(&next.id) => {
-                    current_id = next.id.to_owned();
-                }
+            match meta_item.next_video_at(position, now) {
+                Some(next) if watched.get_video(&next.id) => position += 1,
                 Some(next) => {
                     self.advance_to_video(&next.id);
                     return;
@@ -323,59 +326,56 @@ pub struct LibraryItemState {
 
 impl LibraryItemState {
     pub fn watched_bitfield(&self, videos: &[Video]) -> WatchedBitField {
-        let video_ids = videos
-            .iter()
-            .sorted_by(|a, b| {
-                a.series_info
-                    .as_ref()
-                    .map(|info| info.season as i64)
-                    .unwrap_or(i64::MIN)
-                    .cmp(
-                        &b.series_info
-                            .as_ref()
-                            .map(|info| info.season as i64)
-                            .unwrap_or(i64::MIN),
-                    )
-                    .then(
-                        a.series_info
-                            .as_ref()
-                            .map(|info| info.episode as i64)
-                            .unwrap_or(i64::MIN)
-                            .cmp(
-                                &b.series_info
-                                    .as_ref()
-                                    .map(|info| info.episode as i64)
-                                    .unwrap_or(i64::MIN),
-                            ),
-                    )
-                    .then(
-                        a.released
-                            .as_ref()
-                            .map(|released| released.timestamp_millis())
-                            .unwrap_or(i64::MIN)
-                            .cmp(
-                                &b.released
-                                    .as_ref()
-                                    .map(|released| released.timestamp_millis())
-                                    .unwrap_or(i64::MIN),
-                            ),
-                    )
-            })
-            .map(|video| &video.id)
-            .cloned()
-            .collect::<Vec<_>>();
+        let video_ids = || {
+            videos
+                .iter()
+                .sorted_by(|a, b| {
+                    a.series_info
+                        .as_ref()
+                        .map(|info| info.season as i64)
+                        .unwrap_or(i64::MIN)
+                        .cmp(
+                            &b.series_info
+                                .as_ref()
+                                .map(|info| info.season as i64)
+                                .unwrap_or(i64::MIN),
+                        )
+                        .then(
+                            a.series_info
+                                .as_ref()
+                                .map(|info| info.episode as i64)
+                                .unwrap_or(i64::MIN)
+                                .cmp(
+                                    &b.series_info
+                                        .as_ref()
+                                        .map(|info| info.episode as i64)
+                                        .unwrap_or(i64::MIN),
+                                ),
+                        )
+                        .then(
+                            a.released
+                                .as_ref()
+                                .map(|released| released.timestamp_millis())
+                                .unwrap_or(i64::MIN)
+                                .cmp(
+                                    &b.released
+                                        .as_ref()
+                                        .map(|released| released.timestamp_millis())
+                                        .unwrap_or(i64::MIN),
+                                ),
+                        )
+                })
+                .map(|video| &video.id)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
         match &self.watched {
             Some(watched_field) => {
                 // TODO: Construct WatchedBitField from `BitField8`
-                match WatchedBitField::construct_with_videos(
-                    watched_field.to_owned(),
-                    video_ids.to_owned(),
-                ) {
-                    Ok(watched) => watched,
-                    Err(_) => WatchedBitField::construct_from_array(vec![], video_ids),
-                }
+                WatchedBitField::construct_with_videos(watched_field.clone(), video_ids())
+                    .unwrap_or_else(|_| WatchedBitField::construct_from_array(vec![], video_ids()))
             }
-            _ => WatchedBitField::construct_from_array(vec![], video_ids),
+            _ => WatchedBitField::construct_from_array(vec![], video_ids()),
         }
     }
 }

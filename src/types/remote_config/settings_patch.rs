@@ -9,6 +9,8 @@ const DENIED_SETTINGS: &[&str] = &[
     "streamingServerWarningDismissed",
     "sendCrashReports",
     "playerType",
+    "profileLockTimeout",
+    "profileLockLastActivity",
 ];
 
 pub fn patch_settings<'a>(

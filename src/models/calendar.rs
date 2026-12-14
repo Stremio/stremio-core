@@ -5,6 +5,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     constants::{CALENDAR_IDS_EXTRA_PROP, CALENDAR_ITEMS_COUNT},
+    models::{
+        common::{
+            eq_update, resources_update_with_vector_content, Loadable, ResourceLoadable,
+            ResourcesAction,
+        },
+        ctx::Ctx,
+    },
     runtime::{
         msg::{Action, ActionLoad, Internal, Msg},
         Effects, Env, UpdateWithCtx,
@@ -14,14 +21,6 @@ use crate::{
         library::LibraryBucket,
         resource::{MetaItem, Video},
     },
-};
-
-use crate::models::{
-    common::{
-        eq_update, resources_update_with_vector_content, Loadable, ResourceLoadable,
-        ResourcesAction,
-    },
-    ctx::Ctx,
 };
 
 pub type Day = u32;
@@ -149,11 +148,27 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Calendar {
                     .join(selectable_effects)
                     .join(items_effects)
             }
+            Msg::Internal(Internal::LibraryChanged(_)) if self.selected.is_some() => {
+                let effects =
+                    meta_items_update::<E>(&mut self.meta_items, &ctx.library, &ctx.profile.addons);
+                if !effects.has_changed {
+                    return effects;
+                }
+                effects.join(items_update(
+                    &mut self.items,
+                    &self.selected,
+                    &self.month_info,
+                    &self.meta_items,
+                ))
+            }
             Msg::Internal(Internal::ResourceRequestResult(request, result)) => {
                 let meta_items_effects = resources_update_with_vector_content::<E, _>(
                     &mut self.meta_items,
                     ResourcesAction::ResourceRequestResult { request, result },
                 );
+                if !meta_items_effects.has_changed {
+                    return meta_items_effects;
+                }
 
                 let items_effects = items_update(
                     &mut self.items,
@@ -245,38 +260,34 @@ fn items_update(
     let updated_items = selected
         .as_ref()
         .map(|Selected { month, year, .. }| {
+            let mut days_items = vec![Vec::new(); month_info.days as usize];
+            let content_items = meta_items
+                .iter()
+                .filter_map(|ResourceLoadable { content, .. }| match content {
+                    Some(Loadable::Ready(content)) => Some(content),
+                    _ => None,
+                })
+                .flatten()
+                .flat_map(|meta_item| meta_item.videos.iter().map(move |video| (meta_item, video)));
+            for (meta_item, video) in content_items {
+                let Some(released) = video
+                    .released
+                    .filter(|released| released.month() == *month && released.year() == *year)
+                else {
+                    continue;
+                };
+                if let Some(day_items) = days_items.get_mut(released.day() as usize - 1) {
+                    day_items.push(ContentItem {
+                        meta_item: meta_item.clone(),
+                        video: video.clone(),
+                    });
+                }
+            }
             (1..=month_info.days)
-                .map(|day| Item {
+                .zip(days_items)
+                .map(|(day, items)| Item {
                     date: FullDate::new(*year, *month, day),
-                    items: meta_items
-                        .iter()
-                        .flat_map(|ResourceLoadable { content, .. }| match content {
-                            Some(Loadable::Ready(content)) => content
-                                .iter()
-                                .flat_map(|meta_item| {
-                                    meta_item
-                                        .videos
-                                        .iter()
-                                        .filter(|video| {
-                                            video
-                                                .released
-                                                .map(|released| {
-                                                    released.day() == day
-                                                        && released.month() == *month
-                                                        && released.year() == *year
-                                                })
-                                                .unwrap_or(false)
-                                        })
-                                        .map(|video| ContentItem {
-                                            meta_item: meta_item.clone(),
-                                            video: video.clone(),
-                                        })
-                                        .collect_vec()
-                                })
-                                .collect_vec(),
-                            _ => vec![],
-                        })
-                        .collect_vec(),
+                    items,
                 })
                 .collect_vec()
         })
@@ -290,27 +301,23 @@ fn meta_items_update<E: Env + 'static>(
     library: &LibraryBucket,
     addons: &[Descriptor],
 ) -> Effects {
-    if meta_items.is_empty() {
-        let id_types = library
-            .items
-            .values()
-            .filter(|library_item| !library_item.removed && !library_item.temp)
-            .sorted_by(|a, b| b.mtime.cmp(&a.mtime))
-            .map(|library_item| (library_item.id.to_owned(), library_item.r#type.to_owned()))
-            .collect_vec();
+    let id_types = library
+        .items
+        .values()
+        .filter(|library_item| !library_item.removed && !library_item.temp)
+        .sorted_by(|a, b| b.mtime.cmp(&a.mtime))
+        .map(|library_item| (library_item.id.to_owned(), library_item.r#type.to_owned()))
+        .collect_vec();
 
-        resources_update_with_vector_content::<E, _>(
-            meta_items,
-            ResourcesAction::force_request(
-                &AggrRequest::CatalogsFiltered(vec![ExtraType::Ids {
-                    extra_name: CALENDAR_IDS_EXTRA_PROP.name.to_owned(),
-                    id_types,
-                    limit: Some(CALENDAR_ITEMS_COUNT),
-                }]),
-                addons,
-            ),
-        )
-    } else {
-        Effects::none().unchanged()
-    }
+    resources_update_with_vector_content::<E, _>(
+        meta_items,
+        ResourcesAction::request(
+            &AggrRequest::CatalogsFiltered(vec![ExtraType::Ids {
+                extra_name: CALENDAR_IDS_EXTRA_PROP.name.to_owned(),
+                id_types,
+                limit: Some(CALENDAR_ITEMS_COUNT),
+            }]),
+            addons,
+        ),
+    )
 }

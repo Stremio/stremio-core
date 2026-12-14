@@ -35,7 +35,14 @@ pub fn account_hash(salt: &str, account_id: &str) -> String {
 }
 
 pub fn account_id(profile: &Profile) -> Option<String> {
-    profile.auth.as_ref().map(|auth| auth.user.id.0.to_owned())
+    profile.auth.as_ref().map(|auth| {
+        auth.user
+            .parent_id
+            .as_ref()
+            .unwrap_or(&auth.user.id)
+            .0
+            .to_owned()
+    })
 }
 
 pub fn account_key(client: &ClientInfo, profile: &Profile) -> String {
@@ -203,7 +210,7 @@ pub fn evaluate(
         .filter(|item| now < item.ends_at)
         .filter(|item| audience.matches(&item.id, &item.targeting))
         .filter(|item| {
-            dismissed.map_or(true, |dismissed| {
+            dismissed.is_none_or(|dismissed| {
                 !dismissed.contains_key(&format!("{}:{}", item.id, item.rev))
             })
         })
@@ -233,14 +240,14 @@ impl Audience<'_> {
         targeting
             .platforms
             .as_ref()
-            .map_or(true, |platforms| platforms.contains(&self.client.platform))
-            && targeting.os.as_ref().map_or(true, |os_list| {
+            .is_none_or(|platforms| platforms.contains(&self.client.platform))
+            && targeting.os.as_ref().is_none_or(|os_list| {
                 self.client
                     .os
                     .as_ref()
                     .is_some_and(|os| os_list.iter().any(|entry| entry.eq_ignore_ascii_case(os)))
             })
-            && targeting.countries.as_ref().map_or(true, |rule| {
+            && targeting.countries.as_ref().is_none_or(|rule| {
                 self.country.as_ref().is_some_and(|country| match rule {
                     CountriesRule::Include(list) => {
                         list.iter().any(|entry| entry.eq_ignore_ascii_case(country))
@@ -250,41 +257,43 @@ impl Audience<'_> {
                     }
                 })
             })
-            && targeting.languages.as_ref().map_or(true, |languages| {
+            && targeting.languages.as_ref().is_none_or(|languages| {
                 languages
                     .iter()
                     .any(|entry| language_matches(entry, &self.language))
             })
-            && targeting.app_version.as_ref().map_or(true, |range| {
-                version_matches(range, self.client.app_version.as_deref())
-            })
-            && targeting.shell_version.as_ref().map_or(true, |range| {
-                version_matches(range, self.client.shell_version.as_deref())
-            })
+            && targeting
+                .app_version
+                .as_ref()
+                .is_none_or(|range| version_matches(range, self.client.app_version.as_deref()))
+            && targeting
+                .shell_version
+                .as_ref()
+                .is_none_or(|range| version_matches(range, self.client.shell_version.as_deref()))
             && targeting
                 .auth
-                .map_or(true, |auth| (auth == AuthRule::LoggedIn) == user.is_some())
-            && targeting.supporter.map_or(true, |supporter| {
+                .is_none_or(|auth| (auth == AuthRule::LoggedIn) == user.is_some())
+            && targeting.supporter.is_none_or(|supporter| {
                 user.is_some_and(|user| {
                     user.premium_expire
                         .is_some_and(|premium_expire| premium_expire > self.now)
                         == supporter
                 })
             })
-            && targeting.registered.as_ref().map_or(true, |range| {
+            && targeting.registered.as_ref().is_none_or(|range| {
                 user.is_some_and(|user| {
                     range
                         .after
-                        .map_or(true, |after| after <= user.date_registered)
+                        .is_none_or(|after| after <= user.date_registered)
                         && range
                             .before
-                            .map_or(true, |before| user.date_registered < before)
+                            .is_none_or(|before| user.date_registered < before)
                 })
             })
-            && targeting.marketing_consent.map_or(true, |_| {
-                user.is_some_and(|user| user.gdpr_consent.marketing)
+            && targeting.marketing_consent.is_none_or(|_| {
+                user.is_some_and(|user| user.parent_id.is_none() && user.gdpr_consent.marketing)
             })
-            && targeting.rollout_percent.map_or(true, |percent| {
+            && targeting.rollout_percent.is_none_or(|percent| {
                 self.client
                     .installation_id
                     .as_ref()
@@ -292,12 +301,12 @@ impl Audience<'_> {
                         point(&format!("{item_id}:rollout:{installation_id}")) < threshold(percent)
                     })
             })
-            && targeting.experiment.as_ref().map_or(true, |rule| {
+            && targeting.experiment.as_ref().is_none_or(|rule| {
                 self.experiments
                     .get(&rule.id)
                     .is_some_and(|assignment| rule.variants.contains(&assignment.variant))
             })
-            && targeting.accounts.as_ref().map_or(true, |rule| {
+            && targeting.accounts.as_ref().is_none_or(|rule| {
                 account_id(self.profile).is_some_and(|account_id| {
                     let hash = account_hash(&rule.salt, &account_id);
                     rule.hashes
@@ -305,7 +314,7 @@ impl Audience<'_> {
                         .any(|entry| entry.eq_ignore_ascii_case(&hash))
                 })
             })
-            && targeting.settings.as_ref().map_or(true, |entries| {
+            && targeting.settings.as_ref().is_none_or(|entries| {
                 self.settings.as_ref().is_some_and(|settings| {
                     entries.iter().all(|(path, value)| {
                         path.split('.')
@@ -423,8 +432,8 @@ fn version_matches(range: &VersionRange, version: Option<&str>) -> bool {
     version
         .and_then(|version| Version::parse(version).ok())
         .is_some_and(|version| {
-            range.min.as_ref().map_or(true, |min| &version >= min)
-                && range.max.as_ref().map_or(true, |max| &version <= max)
+            range.min.as_ref().is_none_or(|min| &version >= min)
+                && range.max.as_ref().is_none_or(|max| &version <= max)
         })
 }
 
