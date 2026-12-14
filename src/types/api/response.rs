@@ -5,13 +5,15 @@ use std::collections::HashMap;
 use chrono::{serde::ts_milliseconds, DateTime, Utc};
 use derive_more::TryInto;
 use serde::{Deserialize, Serialize};
-use serde_with::{serde_as, DisplayFromStr};
+use serde_with::{serde_as, DisplayFromStr, VecSkipError};
 use url::Url;
 
 use crate::types::{
     addon::Descriptor,
+    content_settings::CatalogWeights,
     library::LibraryItem,
-    profile::{AuthKey, User},
+    player::VideoInfo,
+    profile::{AuthKey, User, UserId},
     True,
 };
 
@@ -148,8 +150,8 @@ pub struct GeoResponse {
 
 /// API response for the [`LibraryItem`]s which skips invalid items
 /// when deserializing.
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde_as]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct LibraryItemsResponse(#[serde_as(as = "VecSkipError<_>")] pub Vec<LibraryItem>);
 
@@ -190,6 +192,53 @@ pub struct SeekEvent {
     pub from: u64,
     #[serde(rename = "seekTo")]
     pub to: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthenticateProfileResponse {
+    #[serde(rename = "authKey")]
+    pub auth_key: AuthKey,
+    pub user: User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountCounts {
+    pub library_items: u64,
+    pub addons: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAccountResponse {
+    pub profile_id: UserId,
+    pub imported: ImportAccountCounts,
+    pub skipped: ImportAccountCounts,
+}
+
+/// Response for batch profile data fetching
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilesAddonsResponse {
+    pub profiles: HashMap<String, ProfileDataEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDataEntry {
+    pub addons: Vec<Descriptor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog_weights: Option<CatalogWeights>,
+}
+
+pub type GetVideoInfoResponse = VideoInfo;
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SupporterTokenResponse {
+    pub token: String,
+    pub expires_in: i64,
 }
 
 #[cfg(test)]

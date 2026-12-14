@@ -18,7 +18,7 @@ use crate::{
         Env, EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
     },
     types::{
-        api::{APIResult, GeoResponse, SuccessResponse},
+        api::{APIResult, AuthenticateProfileResponse, GeoResponse, SuccessResponse},
         profile::{Auth, AuthKey, GDPRConsent, Profile, Settings, User},
         remote_config::{
             account_hash, pick_variant, point, Assignment, ConfigEvent, ConfigEventKind, Geo,
@@ -213,6 +213,13 @@ fn user(id: &str) -> User {
             from: None,
         },
         ..Default::default()
+    }
+}
+
+fn child_of(parent_id: &str, id: &str) -> User {
+    User {
+        parent_id: Some(parent_id.into()),
+        ..user(id)
     }
 }
 
@@ -545,6 +552,12 @@ fn targeting_rules() {
             false,
         ),
         (
+            json!({ "marketingConsent": true }),
+            logged_in(child_of("user_a", "user_c")),
+            None,
+            false,
+        ),
+        (
             json!({ "languages": ["en"] }),
             with_language("eng"),
             None,
@@ -637,6 +650,18 @@ fn targeting_rules() {
         (
             json!({ "accounts": { "salt": "s3cr3tsalt", "hashes": [user_a_hash] } }),
             logged_in(user("user_b")),
+            None,
+            false,
+        ),
+        (
+            json!({ "accounts": { "salt": "s3cr3tsalt", "hashes": [user_a_hash] } }),
+            logged_in(child_of("user_a", "child_1")),
+            None,
+            true,
+        ),
+        (
+            json!({ "accounts": { "salt": "s3cr3tsalt", "hashes": [user_a_hash] } }),
+            logged_in(child_of("user_b", "user_a")),
             None,
             false,
         ),
@@ -921,6 +946,69 @@ fn dismissal_is_per_account_and_revision() {
 }
 
 #[test]
+fn profile_switch_keeps_the_account_dismissal() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    set_now(now());
+    *FETCH_HANDLER.write().unwrap() = Box::new(|request: Request| match request.url.as_str() {
+        "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
+            future::ok(Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                auth_key: AuthKey("child_auth_key".to_owned()),
+                user: child_of("user_a", "child_1"),
+            })) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        CONFIG_URL | GEO_URL | EVENTS_URL => handler(None, None, true)(request),
+        _ => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
+    });
+    let served = config(vec![notification("ntf_spotl1ght", json!({}))], vec![]);
+    let (runtime, _rx) = new_runtime(logged_in(user("user_a")), Some(stored_bucket(served)));
+    dispatch(
+        &runtime,
+        ActionRemoteConfig::DismissNotification("ntf_spotl1ght".to_owned()),
+    );
+    assert!(shown_ids(&runtime).is_empty());
+
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::SwitchProfile {
+                profile_id: Some("child_1".into()),
+                pin: None,
+            }),
+        })
+    });
+
+    let user_id = runtime
+        .model()
+        .unwrap()
+        .ctx
+        .profile
+        .auth
+        .as_ref()
+        .map(|auth| auth.user.id.to_owned());
+    assert_eq!(
+        user_id,
+        Some("child_1".into()),
+        "Switched to the child profile"
+    );
+    assert!(
+        shown_ids(&runtime).is_empty(),
+        "A child profile shares the master account's dismissal"
+    );
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .remote_config_bucket
+            .dismissed
+            .len(),
+        1,
+        "The switch resets nothing in the bucket"
+    );
+}
+
+#[test]
 fn storage_push_keeps_dismissals_from_another_tab() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     set_now(now());
@@ -1022,6 +1110,83 @@ fn notification_action_applies_settings_and_dismisses() {
 }
 
 #[test]
+fn notification_settings_stay_with_the_active_profile() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    set_now(now());
+    *FETCH_HANDLER.write().unwrap() = Box::new(|request: Request| match request.url.as_str() {
+        "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
+            let (auth_key, user) = if request.body.contains("\"child_1\"") {
+                ("child_auth_key", child_of("user_a", "child_1"))
+            } else {
+                ("auth_key", user("user_a"))
+            };
+            future::ok(Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                auth_key: AuthKey(auth_key.to_owned()),
+                user,
+            })) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        "https://api.strem.io/api/getUser" => {
+            future::ok(Box::new(APIResult::Ok(user("user_a"))) as Box<dyn Any + Send>).boxed_env()
+        }
+        CONFIG_URL | GEO_URL | EVENTS_URL => handler(None, None, true)(request),
+        _ => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
+    });
+    let served = config(
+        vec![notification(
+            "ntf_spotl1ght",
+            json!({ "settings": { "hideSpoilers": false } }),
+        )],
+        vec![],
+    );
+    let (runtime, _rx) = new_runtime(logged_in(user("user_a")), Some(stored_bucket(served)));
+    let switch_to = |profile_id: Option<&str>| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::SwitchProfile {
+                    profile_id: profile_id.map(Into::into),
+                    pin: None,
+                }),
+            })
+        })
+    };
+
+    switch_to(Some("child_1"));
+    dispatch(
+        &runtime,
+        ActionRemoteConfig::NotificationAction {
+            id: "ntf_spotl1ght".to_owned(),
+            button: "try".to_owned(),
+        },
+    );
+    assert!(
+        runtime.model().unwrap().ctx.profile.settings.hide_spoilers,
+        "The setting is applied to the active profile"
+    );
+
+    switch_to(None);
+    let profile = runtime.model().unwrap().ctx.profile.to_owned();
+    assert_eq!(profile.uid(), Some("user_a".into()));
+    assert!(
+        !profile.settings.hide_spoilers,
+        "The master profile keeps its own setting"
+    );
+    let stored: Profile =
+        serde_json::from_str(STORAGE.read().unwrap().get(PROFILE_STORAGE_KEY).unwrap()).unwrap();
+    assert!(
+        stored.inactive_settings["child_1"].hide_spoilers,
+        "The setting is persisted for the child profile"
+    );
+
+    switch_to(Some("child_1"));
+    assert!(
+        runtime.model().unwrap().ctx.profile.settings.hide_spoilers,
+        "The setting is restored with the child profile"
+    );
+}
+
+#[test]
 fn unsafe_settings_patches_hide_the_prompt() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     set_now(now());
@@ -1045,6 +1210,12 @@ fn unsafe_settings_patches_hide_the_prompt() {
         (json!({ "sendCrashReports": false }), false),
         (
             json!({ "streamingServerWarningDismissed": "2026-11-20T00:00:00Z" }),
+            false,
+        ),
+        (json!({ "profileLockTimeout": null }), false),
+        (json!({ "profileLockTimeout": 3600000 }), false),
+        (
+            json!({ "profileLockLastActivity": "2026-11-20T00:00:00Z" }),
             false,
         ),
         (json!({}), false),
@@ -1501,6 +1672,57 @@ fn account_unit_assignment_is_sticky_per_account() {
             json!({ "kind": "experiment", "id": "spotlight-copy", "variant": "short", "run": "spotlight-copy:1", "event": "exposure" }),
         ],
         "Each account reports its own exposure once"
+    );
+}
+
+#[test]
+fn profiles_of_an_account_share_its_assignment() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    set_now(now());
+    set_handler(None, None, true);
+    let variant_of = |runtime: &Runtime<TestEnv, TestModel>| {
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .remote_config
+            .experiments
+            .get("spotlight-copy")
+            .map(|assignment| assignment.variant.to_owned())
+    };
+    let expose = |runtime: &Runtime<TestEnv, TestModel>| {
+        dispatch(
+            runtime,
+            ActionRemoteConfig::ExperimentExposed("spotlight-copy".to_owned()),
+        )
+    };
+
+    let (master, _rx) = new_runtime(
+        logged_in(user("user_a")),
+        Some(stored_bucket(config(
+            vec![],
+            vec![account_experiment([50, 50])],
+        ))),
+    );
+    assert_eq!(variant_of(&master).as_deref(), Some("control"));
+    expose(&master);
+
+    let reweighted = RemoteConfigBucket {
+        config: Some(config(vec![], vec![account_experiment([0, 100])])),
+        ..stored().unwrap()
+    };
+    let (child, _rx) = new_runtime(logged_in(child_of("user_a", "user_c")), Some(reweighted));
+    assert_eq!(
+        variant_of(&child).as_deref(),
+        Some("control"),
+        "A profile keeps the assignment of its account"
+    );
+    expose(&child);
+
+    assert_eq!(
+        sent_experiment_events().len(),
+        1,
+        "The account reports its exposure once"
     );
 }
 
