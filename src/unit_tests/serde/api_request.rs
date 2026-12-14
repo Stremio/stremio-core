@@ -1,4 +1,4 @@
-use crate::types::api::{APIRequest, AuthRequest};
+use crate::types::api::{APIRequest, AddonAction, AuthRequest};
 use crate::types::profile::AuthKey;
 use crate::unit_tests::serde::default_tokens_ext::DefaultTokens;
 use serde_test::{assert_ser_tokens, Token};
@@ -17,7 +17,7 @@ fn api_request() {
             },
             APIRequest::AddonCollectionSet {
                 auth_key: AuthKey::default(),
-                addons: vec![],
+                action: AddonAction::SetAddons { addons: vec![] },
             },
         ],
         &[
@@ -48,10 +48,7 @@ fn api_request() {
                 Token::Str("update"),
                 Token::Bool(true),
                 Token::StructEnd,
-                Token::Struct {
-                    name: "APIRequest",
-                    len: 3,
-                },
+                Token::Map { len: None },
                 Token::Str("type"),
                 Token::Str("AddonCollectionSet"),
                 Token::Str("authKey"),
@@ -61,7 +58,7 @@ fn api_request() {
                 Token::Str("addons"),
                 Token::Seq { len: Some(0) },
                 Token::SeqEnd,
-                Token::StructEnd,
+                Token::MapEnd,
                 Token::SeqEnd,
             ],
         ]

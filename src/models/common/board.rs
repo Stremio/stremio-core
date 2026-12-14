@@ -1,9 +1,13 @@
 use std::collections::HashSet;
 
 use futures::FutureExt;
+use itertools::Itertools;
 
 use crate::{
-    constants::{CALENDAR_IDS_EXTRA_PROP, LAST_VIDEOS_IDS_EXTRA_PROP},
+    constants::{
+        CALENDAR_IDS_EXTRA_PROP, CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_PROP,
+        META_RESOURCE_NAME,
+    },
     models::common::{Loadable, ResourceLoadable},
     runtime::{
         msg::{Internal, Msg},
@@ -11,6 +15,7 @@ use crate::{
     },
     types::{
         addon::{AggrRequest, Descriptor, ManifestCatalog, ResourceRequest},
+        content_settings::{ContentSettingsBucket, ContentSettingsGroup},
         profile::Profile,
         resource::MetaItemPreview,
     },
@@ -22,7 +27,10 @@ const SPOTLIGHT_DEFAULT_TYPES: [&str; 2] = ["movie", "series"];
 
 pub type CatalogPage<T> = ResourceLoadable<Vec<T>>;
 
-pub fn board_plan(profile: &Profile) -> Vec<(&Descriptor, &ManifestCatalog, ResourceRequest)> {
+pub fn board_plan<'a>(
+    profile: &'a Profile,
+    content_settings: &ContentSettingsBucket,
+) -> Vec<(&'a Descriptor, &'a ManifestCatalog, ResourceRequest)> {
     let extra = vec![];
     AggrRequest::AllCatalogs {
         extra: &extra,
@@ -38,11 +46,16 @@ pub fn board_plan(profile: &Profile) -> Vec<(&Descriptor, &ManifestCatalog, Reso
             .find(|catalog| catalog.id == request.path.id && catalog.r#type == request.path.r#type)
             .map(|catalog| (addon, catalog, request))
     })
-    .filter(|(_, catalog, _)| {
-        !catalog.extra.iter().any(|extra_prop| {
+    .filter(|(addon, catalog, _)| {
+        addon.manifest.resources.iter().any(|resource| {
+            resource.name() == CATALOG_RESOURCE_NAME || resource.name() == META_RESOURCE_NAME
+        }) && !catalog.extra.iter().any(|extra_prop| {
             extra_prop.name == LAST_VIDEOS_IDS_EXTRA_PROP.name
                 || extra_prop.name == CALENDAR_IDS_EXTRA_PROP.name
-        })
+        }) && !content_settings.catalog_hidden(&ContentSettingsGroup::Board, addon, catalog)
+    })
+    .sorted_by_key(|(addon, catalog, _)| {
+        content_settings.catalog_position(&ContentSettingsGroup::Board, addon, catalog)
     })
     .collect()
 }
@@ -68,8 +81,11 @@ pub fn default_spotlight_requests(
     }
 }
 
-pub fn board_spotlight_requests(profile: &Profile) -> Vec<ResourceRequest> {
-    spotlight_requests_from_plan(profile, &board_plan(profile))
+pub fn board_spotlight_requests(
+    profile: &Profile,
+    content_settings: &ContentSettingsBucket,
+) -> Vec<ResourceRequest> {
+    spotlight_requests_from_plan(profile, &board_plan(profile, content_settings))
 }
 
 pub fn spotlight_requests_from_plan(

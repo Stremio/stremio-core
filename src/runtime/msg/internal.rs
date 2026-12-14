@@ -1,30 +1,33 @@
 use chrono::{DateTime, Utc};
 use url::Url;
 
-use crate::models::common::ResourceLoadable;
-use crate::models::ctx::CtxError;
-use crate::models::link::LinkError;
-use crate::models::local_search::Searchable;
-use crate::models::streaming_server::PlaybackDevice;
-use crate::runtime::EnvError;
-use crate::types::addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse};
-use crate::types::api::{
-    APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse, GetModalResponse,
-    LinkCodeResponse, LinkDataResponse, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
-    SuccessResponse,
-};
-use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemId};
-use crate::types::profile::{Auth, AuthKey, Profile, Settings, User};
-use crate::types::rating::{RatingGetStatusResponse, RatingSendResponse};
-use crate::types::remote_config::RemoteConfigResponse;
-use crate::types::resource::MetaItemId;
-use crate::types::streaming_server::{
-    DeviceInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics, StatisticsRequest,
-};
-use crate::types::streams::StreamItemState;
-use crate::types::{
-    resource::{MetaItem, Stream},
-    torrent::InfoHash,
+use crate::{
+    models::{
+        common::ResourceLoadable, ctx::CtxError, link::LinkError, local_search::Searchable,
+        player::SupporterSubtitlesAutoSyncContext, streaming_server::PlaybackDevice,
+    },
+    runtime::EnvError,
+    types::{
+        addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse},
+        api::{
+            APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse,
+            GetModalResponse, GetVideoInfoRequest, GetVideoInfoResponse, ImportAccountResponse,
+            LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest,
+            SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
+            SupporterTokenResponse,
+        },
+        library::{LibraryBucket, LibraryItem, LibraryItemId},
+        profile::{Auth, AuthKey, Profile, Settings, User},
+        rating::{RatingGetStatusResponse, RatingSendResponse},
+        remote_config::RemoteConfigResponse,
+        resource::{MetaItem, MetaItemId, Stream},
+        streaming_server::{
+            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
+            StatisticsRequest,
+        },
+        streams::StreamItemState,
+        torrent::InfoHash,
+    },
 };
 
 pub type CtxStorageResponse = (
@@ -60,6 +63,11 @@ pub enum Internal {
         /// The field indicates whether or not we have overwritten the token from the profile
         overwritten: bool,
     },
+    /// Dispatched when profile switch completes
+    ProfileSwitched {
+        auth: Auth,
+        master_key: Option<AuthKey>,
+    },
     /// Result for deleting account from API.
     DeleteAccountAPIResult(APIRequest, Result<SuccessResponse, CtxError>),
     /// Result for library sync plan with API.
@@ -72,9 +80,15 @@ pub enum Internal {
     /// to install the addon if it's not present
     InstallTraktAddon,
     /// Dispatched when addons needs to be installed.
-    InstallAddon(Descriptor),
+    InstallAddon {
+        addon: Descriptor,
+        update_all_profiles: bool,
+    },
     /// Dispatched when addons needs to be uninstalled.
-    UninstallAddon(Descriptor),
+    UninstallAddon {
+        addon: Descriptor,
+        update_all_profiles: bool,
+    },
     UninstallTraktAddon,
     /// Dispatched when a new stream is loaded into the Player.
     StreamLoaded {
@@ -96,6 +110,8 @@ pub enum Internal {
     UpdateLibraryItem(LibraryItem),
     /// Dispatched when some of auth, addons or settings changed.
     ProfileChanged,
+    /// ProfilesManager model has changed
+    ProfilesManagerChanged,
     /// Dispatched when library changes with a flag if its already persisted.
     LibraryChanged(bool),
     /// Dispatched when streams bucket changes with a flag if its already persisted.
@@ -106,6 +122,10 @@ pub enum Internal {
     StreamingServerUrlsBucketChanged,
     /// User notifications have changed
     NotificationsChanged,
+    /// Content settings have changed
+    ContentSettingsChanged,
+    /// Stream Presets have changed
+    StreamPresetsChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,
@@ -128,7 +148,7 @@ pub enum Internal {
     // Result for device info.
     StreamingServerDeviceInfoResult(Url, Result<DeviceInfo, EnvError>),
     /// Result for updating streaming server settings.
-    StreamingServerUpdateSettingsResult(Url, Result<(), EnvError>),
+    StreamingServerUpdateSettingsResult(Url, u64, Result<(), EnvError>),
     /// Result for a confirmed cache directory change.
     StreamingServerUpdateCacheRootResult(Url, u64, Result<String, EnvError>),
     /// Result for creating a torrent.
@@ -146,6 +166,18 @@ pub enum Internal {
         (Url, StatisticsRequest),
         Result<Option<Statistics>, EnvError>,
     ),
+    /// Result for adding a download.
+    StreamingServerAddDownloadResult(String, Result<DownloadInfo, EnvError>),
+    /// Result for getting all downloads.
+    StreamingServerGetAllDownloadsResult(Result<Vec<DownloadInfo>, EnvError>),
+    /// Result for getting download by id.
+    StreamingServerGetDownloadByIdResult(String, Result<DownloadInfo, EnvError>),
+    /// Result for pausing download by id.
+    StreamingServerPauseDownloadResult(String, Result<(), EnvError>),
+    /// Result for resuming download by id.
+    StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
+    /// Result for removing download by id.
+    StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.
@@ -160,6 +192,22 @@ pub enum Internal {
     SeekLogsResult(SeekLogRequest, Result<SuccessResponse, CtxError>),
     /// Retrieve the skip gaps for skipping intro and outro.
     SkipGapsResult(SkipGapsRequest, Result<SkipGapsResponse, CtxError>),
+    SupporterSubtitlesAutoSyncResult(
+        u64,
+        SupporterSubtitlesAutoSyncContext,
+        Result<ResourceResponse, CtxError>,
+    ),
+    SupporterSubtitlesTokenResult(
+        u64,
+        SupporterSubtitlesAutoSyncContext,
+        AuthKey,
+        Result<SupporterTokenResponse, CtxError>,
+    ),
+    SupporterSubtitlesLocalFetchResult(u64, Result<String, CtxError>),
+    /// Result for PutVideoInfo request
+    PutVideoInfoResult(PutVideoInfoRequest, Result<SuccessResponse, EnvError>),
+    /// Result for GetVideoInfo request
+    GetVideoInfoResult(GetVideoInfoRequest, Result<GetVideoInfoResponse, EnvError>),
     /// The result of querying the data for LocalSearch
     LoadLocalSearchResult(Url, Result<Vec<Searchable>, EnvError>),
     /// Result for getModal request
@@ -173,6 +221,17 @@ pub enum Internal {
     DismissedEventsChanged,
     RatingGetStatusResult(MetaItemId, Result<RatingGetStatusResponse, EnvError>),
     RatingSendResult(MetaItemId, Result<RatingSendResponse, EnvError>),
+    /// Result for batch profile data fetching (for manage profiles page)
+    ProfilesAddonsResult(APIRequest, Result<ProfilesAddonsResponse, CtxError>),
+    /// Result for profile modification (create, update, delete) from API.
+    ProfileModificationResult {
+        request: APIRequest,
+        result: Result<User, CtxError>,
+    },
+    /// Result for importing another account into a profile
+    ImportAccountResult(Result<ImportAccountResponse, CtxError>),
+    /// The active profile received imported data and must pull it
+    ActiveProfileDataImported,
     /// Internal to core, sends the watched update when needed:
     /// Mark video as watched
     /// Mark Season as watched (meta item)
