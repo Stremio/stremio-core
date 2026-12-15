@@ -39,6 +39,8 @@ pub struct LibraryItem {
     pub state: LibraryItemState,
     #[serde(default)]
     pub behavior_hints: MetaItemBehaviorHints,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
 }
 
 impl LibraryItem {
@@ -102,6 +104,7 @@ impl LibraryItem {
             && self.poster == other.poster
             && self.poster_shape == other.poster_shape
             && self.behavior_hints == other.behavior_hints
+            && self.folders == other.folders
     }
 
     pub fn mark_as_watched<E: Env>(&mut self, is_watched: bool) {
@@ -251,6 +254,7 @@ impl<E: Env + 'static> From<(&MetaItemPreview, PhantomData<E>)> for LibraryItem 
                 is_live: meta_item.behavior_hints.is_live(&meta_item.r#type),
                 ..meta_item.behavior_hints.to_owned()
             },
+            folders: vec![],
         }
     }
 }
@@ -272,6 +276,7 @@ impl From<(&MetaItemPreview, &LibraryItem)> for LibraryItem {
             ctime: library_item.ctime.to_owned(),
             mtime: library_item.mtime.to_owned(),
             state: library_item.state.to_owned(),
+            folders: library_item.folders.to_owned(),
         }
     }
 }

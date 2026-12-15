@@ -5,6 +5,7 @@ use derive_more::Deref;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use strum::{EnumIter, IntoEnumIterator};
+use url::Url;
 
 use crate::{
     constants::{CATALOG_PAGE_SIZE, TYPE_PRIORITIES},
@@ -18,9 +19,12 @@ use crate::{
     },
     types::{
         library::{LibraryBucket, LibraryItem},
+        library_folders::LibraryFoldersBucket,
         notifications::NotificationsBucket,
     },
 };
+
+const FOLDER_POSTERS_LIMIT: usize = 4;
 
 pub trait LibraryFilter {
     fn predicate(library_item: &LibraryItem, notifications: &NotificationsBucket) -> bool;
@@ -106,6 +110,8 @@ fn cmp_lowercase(a: &str, b: &str) -> Ordering {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub struct LibraryRequest {
     pub r#type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     #[serde(default)]
     pub sort: Sort,
     #[serde(default)]
@@ -145,10 +151,23 @@ pub struct SelectablePage {
     pub request: LibraryRequest,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+pub struct SelectableFolder {
+    pub folder: Option<String>,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub icon: Option<String>,
+    pub count: usize,
+    pub posters: Vec<Url>,
+    pub selected: bool,
+    pub request: LibraryRequest,
+}
+
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Debug)]
 pub struct Selectable {
     pub types: Vec<SelectableType>,
     pub sorts: Vec<SelectableSort>,
+    pub folders: Vec<SelectableFolder>,
     pub next_page: Option<SelectablePage>,
 }
 
@@ -163,10 +182,20 @@ pub struct LibraryWithFilters<F> {
 }
 
 impl<F: LibraryFilter> LibraryWithFilters<F> {
-    pub fn new(library: &LibraryBucket, notifications: &NotificationsBucket) -> (Self, Effects) {
+    pub fn new(
+        library: &LibraryBucket,
+        library_folders: &LibraryFoldersBucket,
+        notifications: &NotificationsBucket,
+    ) -> (Self, Effects) {
         let selected = None;
         let mut selectable = Selectable::default();
-        let effects = selectable_update::<F>(&mut selectable, &selected, library, notifications);
+        let effects = selectable_update::<F>(
+            &mut selectable,
+            &selected,
+            library,
+            library_folders,
+            notifications,
+        );
         (
             Self {
                 selectable,
@@ -187,6 +216,7 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryWithFilters
                     &mut self.selectable,
                     &self.selected,
                     &ctx.library,
+                    &ctx.library_folders,
                     &ctx.notifications,
                 );
                 let catalog_effects = catalog_update::<F>(
@@ -205,6 +235,7 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryWithFilters
                     &mut self.selectable,
                     &self.selected,
                     &ctx.library,
+                    &ctx.library_folders,
                     &ctx.notifications,
                 );
                 let catalog_effects = catalog_update::<F>(
@@ -228,6 +259,7 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryWithFilters
                             &mut self.selectable,
                             &self.selected,
                             &ctx.library,
+                            &ctx.library_folders,
                             &ctx.notifications,
                         );
                         let catalog_effects = catalog_update::<F>(
@@ -248,6 +280,7 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryWithFilters
                     &mut self.selectable,
                     &self.selected,
                     &ctx.library,
+                    &ctx.library_folders,
                     &ctx.notifications,
                 );
                 let catalog_effects = catalog_update::<F>(
@@ -267,8 +300,20 @@ fn selectable_update<F: LibraryFilter>(
     selectable: &mut Selectable,
     selected: &Option<Selected>,
     library: &LibraryBucket,
+    library_folders: &LibraryFoldersBucket,
     notifications: &NotificationsBucket,
 ) -> Effects {
+    let selected_type = selected
+        .as_ref()
+        .and_then(|selected| selected.request.r#type.to_owned());
+    let selected_sort = selected
+        .as_ref()
+        .map(|selected| selected.request.sort.to_owned())
+        .unwrap_or_default();
+    let selected_folder = selected
+        .as_ref()
+        .and_then(|selected| selected.request.folder.to_owned());
+
     let selectable_types = library
         .items
         .values()
@@ -283,10 +328,8 @@ fn selectable_update<F: LibraryFilter>(
             r#type: r#type.to_owned(),
             request: LibraryRequest {
                 r#type: r#type.to_owned(),
-                sort: selected
-                    .as_ref()
-                    .map(|selected| selected.request.sort.to_owned())
-                    .unwrap_or_default(),
+                folder: selected_folder.clone(),
+                sort: selected_sort.clone(),
                 page: LibraryRequestPage::default(),
             },
             selected: selected
@@ -298,10 +341,8 @@ fn selectable_update<F: LibraryFilter>(
         r#type: None,
         request: LibraryRequest {
             r#type: None,
-            sort: selected
-                .as_ref()
-                .map(|selected| selected.request.sort.to_owned())
-                .unwrap_or_default(),
+            folder: selected_folder.clone(),
+            sort: selected_sort.clone(),
             page: LibraryRequestPage::default(),
         },
         selected: selected
@@ -315,9 +356,8 @@ fn selectable_update<F: LibraryFilter>(
         .map(|sort| SelectableSort {
             sort: sort.to_owned(),
             request: LibraryRequest {
-                r#type: selected
-                    .as_ref()
-                    .and_then(|selected| selected.request.r#type.to_owned()),
+                r#type: selected_type.clone(),
+                folder: selected_folder.clone(),
                 sort: sort.to_owned(),
                 page: LibraryRequestPage::default(),
             },
@@ -327,6 +367,14 @@ fn selectable_update<F: LibraryFilter>(
                 .unwrap_or_default(),
         })
         .collect();
+    let selectable_folders = selectable_folders_update::<F>(
+        library,
+        library_folders,
+        notifications,
+        &selected_type,
+        &selected_sort,
+        &selected_folder,
+    );
     let next_page = match selected {
         Some(selected) => library
             .items
@@ -334,6 +382,10 @@ fn selectable_update<F: LibraryFilter>(
             .filter(|library_item| F::predicate(library_item, notifications))
             .filter(|library_item| match &selected.request.r#type {
                 Some(r#type) => library_item.r#type == *r#type,
+                None => true,
+            })
+            .filter(|library_item| match &selected.request.folder {
+                Some(folder) => library_item.folders.contains(folder),
                 None => true,
             })
             .nth(selected.request.page.get() * CATALOG_PAGE_SIZE)
@@ -350,9 +402,79 @@ fn selectable_update<F: LibraryFilter>(
     let next_selectable = Selectable {
         types: selectable_types,
         sorts: selectable_sorts,
+        folders: selectable_folders,
         next_page,
     };
     eq_update(selectable, next_selectable)
+}
+
+fn selectable_folders_update<F: LibraryFilter>(
+    library: &LibraryBucket,
+    library_folders: &LibraryFoldersBucket,
+    notifications: &NotificationsBucket,
+    selected_type: &Option<String>,
+    selected_sort: &Sort,
+    selected_folder: &Option<String>,
+) -> Vec<SelectableFolder> {
+    let base = library
+        .items
+        .values()
+        .filter(|library_item| F::predicate(library_item, notifications))
+        .filter(|library_item| match selected_type {
+            Some(r#type) => library_item.r#type == *r#type,
+            None => true,
+        })
+        .collect::<Vec<_>>();
+
+    let all = SelectableFolder {
+        folder: None,
+        name: None,
+        color: None,
+        icon: None,
+        count: base.len(),
+        posters: vec![],
+        selected: selected_folder.is_none(),
+        request: LibraryRequest {
+            r#type: selected_type.clone(),
+            folder: None,
+            sort: selected_sort.clone(),
+            page: LibraryRequestPage::default(),
+        },
+    };
+
+    let folders = library_folders
+        .folders
+        .iter()
+        .sorted_by(|(_, a), (_, b)| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        .map(|(id, folder)| {
+            let members = base
+                .iter()
+                .filter(|library_item| library_item.folders.contains(id))
+                .sorted_by(|a, b| selected_sort.sort_items(a, b))
+                .collect::<Vec<_>>();
+            let posters = members
+                .iter()
+                .filter_map(|library_item| library_item.poster.to_owned())
+                .take(FOLDER_POSTERS_LIMIT)
+                .collect();
+            SelectableFolder {
+                folder: Some(id.to_owned()),
+                name: Some(folder.name.to_owned()),
+                color: folder.color.to_owned(),
+                icon: folder.icon.to_owned(),
+                count: members.len(),
+                posters,
+                selected: selected_folder.as_ref() == Some(id),
+                request: LibraryRequest {
+                    r#type: selected_type.clone(),
+                    folder: Some(id.to_owned()),
+                    sort: selected_sort.clone(),
+                    page: LibraryRequestPage::default(),
+                },
+            }
+        });
+
+    iter::once(all).chain(folders).collect()
 }
 
 fn catalog_update<F: LibraryFilter>(
@@ -368,6 +490,10 @@ fn catalog_update<F: LibraryFilter>(
             .filter(|library_item| F::predicate(library_item, notifications))
             .filter(|library_item| match &selected.request.r#type {
                 Some(r#type) => library_item.r#type == *r#type,
+                None => true,
+            })
+            .filter(|library_item| match &selected.request.folder {
+                Some(folder) => library_item.folders.contains(folder),
                 None => true,
             })
             .sorted_by(|a, b| selected.request.sort.sort_items(a, b))
@@ -415,6 +541,7 @@ mod test {
                 ..Default::default()
             },
             behavior_hints: crate::types::resource::MetaItemBehaviorHints::default(),
+            folders: vec![],
         };
         let watched_movie_1_week_ago = LibraryItem {
             id: "tt15398776".into(),
@@ -433,6 +560,7 @@ mod test {
                 ..Default::default()
             },
             behavior_hints: crate::types::resource::MetaItemBehaviorHints::default(),
+            folders: vec![],
         };
 
         let not_watched_movie_added_3_weeks_ago = LibraryItem {
@@ -452,6 +580,7 @@ mod test {
                 ..Default::default()
             },
             behavior_hints: crate::types::resource::MetaItemBehaviorHints::default(),
+            folders: vec![],
         };
 
         let not_watched_movie_added_2_weeks_ago = LibraryItem {
@@ -471,6 +600,7 @@ mod test {
                 ..Default::default()
             },
             behavior_hints: crate::types::resource::MetaItemBehaviorHints::default(),
+            folders: vec![],
         };
 
         let watched_movie_1_week_ago_marked_not_watched = LibraryItem {
@@ -490,6 +620,7 @@ mod test {
                 ..Default::default()
             },
             behavior_hints: crate::types::resource::MetaItemBehaviorHints::default(),
+            folders: vec![],
         };
 
         // Sort by Watched - first library items that are Watched by latest `last_watched` desc

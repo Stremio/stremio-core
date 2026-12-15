@@ -7,6 +7,9 @@ use update_events::*;
 mod update_library;
 use update_library::*;
 
+mod update_library_folders;
+use update_library_folders::*;
+
 mod update_notifications;
 use update_notifications::*;
 

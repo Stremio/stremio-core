@@ -8,6 +8,7 @@ use crate::types::api::{APIResult, LibraryItemModified, LibraryItemsResponse, Su
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::{LibraryBucket, LibraryItem};
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
 use crate::types::search_history::SearchHistoryBucket;
@@ -40,6 +41,7 @@ fn actionctx_synclibrarywithapi() {
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
         StreamPresetsBucket::default(),
+        LibraryFoldersBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),
@@ -77,6 +79,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_NEWER_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id2".to_owned(),
@@ -90,6 +93,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static REMOTE_NEWER_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id3".to_owned(),
@@ -103,6 +107,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_ONLY_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id4".to_owned(),
@@ -116,6 +121,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_OLD_REMOVED_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id5".to_owned(),
@@ -129,6 +135,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc::now() - Duration::days(367),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_NEW_REMOVED_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id6".to_owned(),
@@ -142,6 +149,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc::now() - Duration::days(3),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
     static LOCAL_OTHER_TYPE_ITEM: Lazy<LibraryItem> = Lazy::new(|| LibraryItem {
         id: "id7".to_owned(),
@@ -155,6 +163,7 @@ fn actionctx_synclibrarywithapi_with_user() {
         mtime: Utc::now(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     });
 
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
@@ -301,6 +310,7 @@ fn actionctx_synclibrarywithapi_with_user() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -443,6 +453,7 @@ fn actionctx_synclibrarywithapi_with_user_empty_library() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

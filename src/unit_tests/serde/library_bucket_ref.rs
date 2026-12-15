@@ -45,6 +45,7 @@ fn library_bucket_slice_ref_matches_library_bucket_ref() {
                 mtime,
                 state: Default::default(),
                 behavior_hints: Default::default(),
+                folders: vec![],
             })
             .collect(),
     );

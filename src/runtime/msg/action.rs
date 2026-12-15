@@ -135,6 +135,22 @@ pub enum ActionCtx {
     DeleteStreamPreset(String),
     /// Select a stream preset
     SelectStreamPreset(String),
+    CreateLibraryFolder {
+        name: String,
+        color: Option<String>,
+        icon: Option<String>,
+    },
+    UpdateLibraryFolder {
+        id: String,
+        name: Option<String>,
+        color: Option<String>,
+        icon: Option<String>,
+    },
+    DeleteLibraryFolder(String),
+    SetLibraryItemFolders {
+        id: String,
+        folders: Vec<String>,
+    },
     /// Switch to a profile or master account
     /// If profile_id is provided, authenticate and switch to that profile
     /// If profile_id is None, switch back to master account

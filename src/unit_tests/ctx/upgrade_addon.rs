@@ -6,6 +6,7 @@ use crate::types::addon::{Descriptor, Manifest};
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::search_history::SearchHistoryBucket;
@@ -93,6 +94,7 @@ fn actionctx_addon_upgrade() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -188,6 +190,7 @@ fn actionctx_addon_upgrade_fail_due_to_different_url() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

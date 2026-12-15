@@ -37,6 +37,7 @@ fn rewinding_a_recent_library_item_only_updates_recent_storage() {
             ..Default::default()
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let mut recent =
         LibraryBucket::new(None, (0..LIBRARY_RECENT_COUNT).map(library_item).collect());

@@ -34,6 +34,7 @@ use crate::{
         content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket,
         library::{LibraryBucket, LibraryItem, LibraryItemState},
+        library_folders::LibraryFoldersBucket,
         notifications::{NotificationItem, NotificationsBucket},
         profile::Profile,
         resource::{
@@ -79,6 +80,7 @@ fn watched_series_item() -> LibraryItem {
             ..Default::default()
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     }
 }
 
@@ -406,11 +408,13 @@ fn test_pull_notifications_and_play_in_player() {
                             no_notif: false,
                         },
                         behavior_hints: Default::default(),
+                        folders: vec![],
                     }],
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -563,6 +567,7 @@ fn test_pull_notifications_test_cases() {
                     StreamsBucket::default(),
                     ContentSettingsBucket::default(),
                     StreamPresetsBucket::default(),
+                    LibraryFoldersBucket::default(),
                     ServerUrlsBucket::new::<TestEnv>(None),
                     NotificationsBucket::new::<TestEnv>(None, test.notification_items),
                     SearchHistoryBucket::default(),
@@ -631,6 +636,7 @@ fn test_dismiss_notification() {
                                 no_notif: false,
                             },
                             behavior_hints: Default::default(),
+                            folders: vec![],
                         },
                         LibraryItem {
                             id: "tt2".to_string(),
@@ -657,12 +663,14 @@ fn test_dismiss_notification() {
                                 no_notif: false,
                             },
                             behavior_hints: Default::default(),
+                            folders: vec![],
                         },
                     ],
                 ),
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 StreamPresetsBucket::default(),
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::new::<TestEnv>(None),
                 NotificationsBucket::new::<TestEnv>(
                     None,

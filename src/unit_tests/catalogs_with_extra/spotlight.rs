@@ -13,6 +13,7 @@ use crate::types::content_settings::{
 };
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{BoardSpotlight, Profile, Settings};
 use crate::types::resource::MetaItemPreview;
@@ -126,6 +127,7 @@ fn runtime_with(
         StreamsBucket::default(),
         ContentSettingsBucket::default(),
         StreamPresetsBucket::default(),
+        LibraryFoldersBucket::default(),
         ServerUrlsBucket::new::<TestEnv>(None),
         NotificationsBucket::new::<TestEnv>(None, vec![]),
         SearchHistoryBucket::default(),

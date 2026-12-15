@@ -22,6 +22,7 @@ fn bucket(mtime_offsets: &[(&str, i64)]) -> LibraryBucket {
             mtime: base + Duration::seconds(*offset),
             state: LibraryItemState::default(),
             behavior_hints: Default::default(),
+            folders: vec![],
         })
         .collect();
     LibraryBucket::new(Some("uid".into()), items)
@@ -107,6 +108,7 @@ fn sort_by_name_matches_lowercase_comparison() {
         mtime: Utc::now(),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     for a in names {
         for b in names {

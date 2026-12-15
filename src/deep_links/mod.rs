@@ -800,31 +800,25 @@ impl From<&String> for LibraryDeepLinks {
 
 impl From<(&String, &LibraryRequest)> for LibraryDeepLinks {
     fn from((root, request): (&String, &LibraryRequest)) -> Self {
+        let sort = serde_json::to_value(&request.sort)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut params: Vec<(&str, &str)> = vec![("sort", sort.as_str())];
+        if let Some(folder) = &request.folder {
+            params.push(("folder", folder.as_str()));
+        }
+        let query = query_params_encode(&params);
         LibraryDeepLinks {
             library: match &request.r#type {
                 Some(r#type) => format!(
                     "stremio:///{}/{}?{}",
                     root,
                     utf8_percent_encode(r#type, URI_COMPONENT_ENCODE_SET),
-                    query_params_encode(&[(
-                        "sort",
-                        serde_json::to_value(&request.sort)
-                            .unwrap()
-                            .as_str()
-                            .unwrap()
-                    )]),
+                    query,
                 ),
-                _ => format!(
-                    "stremio:///{}?{}",
-                    root,
-                    query_params_encode(&[(
-                        "sort",
-                        serde_json::to_value(&request.sort)
-                            .unwrap()
-                            .as_str()
-                            .unwrap()
-                    )]),
-                ),
+                _ => format!("stremio:///{}?{}", root, query),
             },
         }
     }

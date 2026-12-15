@@ -40,6 +40,7 @@ mod model {
         pub profile: Profile<'a>,
         pub content_settings: Vec<CtxContentSettings<'a>>,
         pub stream_presets: Vec<CtxStreamPreset<'a>>,
+        pub library_folders: Vec<CtxLibraryFolder<'a>>,
         pub notifications: Notifications<'a>,
         pub search_history: Vec<SearchHistoryItem<'a>>,
         pub events: &'a Events,
@@ -57,6 +58,17 @@ mod model {
         pub exclude: &'a Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub selected: Option<bool>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct CtxLibraryFolder<'a> {
+        pub id: &'a String,
+        pub name: &'a String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub color: Option<&'a String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub icon: Option<&'a String>,
     }
 
     #[derive(Serialize)]
@@ -208,6 +220,18 @@ mod model {
                         include: &preset.include,
                         exclude: &preset.exclude,
                         selected: Some(preset.selected),
+                    })
+                    .collect(),
+                library_folders: ctx
+                    .library_folders
+                    .folders
+                    .iter()
+                    .sorted_by(|(_, a), (_, b)| Ord::cmp(&a.name, &b.name))
+                    .map(|(id, folder)| CtxLibraryFolder {
+                        id,
+                        name: &folder.name,
+                        color: folder.color.as_ref(),
+                        icon: folder.icon.as_ref(),
                     })
                     .collect(),
                 notifications: Notifications {

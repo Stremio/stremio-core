@@ -44,6 +44,7 @@ fn series(id: &str) -> LibraryItem {
         mtime: TestEnv::now() - Duration::days(1),
         state: Default::default(),
         behavior_hints: Default::default(),
+        folders: vec![],
     }
 }
 

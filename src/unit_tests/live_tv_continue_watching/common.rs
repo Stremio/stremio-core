@@ -69,6 +69,7 @@ pub fn library_item(id: &str, r#type: &str, hour: u32, watched: bool) -> Library
             ..Default::default()
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     }
 }
 

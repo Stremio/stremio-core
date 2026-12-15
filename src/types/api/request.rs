@@ -1,20 +1,26 @@
 use core::fmt;
 
-use crate::constants::{API_URL, LINK_API_URL};
-use crate::types::addon::Descriptor;
-use crate::types::content_settings::CatalogWeights;
-use crate::types::library::LibraryItem;
-use crate::types::player::{VideoInfo, VideoParams};
-use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
-use crate::types::remote_config::ConfigEvent;
-use crate::types::resource::SeriesInfo;
-use crate::types::stream_presets::StreamPresetsMap;
 use chrono::{DateTime, Local};
 #[cfg(test)]
 use derivative::Derivative;
 use http::Method;
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+use crate::{
+    constants::{API_URL, LINK_API_URL},
+    types::{
+        addon::Descriptor,
+        content_settings::CatalogWeights,
+        library::LibraryItem,
+        library_folders::LibraryFoldersMap,
+        player::{VideoInfo, VideoParams},
+        profile::{AuthKey, GDPRConsent, Password, User, UserId},
+        remote_config::ConfigEvent,
+        resource::SeriesInfo,
+        stream_presets::StreamPresetsMap,
+    },
+};
 
 pub trait FetchRequestParams<T> {
     /// Version path prefix for the request
@@ -100,6 +106,8 @@ pub enum APIRequest {
     SaveCatalogWeights(SaveCatalogWeightsRequest),
     #[serde(rename_all = "camelCase")]
     SaveStreamPresets(SaveStreamPresetsRequest),
+    #[serde(rename_all = "camelCase")]
+    SaveLibraryFolders(SaveLibraryFoldersRequest),
     #[serde(rename_all = "camelCase")]
     DataExport {
         auth_key: AuthKey,
@@ -288,6 +296,13 @@ pub struct SaveStreamPresetsRequest {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct SaveLibraryFoldersRequest {
+    pub auth_key: AuthKey,
+    pub library_folders: LibraryFoldersMap,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveCatalogWeightsRequest {
     pub auth_key: AuthKey,
     pub catalog_weights: CatalogWeights,
@@ -315,6 +330,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::SaveUser { .. } => "saveUser".to_owned(),
             APIRequest::SaveCatalogWeights { .. } => "premiumPrefs/saveCatalogWeights".to_owned(),
             APIRequest::SaveStreamPresets { .. } => "premiumPrefs/saveStreamPresets".to_owned(),
+            APIRequest::SaveLibraryFolders { .. } => "premiumPrefs/saveLibraryFolders".to_owned(),
             APIRequest::DataExport { .. } => "dataExport".to_owned(),
             APIRequest::Events { .. } => "events".to_owned(),
             APIRequest::SeekLog { .. } => "seekLog".to_owned(),

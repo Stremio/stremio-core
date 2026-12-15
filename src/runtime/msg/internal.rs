@@ -133,6 +133,7 @@ pub enum Internal {
     ContentSettingsChanged,
     /// Stream Presets have changed
     StreamPresetsChanged,
+    LibraryFoldersChanged,
     /// Pulling of notifications triggered either by the user (with an action) or
     /// internally in core.
     PullNotifications,

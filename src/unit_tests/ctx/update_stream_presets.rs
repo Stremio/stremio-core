@@ -5,6 +5,7 @@ use crate::runtime::{Runtime, RuntimeAction};
 use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
+use crate::types::library_folders::LibraryFoldersBucket;
 use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::resource::Stream;
@@ -40,6 +41,7 @@ fn test_create_stream_preset() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 stream_presets,
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -114,6 +116,7 @@ fn test_delete_stream_preset() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 stream_presets,
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),
@@ -172,6 +175,7 @@ fn test_select_stream_preset() {
                 StreamsBucket::default(),
                 ContentSettingsBucket::default(),
                 stream_presets,
+                LibraryFoldersBucket::default(),
                 ServerUrlsBucket::default(),
                 NotificationsBucket::new::<TestEnv>(None, vec![]),
                 SearchHistoryBucket::default(),

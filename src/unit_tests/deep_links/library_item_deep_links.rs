@@ -89,6 +89,7 @@ fn library_item_deep_links_no_video() {
             no_notif: true,
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,
@@ -137,6 +138,7 @@ fn library_item_deep_links_state_video_id_no_time_offset_infuse_player() {
             no_notif: true,
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,
@@ -190,6 +192,7 @@ fn library_item_deep_links_state_video_id() {
             no_notif: true,
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,
@@ -247,6 +250,7 @@ fn library_item_deep_links_behavior_hints_default_video_id() {
             has_scheduled_videos: false,
             other: Default::default(),
         },
+        folders: vec![],
     };
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,
@@ -298,6 +302,7 @@ fn library_item_deep_links_infuse_position() {
             no_notif: true,
         },
         behavior_hints: Default::default(),
+        folders: vec![],
     };
     let mut streams_item = TORRENT_STREAMS_ITEM.clone();
     streams_item.stream.name = None;
@@ -372,6 +377,7 @@ fn library_item_deep_links_state_and_behavior_hints_default_video_id() {
             has_scheduled_videos: false,
             other: Default::default(),
         },
+        folders: vec![],
     };
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,
@@ -429,6 +435,7 @@ fn library_item_deep_links_state_no_time_offset_and_behavior_hints_default_video
             has_scheduled_videos: false,
             other: Default::default(),
         },
+        folders: vec![],
     };
     let lidl = LibraryItemDeepLinks::from((
         &lib_item,

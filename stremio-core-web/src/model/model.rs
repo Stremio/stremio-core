@@ -30,7 +30,8 @@ use stremio_core::{
     runtime::Effects,
     types::{
         addon::Descriptor, api::LinkAuthKey, content_settings::ContentSettingsBucket,
-        events::DismissedEventsBucket, library::LibraryBucket, notifications::NotificationsBucket,
+        events::DismissedEventsBucket, library::LibraryBucket,
+        library_folders::LibraryFoldersBucket, notifications::NotificationsBucket,
         profile::Profile, remote_config::RemoteConfigBucket, resource::MetaItemPreview,
         search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
         stream_presets::StreamPresetsBucket, streams::StreamsBucket,
@@ -77,6 +78,7 @@ impl WebModel {
         streams: StreamsBucket,
         content_settings: ContentSettingsBucket,
         stream_presets: StreamPresetsBucket,
+        library_folders: LibraryFoldersBucket,
         server_urls: ServerUrlsBucket,
         notifications: NotificationsBucket,
         search_history: SearchHistoryBucket,
@@ -87,9 +89,13 @@ impl WebModel {
             ContinueWatchingPreview::new(&library, &notifications);
         let (discover, discover_effects) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
         let (library_, library_effects) =
-            LibraryWithFilters::<NotRemovedFilter>::new(&library, &notifications);
+            LibraryWithFilters::<NotRemovedFilter>::new(&library, &library_folders, &notifications);
         let (continue_watching, continue_watching_effects) =
-            LibraryWithFilters::<ContinueWatchingFilter>::new(&library, &notifications);
+            LibraryWithFilters::<ContinueWatchingFilter>::new(
+                &library,
+                &library_folders,
+                &notifications,
+            );
         let (remote_addons, remote_addons_effects) =
             CatalogWithFilters::<Descriptor>::new(&profile);
         let (installed_addons, installed_addons_effects) =
@@ -105,6 +111,7 @@ impl WebModel {
                 streams,
                 content_settings,
                 stream_presets,
+                library_folders,
                 server_urls,
                 notifications,
                 search_history,
