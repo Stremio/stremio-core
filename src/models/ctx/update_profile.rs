@@ -84,6 +84,7 @@ pub fn update_profile<E: Env + 'static>(
         }
         Msg::Action(Action::Ctx(ActionCtx::PushAddonsToAPI)) => match profile.auth_key() {
             Some(auth_key) => {
+                *addons_generation += 1;
                 Effects::one(push_addons_to_api::<E>(profile.addons.to_owned(), auth_key))
                     .unchanged()
             }
@@ -283,6 +284,7 @@ pub fn update_profile<E: Env + 'static>(
             } else if *update_all_profiles {
                 let push_to_api_effects = match profile.auth_key() {
                     Some(auth_key) => {
+                        *addons_generation += 1;
                         Effects::one(uninstall_addon_all_profiles::<E>(addon.clone(), auth_key))
                     }
                     _ => Effects::none(),
@@ -501,6 +503,7 @@ pub fn update_profile<E: Env + 'static>(
             } else if *update_all_profiles {
                 let push_to_api_effects = match profile.auth_key() {
                     Some(auth_key) => {
+                        *addons_generation += 1;
                         Effects::one(install_addon_all_profiles::<E>(addon.clone(), auth_key))
                     }
                     _ => Effects::none(),
@@ -600,6 +603,14 @@ pub fn update_profile<E: Env + 'static>(
 
             addons_locked_effects.join(profile_effects)
         }
+        Msg::Internal(Internal::AddonsAPIResult { auth_key, .. })
+            if profile.auth_key() == Some(auth_key) =>
+        {
+            Effects::msg(Msg::Event(Event::AddonsPulledFromAPI {
+                transport_urls: vec![],
+            }))
+            .unchanged()
+        }
         Msg::Internal(Internal::UserAPIResult {
             request: APIRequest::GetUser { auth_key },
             result,
@@ -609,6 +620,7 @@ pub fn update_profile<E: Env + 'static>(
                 // Keep the current settings when there is no slot, tvOS restores them before the token login
                 (profile.settings, profile.inactive_settings) =
                     profile.settings_for(Some(&user.id), profile.settings.clone());
+                *addons_generation += 1;
                 profile.auth = Some(Auth {
                     key: auth_key.to_owned(),
                     user: user.to_owned(),
@@ -638,6 +650,9 @@ pub fn update_profile<E: Env + 'static>(
                     let effects =
                         Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }));
                     if *overwritten {
+                        if profile.auth_key() != Some(auth_key) {
+                            *addons_generation += 1;
+                        }
                         profile.auth = Some(Auth {
                             key: auth_key.clone(),
                             user: user.clone(),

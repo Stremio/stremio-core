@@ -52,10 +52,6 @@ pub enum CtxStatus {
 #[cfg_attr(test, derivative(Default))]
 pub struct Ctx {
     pub profile: Profile,
-    /// Version of the addon list. Raised whenever the addons change locally and
-    /// whenever a collection pull starts. A pull result whose version is no
-    /// longer current is discarded, so a delayed response cannot override newer
-    /// addons.
     #[serde(skip)]
     pub(crate) addons_generation: u64,
     // TODO SubtitlesBucket
