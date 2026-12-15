@@ -33,6 +33,7 @@ use crate::{
         player::VideoParams,
         profile::{AuthKey, Profile},
         resource::Subtitles,
+        streaming_server::join_path,
     },
 };
 
@@ -1164,7 +1165,7 @@ fn apply_local_match(
     }
 }
 
-fn streaming_server_subtitles_vtt_url(
+pub(crate) fn streaming_server_subtitles_vtt_url(
     streaming_server_url: &Url,
     subtitle_url: &Url,
 ) -> Option<Url> {
@@ -1173,7 +1174,7 @@ fn streaming_server_subtitles_vtt_url(
     {
         return None;
     }
-    let mut url = streaming_server_url.join("subtitles.vtt").ok()?;
+    let mut url = join_path(streaming_server_url, ["subtitles.vtt"])?;
     let encoded = utf8_percent_encode(subtitle_url.as_str(), URI_COMPONENT_ENCODE_SET);
     url.set_query(Some(&format!("from={encoded}")));
     Some(url)

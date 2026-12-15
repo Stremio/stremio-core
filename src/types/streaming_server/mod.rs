@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use url::Url;
 
 mod device_info;
 pub use device_info::*;
@@ -60,4 +61,35 @@ pub struct CreatedTorrent {
 #[serde(rename_all = "camelCase")]
 pub struct Torrent {
     pub info_hash: InfoHash,
+}
+
+pub(crate) fn join_path<I>(base_url: &Url, segments: I) -> Option<Url>
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    let mut url = base_url.clone();
+    url.set_query(None);
+    url.set_fragment(None);
+    url.path_segments_mut()
+        .ok()?
+        .pop_if_empty()
+        .extend(segments);
+    Some(url)
+}
+
+pub(crate) fn join_path_with_query<I, Q, K, V>(base_url: &Url, segments: I, query: Q) -> Option<Url>
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+    Q: IntoIterator<Item = (K, V)>,
+    K: AsRef<str>,
+    V: AsRef<str>,
+{
+    let mut url = join_path(base_url, segments)?;
+    let mut query = query.into_iter().peekable();
+    if query.peek().is_some() {
+        url.query_pairs_mut().extend_pairs(query);
+    }
+    Some(url)
 }
