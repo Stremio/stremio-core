@@ -95,12 +95,14 @@ pub enum Internal {
         stream: Stream,
         stream_request: Option<ResourceRequest>,
         meta_item: ResourceLoadable<MetaItem>,
+        state_saved_before_meta: bool,
     },
     /// Dispatched when stream item's state has changed
     StreamStateChanged {
         state: StreamItemState,
-        stream_request: Option<ResourceRequest>,
-        meta_request: Option<ResourceRequest>,
+        stream: Stream,
+        stream_request: ResourceRequest,
+        meta_item: ResourceLoadable<MetaItem>,
     },
     /// Dispatched when requesting search on catalogs.
     CatalogsWithExtraSearch {

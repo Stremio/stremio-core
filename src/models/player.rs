@@ -115,6 +115,8 @@ pub struct Player {
     pub series_info: Option<SeriesInfo>,
     pub library_item: Option<LibraryItem>,
     pub stream_state: Option<StreamItemState>,
+    #[serde(skip_serializing)]
+    pub stream_state_saved_before_meta: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intro_outro: Option<IntroOutro>,
     #[serde(skip_serializing)]
@@ -277,6 +279,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                             stream: selected.stream.to_owned(),
                             stream_request: selected.stream_request.to_owned(),
                             meta_item: meta_item.to_owned(),
+                            state_saved_before_meta: false,
                         }))
                         .unchanged()
                     }
@@ -352,6 +355,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 });
                 self.load_time = Some(E::now());
                 self.loaded = false;
+                self.stream_state_saved_before_meta = false;
                 self.playback_started = false;
                 self.playback_progressed = false;
                 self.ended = false;
@@ -521,18 +525,27 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.auto_sync::<E>(&ctx.profile, args.as_ref())
             }
             Msg::Action(Action::Player(ActionPlayer::StreamStateChanged { state })) => {
-                Effects::msg(Msg::Internal(Internal::StreamStateChanged {
-                    state: state.to_owned(),
-                    stream_request: self
-                        .selected
-                        .as_ref()
-                        .and_then(|selected| selected.stream_request.to_owned()),
-                    meta_request: self
-                        .selected
-                        .as_ref()
-                        .and_then(|selected| selected.meta_request.to_owned()),
-                }))
-                .unchanged()
+                match (&self.selected, &self.meta_item) {
+                    (
+                        Some(Selected {
+                            stream,
+                            stream_request: Some(stream_request),
+                            ..
+                        }),
+                        Some(meta_item),
+                    ) => {
+                        self.stream_state_saved_before_meta |= self.stream_state.is_none()
+                            && meta_item.content.as_ref().is_some_and(Loadable::is_loading);
+                        Effects::msg(Msg::Internal(Internal::StreamStateChanged {
+                            state: state.to_owned(),
+                            stream: stream.to_owned(),
+                            stream_request: stream_request.to_owned(),
+                            meta_item: meta_item.to_owned(),
+                        }))
+                        .unchanged()
+                    }
+                    _ => Effects::none().unchanged(),
+                }
             }
             Msg::Action(Action::Player(
                 ActionPlayer::Seek { .. }
@@ -1043,6 +1056,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                             stream: selected.stream.to_owned(),
                             stream_request: selected.stream_request.to_owned(),
                             meta_item: meta_item.to_owned(),
+                            state_saved_before_meta: self.stream_state_saved_before_meta,
                         }))
                         .unchanged()
                     }
