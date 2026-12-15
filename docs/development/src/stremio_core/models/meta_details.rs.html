@@ -1098,7 +1098,8 @@
 <a href="#1097" id="1097">1097</a>
 <a href="#1098" id="1098">1098</a>
 <a href="#1099" id="1099">1099</a>
-<a href="#1100" id="1100">1100</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
+<a href="#1100" id="1100">1100</a>
+<a href="#1101" id="1101">1101</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>enclose::enclose;
@@ -1715,6 +1716,7 @@
                 stream: stream.to_owned(),
                 stream_request: <span class="prelude-val">Some</span>(stream_request),
                 meta_item: meta_item.to_owned(),
+                state_saved_before_meta: <span class="bool-val">false</span>,
             }))
             .unchanged()
         }

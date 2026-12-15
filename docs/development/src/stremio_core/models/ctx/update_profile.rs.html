@@ -991,7 +991,45 @@
 <a href="#990" id="990">990</a>
 <a href="#991" id="991">991</a>
 <a href="#992" id="992">992</a>
-<a href="#993" id="993">993</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
+<a href="#993" id="993">993</a>
+<a href="#994" id="994">994</a>
+<a href="#995" id="995">995</a>
+<a href="#996" id="996">996</a>
+<a href="#997" id="997">997</a>
+<a href="#998" id="998">998</a>
+<a href="#999" id="999">999</a>
+<a href="#1000" id="1000">1000</a>
+<a href="#1001" id="1001">1001</a>
+<a href="#1002" id="1002">1002</a>
+<a href="#1003" id="1003">1003</a>
+<a href="#1004" id="1004">1004</a>
+<a href="#1005" id="1005">1005</a>
+<a href="#1006" id="1006">1006</a>
+<a href="#1007" id="1007">1007</a>
+<a href="#1008" id="1008">1008</a>
+<a href="#1009" id="1009">1009</a>
+<a href="#1010" id="1010">1010</a>
+<a href="#1011" id="1011">1011</a>
+<a href="#1012" id="1012">1012</a>
+<a href="#1013" id="1013">1013</a>
+<a href="#1014" id="1014">1014</a>
+<a href="#1015" id="1015">1015</a>
+<a href="#1016" id="1016">1016</a>
+<a href="#1017" id="1017">1017</a>
+<a href="#1018" id="1018">1018</a>
+<a href="#1019" id="1019">1019</a>
+<a href="#1020" id="1020">1020</a>
+<a href="#1021" id="1021">1021</a>
+<a href="#1022" id="1022">1022</a>
+<a href="#1023" id="1023">1023</a>
+<a href="#1024" id="1024">1024</a>
+<a href="#1025" id="1025">1025</a>
+<a href="#1026" id="1026">1026</a>
+<a href="#1027" id="1027">1027</a>
+<a href="#1028" id="1028">1028</a>
+<a href="#1029" id="1029">1029</a>
+<a href="#1030" id="1030">1030</a>
+<a href="#1031" id="1031">1031</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
 
 <span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -1014,6 +1052,7 @@
 <span class="kw">pub fn </span>update_profile&lt;E: Env + <span class="lifetime">'static</span>&gt;(
     profile: <span class="kw-2">&amp;mut </span>Profile,
     streams: <span class="kw-2">&amp;mut </span>StreamsBucket,
+    addons_generation: <span class="kw-2">&amp;mut </span>u64,
     status: <span class="kw-2">&amp;</span>CtxStatus,
     msg: <span class="kw-2">&amp;</span>Msg,
 ) -&gt; Effects {
@@ -1033,6 +1072,7 @@
             };
             <span class="kw">if </span><span class="kw-2">*</span>profile != next_profile {
                 <span class="kw-2">*</span>profile = next_profile;
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                 Effects::msg(Msg::Internal(Internal::ProfileChanged))
             } <span class="kw">else </span>{
                 Effects::none().unchanged()
@@ -1075,6 +1115,7 @@
         }
         Msg::Action(Action::Ctx(ActionCtx::PushAddonsToAPI)) =&gt; <span class="kw">match </span>profile.auth_key() {
             <span class="prelude-val">Some</span>(auth_key) =&gt; {
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                 Effects::one(push_addons_to_api::&lt;E&gt;(profile.addons.to_owned(), auth_key))
                     .unchanged()
             }
@@ -1092,7 +1133,10 @@
             .unchanged(),
         },
         Msg::Action(Action::Ctx(ActionCtx::PullAddonsFromAPI)) =&gt; <span class="kw">match </span>profile.auth_key() {
-            <span class="prelude-val">Some</span>(auth_key) =&gt; Effects::one(pull_addons_from_api::&lt;E&gt;(auth_key)).unchanged(),
+            <span class="prelude-val">Some</span>(auth_key) =&gt; {
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
+                Effects::one(pull_addons_from_api::&lt;E&gt;(auth_key, <span class="kw-2">*</span>addons_generation)).unchanged()
+            }
             <span class="kw">_ </span>=&gt; {
                 <span class="kw">let </span>next_addons = profile
                     .addons
@@ -1131,6 +1175,7 @@
                     .collect();
                 <span class="kw">if </span>profile.addons != next_addons {
                     profile.addons = next_addons;
+                    <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                     Effects::msg(Msg::Event(Event::AddonsPulledFromAPI { transport_urls }))
                         .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
                 } <span class="kw">else </span>{
@@ -1192,6 +1237,7 @@
                 <span class="kw">return </span>addon_upgrade_error_effects(addon, OtherError::AddonIsProtected);
             }
             addon.clone_into(<span class="kw-2">&amp;mut </span>profile.addons[addon_position]);
+            <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
             <span class="kw">let </span>push_to_api_effects = <span class="kw">match </span>profile.auth_key() {
                 <span class="prelude-val">Some</span>(auth_key) =&gt; {
                     Effects::one(push_addons_to_api::&lt;E&gt;(profile.addons.to_owned(), auth_key))
@@ -1233,6 +1279,7 @@
             <span class="kw">if let </span><span class="prelude-val">Some</span>(addon_position) = addon_position {
                 <span class="kw">if </span>!profile.addons[addon_position].flags.protected &amp;&amp; !addon.flags.protected {
                     profile.addons.remove(addon_position);
+                    <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
 
                     <span class="comment">// Remove stream related to this addon from the streams bucket
                     </span>streams
@@ -1268,6 +1315,7 @@
             } <span class="kw">else if </span><span class="kw-2">*</span>update_all_profiles {
                 <span class="kw">let </span>push_to_api_effects = <span class="kw">match </span>profile.auth_key() {
                     <span class="prelude-val">Some</span>(auth_key) =&gt; {
+                        <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                         Effects::one(uninstall_addon_all_profiles::&lt;E&gt;(addon.clone(), auth_key))
                     }
                     <span class="kw">_ </span>=&gt; Effects::none(),
@@ -1403,8 +1451,10 @@
 
             <span class="kw">if </span><span class="kw-2">*</span>profile != next_profile {
                 <span class="kw-2">*</span>profile = next_profile;
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                 <span class="kw">let </span>save_effect = Effects::msg(Msg::Internal(Internal::ProfileChanged));
-                <span class="kw">let </span>addons_effect = Effects::one(pull_addons_from_api::&lt;E&gt;(<span class="kw-2">&amp;</span>auth.key));
+                <span class="kw">let </span>addons_effect =
+                    Effects::one(pull_addons_from_api::&lt;E&gt;(<span class="kw-2">&amp;</span>auth.key, <span class="kw-2">*</span>addons_generation));
                 <span class="kw">let </span>profile_switched_event = Effects::msg(Msg::Event(Event::ProfileSwitched {
                     uid: <span class="prelude-val">Some</span>(auth.user.id.clone()),
                 }));
@@ -1417,7 +1467,10 @@
             }
         }
         Msg::Internal(Internal::ActiveProfileDataImported) =&gt; <span class="kw">match </span>profile.auth_key() {
-            <span class="prelude-val">Some</span>(auth_key) =&gt; Effects::one(pull_addons_from_api::&lt;E&gt;(auth_key)).unchanged(),
+            <span class="prelude-val">Some</span>(auth_key) =&gt; {
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
+                Effects::one(pull_addons_from_api::&lt;E&gt;(auth_key, <span class="kw-2">*</span>addons_generation)).unchanged()
+            }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         },
         Msg::Internal(Internal::InstallAddon {
@@ -1451,6 +1504,7 @@
                     } <span class="kw">else </span>{
                         profile.addons.push(addon.to_owned());
                     };
+                    <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                     <span class="kw">let </span>push_to_api_effects = <span class="kw">match </span>profile.auth_key() {
                         <span class="prelude-val">Some</span>(auth_key) =&gt; {
                             <span class="kw">if </span><span class="kw-2">*</span>update_all_profiles {
@@ -1480,6 +1534,7 @@
             } <span class="kw">else if </span><span class="kw-2">*</span>update_all_profiles {
                 <span class="kw">let </span>push_to_api_effects = <span class="kw">match </span>profile.auth_key() {
                     <span class="prelude-val">Some</span>(auth_key) =&gt; {
+                        <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                         Effects::one(install_addon_all_profiles::&lt;E&gt;(addon.clone(), auth_key))
                     }
                     <span class="kw">_ </span>=&gt; Effects::none(),
@@ -1503,6 +1558,7 @@
                     ..
                 }),
             ) <span class="kw">if </span>loading_auth_request == auth_request =&gt; {
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                 <span class="kw">let </span>(<span class="kw-2">mut </span>settings, inactive_settings) =
                     profile.settings_for(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>auth.user.id), Settings::default());
                 <span class="comment">// The saved streaming server URLs are reset on login as well
@@ -1524,10 +1580,11 @@
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         },
-        Msg::Internal(Internal::AddonsAPIResult(
-            APIRequest::AddonCollectionGet { auth_key, .. },
+        Msg::Internal(Internal::AddonsAPIResult {
+            auth_key,
+            generation,
             result,
-        )) <span class="kw">if </span>profile.auth_key() == <span class="prelude-val">Some</span>(auth_key) =&gt; {
+        }) <span class="kw">if </span>profile.auth_key() == <span class="prelude-val">Some</span>(auth_key) &amp;&amp; <span class="kw-2">*</span>addons_generation == <span class="kw-2">*</span>generation =&gt; {
             <span class="kw">let </span>profile_effects = <span class="kw">match </span>result {
                 <span class="prelude-val">Ok</span>(addons) =&gt; {
                     <span class="kw">let </span>prev_transport_urls = profile
@@ -1577,6 +1634,14 @@
 
             addons_locked_effects.join(profile_effects)
         }
+        Msg::Internal(Internal::AddonsAPIResult { auth_key, .. })
+            <span class="kw">if </span>profile.auth_key() == <span class="prelude-val">Some</span>(auth_key) =&gt;
+        {
+            Effects::msg(Msg::Event(Event::AddonsPulledFromAPI {
+                transport_urls: <span class="macro">vec!</span>[],
+            }))
+            .unchanged()
+        }
         Msg::Internal(Internal::UserAPIResult {
             request: APIRequest::GetUser { auth_key },
             result,
@@ -1586,6 +1651,7 @@
                 <span class="comment">// Keep the current settings when there is no slot, tvOS restores them before the token login
                 </span>(profile.settings, profile.inactive_settings) =
                     profile.settings_for(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>user.id), profile.settings.clone());
+                <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
                 profile.auth = <span class="prelude-val">Some</span>(Auth {
                     key: auth_key.to_owned(),
                     user: user.to_owned(),
@@ -1615,6 +1681,9 @@
                     <span class="kw">let </span>effects =
                         Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }));
                     <span class="kw">if </span><span class="kw-2">*</span>overwritten {
+                        <span class="kw">if </span>profile.auth_key() != <span class="prelude-val">Some</span>(auth_key) {
+                            <span class="kw-2">*</span>addons_generation += <span class="number">1</span>;
+                        }
                         profile.auth = <span class="prelude-val">Some</span>(Auth {
                             key: auth_key.clone(),
                             user: user.clone(),
@@ -1746,9 +1815,10 @@
     .into()
 }
 
-<span class="kw">fn </span>pull_addons_from_api&lt;E: Env + <span class="lifetime">'static</span>&gt;(auth_key: <span class="kw-2">&amp;</span>AuthKey) -&gt; Effect {
+<span class="kw">fn </span>pull_addons_from_api&lt;E: Env + <span class="lifetime">'static</span>&gt;(auth_key: <span class="kw-2">&amp;</span>AuthKey, generation: u64) -&gt; Effect {
+    <span class="kw">let </span>auth_key = auth_key.to_owned();
     <span class="kw">let </span>request = APIRequest::AddonCollectionGet {
-        auth_key: auth_key.to_owned(),
+        auth_key: auth_key.clone(),
         update: <span class="bool-val">true</span>,
     };
     EffectFuture::Concurrent(
@@ -1759,7 +1829,13 @@
                 APIResult::Err(error) =&gt; future::err(CtxError::from(error)),
             })
             .map_ok(|CollectionResponse { addons, .. }| addons)
-            .map(<span class="kw">move </span>|result| Msg::Internal(Internal::AddonsAPIResult(request, result)))
+            .map(<span class="kw">move </span>|result| {
+                Msg::Internal(Internal::AddonsAPIResult {
+                    auth_key,
+                    generation,
+                    result,
+                })
+            })
             .boxed_env(),
     )
     .into()

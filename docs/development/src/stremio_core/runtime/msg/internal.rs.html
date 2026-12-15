@@ -239,7 +239,14 @@
 <a href="#238" id="238">238</a>
 <a href="#239" id="239">239</a>
 <a href="#240" id="240">240</a>
-<a href="#241" id="241">241</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Utc};
+<a href="#241" id="241">241</a>
+<a href="#242" id="242">242</a>
+<a href="#243" id="243">243</a>
+<a href="#244" id="244">244</a>
+<a href="#245" id="245">245</a>
+<a href="#246" id="246">246</a>
+<a href="#247" id="247">247</a>
+<a href="#248" id="248">248</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>url::Url;
 
 <span class="kw">use crate</span>::{
@@ -294,7 +301,12 @@
     <span class="doccomment">/// Result for authenticate to API.
     </span>CtxAuthResult(AuthRequest, <span class="prelude-ty">Result</span>&lt;CtxAuthResponse, CtxError&gt;),
     <span class="doccomment">/// Result for pull addons from API.
-    </span>AddonsAPIResult(APIRequest, <span class="prelude-ty">Result</span>&lt;Vec&lt;Descriptor&gt;, CtxError&gt;),
+    </span>AddonsAPIResult {
+        auth_key: AuthKey,
+        <span class="doccomment">/// Addon generation at the time the pull was sent.
+        </span>generation: u64,
+        result: <span class="prelude-ty">Result</span>&lt;Vec&lt;Descriptor&gt;, CtxError&gt;,
+    },
     <span class="doccomment">/// Result for pull user from API.
     </span>UserAPIResult {
         request: APIRequest,
@@ -336,12 +348,14 @@
         stream: Stream,
         stream_request: <span class="prelude-ty">Option</span>&lt;ResourceRequest&gt;,
         meta_item: ResourceLoadable&lt;MetaItem&gt;,
+        state_saved_before_meta: bool,
     },
     <span class="doccomment">/// Dispatched when stream item's state has changed
     </span>StreamStateChanged {
         state: StreamItemState,
-        stream_request: <span class="prelude-ty">Option</span>&lt;ResourceRequest&gt;,
-        meta_request: <span class="prelude-ty">Option</span>&lt;ResourceRequest&gt;,
+        stream: Stream,
+        stream_request: ResourceRequest,
+        meta_item: ResourceLoadable&lt;MetaItem&gt;,
     },
     <span class="doccomment">/// Dispatched when requesting search on catalogs.
     </span>CatalogsWithExtraSearch {

@@ -521,7 +521,25 @@
 <a href="#520" id="520">520</a>
 <a href="#521" id="521">521</a>
 <a href="#522" id="522">522</a>
-<a href="#523" id="523">523</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
+<a href="#523" id="523">523</a>
+<a href="#524" id="524">524</a>
+<a href="#525" id="525">525</a>
+<a href="#526" id="526">526</a>
+<a href="#527" id="527">527</a>
+<a href="#528" id="528">528</a>
+<a href="#529" id="529">529</a>
+<a href="#530" id="530">530</a>
+<a href="#531" id="531">531</a>
+<a href="#532" id="532">532</a>
+<a href="#533" id="533">533</a>
+<a href="#534" id="534">534</a>
+<a href="#535" id="535">535</a>
+<a href="#536" id="536">536</a>
+<a href="#537" id="537">537</a>
+<a href="#538" id="538">538</a>
+<a href="#539" id="539">539</a>
+<a href="#540" id="540">540</a>
+<a href="#541" id="541">541</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
     constants::LIBRARY_COLLECTION_NAME,
     models::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
@@ -575,6 +593,8 @@
 #[cfg_attr(test, derivative(Default))]
 </span><span class="kw">pub struct </span>Ctx {
     <span class="kw">pub </span>profile: Profile,
+    <span class="attr">#[serde(skip)]
+    </span><span class="kw">pub</span>(<span class="kw">crate</span>) addons_generation: u64,
     <span class="comment">// TODO SubtitlesBucket
     // TODO SearchesBucket
     </span><span class="attr">#[serde(skip)]
@@ -625,6 +645,7 @@
     ) -&gt; <span class="self">Self </span>{
         <span class="self">Self </span>{
             profile,
+            addons_generation: <span class="number">0</span>,
             library,
             streams,
             content_settings,
@@ -677,8 +698,13 @@
                     }
                     <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
                 };
-                <span class="kw">let </span>profile_effects =
-                    update_profile::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.profile, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, <span class="kw-2">&amp;</span><span class="self">self</span>.status, msg);
+                <span class="kw">let </span>profile_effects = update_profile::&lt;E&gt;(
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.profile,
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams,
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.addons_generation,
+                    <span class="kw-2">&amp;</span><span class="self">self</span>.status,
+                    msg,
+                );
                 <span class="kw">let </span>remote_config_effects = update_remote_config::&lt;E&gt;(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.remote_config,
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.remote_config_bucket,
@@ -744,8 +770,13 @@
                     .join(stream_presets_effects)
             }
             Msg::Internal(Internal::CtxAuthResult(auth_request, result)) =&gt; {
-                <span class="kw">let </span>profile_effects =
-                    update_profile::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.profile, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, <span class="kw-2">&amp;</span><span class="self">self</span>.status, msg);
+                <span class="kw">let </span>profile_effects = update_profile::&lt;E&gt;(
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.profile,
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams,
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.addons_generation,
+                    <span class="kw-2">&amp;</span><span class="self">self</span>.status,
+                    msg,
+                );
                 <span class="kw">let </span>remote_config_effects = update_remote_config::&lt;E&gt;(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.remote_config,
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.remote_config_bucket,
@@ -869,8 +900,13 @@
                     .join(ctx_effects)
             }
             <span class="kw">_ </span>=&gt; {
-                <span class="kw">let </span>profile_effects =
-                    update_profile::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.profile, <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams, <span class="kw-2">&amp;</span><span class="self">self</span>.status, msg);
+                <span class="kw">let </span>profile_effects = update_profile::&lt;E&gt;(
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.profile,
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.streams,
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.addons_generation,
+                    <span class="kw-2">&amp;</span><span class="self">self</span>.status,
+                    msg,
+                );
                 <span class="kw">let </span>remote_config_effects = update_remote_config::&lt;E&gt;(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.remote_config,
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.remote_config_bucket,

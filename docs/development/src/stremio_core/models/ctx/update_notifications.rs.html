@@ -395,7 +395,12 @@
 <a href="#394" id="394">394</a>
 <a href="#395" id="395">395</a>
 <a href="#396" id="396">396</a>
-<a href="#397" id="397">397</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{hash_map::Entry, HashMap};
+<a href="#397" id="397">397</a>
+<a href="#398" id="398">398</a>
+<a href="#399" id="399">399</a>
+<a href="#400" id="400">400</a>
+<a href="#401" id="401">401</a>
+<a href="#402" id="402">402</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{hash_map::Entry, HashMap};
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>futures::FutureExt;
@@ -495,7 +500,9 @@
                         ),
                     );
 
-                    notifications.last_updated = <span class="prelude-val">Some</span>(E::now());
+                    <span class="kw">if </span>!catalog_resource_effects.is_empty() {
+                        notifications.last_updated = <span class="prelude-val">Some</span>(E::now());
+                    }
 
                     catalog_resource_effects
                 } <span class="kw">else </span>{
@@ -509,11 +516,14 @@
                 library,
             );
 
-            <span class="comment">// because notifications are getting loaded by forcing new requests
-            // we do not trigger a `NotificationsChanged` as the addons should return results first.
-            </span>notifications_catalog_resource_effects
-                .join(notification_items_effects)
-                .unchanged()
+            <span class="kw">let </span>publish_now = notifications_catalog_resource_effects.is_empty()
+                &amp;&amp; notification_items_effects.has_changed;
+            <span class="kw">let </span>effects = notifications_catalog_resource_effects.join(notification_items_effects);
+            <span class="kw">if </span>publish_now {
+                effects.join(Effects::msg(Msg::Internal(Internal::NotificationsChanged)))
+            } <span class="kw">else </span>{
+                effects.unchanged()
+            }
         }
         Msg::Action(Action::Ctx(ActionCtx::DismissNotificationItem(id))) =&gt; Effects::msg(
             Msg::Internal(Internal::DismissNotificationItem(id.to_owned())),

@@ -87,8 +87,7 @@
 <a href="#86" id="86">86</a>
 <a href="#87" id="87">87</a>
 <a href="#88" id="88">88</a>
-<a href="#89" id="89">89</a>
-<a href="#90" id="90">90</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::OFFICIAL_ADDONS;
+<a href="#89" id="89">89</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::OFFICIAL_ADDONS;
 <span class="kw">use </span><span class="kw">crate</span>::models::common::Loadable;
 <span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Internal, Msg};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::{EffectFuture, Effects, Env, EnvError, EnvFutureExt};
@@ -126,11 +125,10 @@
 ) -&gt; Effects {
     <span class="kw">match </span>action {
         DescriptorAction::DescriptorRequested { transport_url } =&gt; {
-            <span class="kw">if </span>descriptor
-                .as_ref()
-                .map(|descriptor| <span class="kw-2">&amp;</span>descriptor.transport_url)
-                != <span class="prelude-val">Some</span>(transport_url)
-            {
+            <span class="kw">let </span>can_reuse = descriptor.as_ref().is_some_and(|descriptor| {
+                <span class="kw-2">&amp;</span>descriptor.transport_url == transport_url &amp;&amp; !descriptor.content.is_err()
+            });
+            <span class="kw">if </span>!can_reuse {
                 <span class="kw">let </span>transport_url = transport_url.to_owned();
                 <span class="kw-2">*</span>descriptor = <span class="prelude-val">Some</span>(DescriptorLoadable {
                     transport_url: transport_url.to_owned(),

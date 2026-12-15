@@ -1415,7 +1415,8 @@
 <a href="#1414" id="1414">1414</a>
 <a href="#1415" id="1415">1415</a>
 <a href="#1416" id="1416">1416</a>
-<a href="#1417" id="1417">1417</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{HashMap, HashSet};
+<a href="#1417" id="1417">1417</a>
+<a href="#1418" id="1418">1418</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::{HashMap, HashSet};
 
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -1450,6 +1451,7 @@
         player::VideoParams,
         profile::{AuthKey, Profile},
         resource::Subtitles,
+        streaming_server::join_path,
     },
 };
 
@@ -2581,7 +2583,7 @@
     }
 }
 
-<span class="kw">fn </span>streaming_server_subtitles_vtt_url(
+<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>streaming_server_subtitles_vtt_url(
     streaming_server_url: <span class="kw-2">&amp;</span>Url,
     subtitle_url: <span class="kw-2">&amp;</span>Url,
 ) -&gt; <span class="prelude-ty">Option</span>&lt;Url&gt; {
@@ -2590,7 +2592,7 @@
     {
         <span class="kw">return </span><span class="prelude-val">None</span>;
     }
-    <span class="kw">let </span><span class="kw-2">mut </span>url = streaming_server_url.join(<span class="string">"subtitles.vtt"</span>).ok()<span class="question-mark">?</span>;
+    <span class="kw">let </span><span class="kw-2">mut </span>url = join_path(streaming_server_url, [<span class="string">"subtitles.vtt"</span>])<span class="question-mark">?</span>;
     <span class="kw">let </span>encoded = utf8_percent_encode(subtitle_url.as_str(), URI_COMPONENT_ENCODE_SET);
     url.set_query(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"from={encoded}"</span>)));
     <span class="prelude-val">Some</span>(url)

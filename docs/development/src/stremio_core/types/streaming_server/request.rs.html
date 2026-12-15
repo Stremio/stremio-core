@@ -159,14 +159,20 @@
 <a href="#158" id="158">158</a>
 <a href="#159" id="159">159</a>
 <a href="#160" id="160">160</a>
-<a href="#161" id="161">161</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#161" id="161">161</a>
+<a href="#162" id="162">162</a>
+<a href="#163" id="163">163</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 
 <span class="kw">use </span>http::Request;
 <span class="kw">use </span>percent_encoding::percent_decode_str;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
 <span class="kw">use </span>url::Url;
 
-<span class="kw">use </span><span class="kw">crate</span>::types::{resource::ArchiveUrl, streaming_server::PeerSearch, torrent::InfoHash};
+<span class="kw">use </span><span class="kw">crate</span>::types::{
+    resource::ArchiveUrl,
+    streaming_server::{join_path, PeerSearch},
+    torrent::InfoHash,
+};
 
 <span class="attr">#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = <span class="string">"camelCase"</span>)]
@@ -216,7 +222,7 @@
 
 <span class="kw">impl </span>From&lt;CreateTorrentBlobRequest&gt; <span class="kw">for </span>Request&lt;CreateTorrentBlobBody&gt; {
     <span class="kw">fn </span>from(val: CreateTorrentBlobRequest) -&gt; <span class="self">Self </span>{
-        <span class="kw">let </span>endpoint = val.server_url.join(<span class="string">"/create"</span>).expect(<span class="string">"url builder failed"</span>);
+        <span class="kw">let </span>endpoint = join_path(<span class="kw-2">&amp;</span>val.server_url, [<span class="string">"create"</span>]).expect(<span class="string">"url builder failed"</span>);
 
         Request::post(endpoint.as_str())
             .header(http::header::CONTENT_TYPE, <span class="string">"application/json"</span>)
@@ -275,11 +281,9 @@
             </span>},
         };
 
-        <span class="kw">let </span>info_hash = info_hash.to_owned();
-        <span class="kw">let </span>endpoint = val
-            .server_url
-            .join(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{info_hash}/create"</span>))
-            .expect(<span class="string">"url builder failed"</span>);
+        <span class="kw">let </span>info_hash = info_hash.to_string();
+        <span class="kw">let </span>endpoint =
+            join_path(<span class="kw-2">&amp;</span>val.server_url, [info_hash.as_str(), <span class="string">"create"</span>]).expect(<span class="string">"url builder failed"</span>);
 
         Request::post(endpoint.as_str())
             .header(http::header::CONTENT_TYPE, <span class="string">"application/json"</span>)
@@ -301,18 +305,18 @@
 }
 <span class="kw">impl </span>From&lt;TorrentStatisticsRequest&gt; <span class="kw">for </span>Request&lt;()&gt; {
     <span class="kw">fn </span>from(val: TorrentStatisticsRequest) -&gt; <span class="self">Self </span>{
-        <span class="kw">let </span>info_hash_encoded = url::form_urlencoded::Serializer::new(String::new())
-            .append_key_only(<span class="kw-2">&amp;</span>val.request.info_hash.to_string())
-            .finish();
-        <span class="kw">let </span>path = <span class="kw">match </span>val.request.file_idx {
-            <span class="prelude-val">Some</span>(file_idx) =&gt; <span class="macro">format!</span>(<span class="string">"{info_hash_encoded}/{file_idx}/stats.json"</span>),
-            <span class="prelude-val">None </span>=&gt; <span class="macro">format!</span>(<span class="string">"{info_hash_encoded}/stats.json"</span>),
-        };
-
-        <span class="kw">let </span>uri = val
-            .server_url
-            .join(<span class="kw-2">&amp;</span>path)
-            .expect(<span class="string">"Should always be valid url!"</span>);
+        <span class="kw">let </span>file_idx = val.request.file_idx.map(|idx| idx.to_string());
+        <span class="kw">let </span>uri = <span class="kw">match </span>file_idx.as_deref() {
+            <span class="prelude-val">Some</span>(file_idx) =&gt; join_path(
+                <span class="kw-2">&amp;</span>val.server_url,
+                [val.request.info_hash.as_str(), file_idx, <span class="string">"stats.json"</span>],
+            ),
+            <span class="prelude-val">None </span>=&gt; join_path(
+                <span class="kw-2">&amp;</span>val.server_url,
+                [val.request.info_hash.as_str(), <span class="string">"stats.json"</span>],
+            ),
+        }
+        .expect(<span class="string">"Should always be valid url!"</span>);
 
         Request::get(uri.as_str())
             .header(http::header::CONTENT_TYPE, <span class="string">"application/json"</span>)

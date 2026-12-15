@@ -2025,52 +2025,7 @@
 <a href="#2024" id="2024">2024</a>
 <a href="#2025" id="2025">2025</a>
 <a href="#2026" id="2026">2026</a>
-<a href="#2027" id="2027">2027</a>
-<a href="#2028" id="2028">2028</a>
-<a href="#2029" id="2029">2029</a>
-<a href="#2030" id="2030">2030</a>
-<a href="#2031" id="2031">2031</a>
-<a href="#2032" id="2032">2032</a>
-<a href="#2033" id="2033">2033</a>
-<a href="#2034" id="2034">2034</a>
-<a href="#2035" id="2035">2035</a>
-<a href="#2036" id="2036">2036</a>
-<a href="#2037" id="2037">2037</a>
-<a href="#2038" id="2038">2038</a>
-<a href="#2039" id="2039">2039</a>
-<a href="#2040" id="2040">2040</a>
-<a href="#2041" id="2041">2041</a>
-<a href="#2042" id="2042">2042</a>
-<a href="#2043" id="2043">2043</a>
-<a href="#2044" id="2044">2044</a>
-<a href="#2045" id="2045">2045</a>
-<a href="#2046" id="2046">2046</a>
-<a href="#2047" id="2047">2047</a>
-<a href="#2048" id="2048">2048</a>
-<a href="#2049" id="2049">2049</a>
-<a href="#2050" id="2050">2050</a>
-<a href="#2051" id="2051">2051</a>
-<a href="#2052" id="2052">2052</a>
-<a href="#2053" id="2053">2053</a>
-<a href="#2054" id="2054">2054</a>
-<a href="#2055" id="2055">2055</a>
-<a href="#2056" id="2056">2056</a>
-<a href="#2057" id="2057">2057</a>
-<a href="#2058" id="2058">2058</a>
-<a href="#2059" id="2059">2059</a>
-<a href="#2060" id="2060">2060</a>
-<a href="#2061" id="2061">2061</a>
-<a href="#2062" id="2062">2062</a>
-<a href="#2063" id="2063">2063</a>
-<a href="#2064" id="2064">2064</a>
-<a href="#2065" id="2065">2065</a>
-<a href="#2066" id="2066">2066</a>
-<a href="#2067" id="2067">2067</a>
-<a href="#2068" id="2068">2068</a>
-<a href="#2069" id="2069">2069</a>
-<a href="#2070" id="2070">2070</a>
-<a href="#2071" id="2071">2071</a>
-<a href="#2072" id="2072">2072</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
+<a href="#2027" id="2027">2027</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
 
 <span class="kw">use </span>base64::Engine;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -2117,6 +2072,8 @@
 
 <span class="kw">mod </span>subtitle_alignment;
 <span class="kw">mod </span>supporter_subtitles;
+<span class="attr">#[cfg(test)]
+</span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>supporter_subtitles::streaming_server_subtitles_vtt_url;
 <span class="kw">pub use </span>supporter_subtitles::{
     SupporterSubtitles, SupporterSubtitlesAutoSync, SupporterSubtitlesAutoSyncContext,
     SupporterSubtitlesAutoSyncSummary,
@@ -2185,6 +2142,8 @@
     <span class="kw">pub </span>series_info: <span class="prelude-ty">Option</span>&lt;SeriesInfo&gt;,
     <span class="kw">pub </span>library_item: <span class="prelude-ty">Option</span>&lt;LibraryItem&gt;,
     <span class="kw">pub </span>stream_state: <span class="prelude-ty">Option</span>&lt;StreamItemState&gt;,
+    <span class="attr">#[serde(skip_serializing)]
+    </span><span class="kw">pub </span>stream_state_saved_before_meta: bool,
     <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
     </span><span class="kw">pub </span>intro_outro: <span class="prelude-ty">Option</span>&lt;IntroOutro&gt;,
     <span class="attr">#[serde(skip_serializing)]
@@ -2201,6 +2160,8 @@
     <span class="doccomment">/// Whether the player has reported unpaused playback for this load.
     </span><span class="attr">#[serde(skip_serializing)]
     </span><span class="kw">pub </span>playback_started: bool,
+    <span class="attr">#[serde(skip_serializing)]
+    </span><span class="kw">pub </span>playback_progressed: bool,
     <span class="attr">#[serde(skip_serializing)]
     </span><span class="kw">pub </span>ended: bool,
     <span class="doccomment">/// Whether the selected video has been manually marked as watched
@@ -2276,6 +2237,7 @@
                     <span class="kw">let </span>effects = item_state_update::&lt;E&gt;(
                         <span class="kw-2">&amp;mut </span><span class="self">self</span>.library_item,
                         <span class="self">self</span>.next_video.as_ref(),
+                        <span class="self">self</span>.playback_progressed,
                         <span class="self">self</span>.marked_video_as_watched,
                         <span class="self">self</span>.marked_season_as_watched,
                         <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item,
@@ -2335,19 +2297,7 @@
                     <span class="self">self</span>.stream.as_ref(),
                     <span class="kw-2">&amp;</span>ctx.profile.addons,
                 );
-                <span class="kw">let </span>next_video_effects = next_video_update::&lt;E&gt;(
-                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.next_video,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.next_stream,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item,
-                );
-                <span class="kw">let </span>next_streams_effects = next_streams_update::&lt;E&gt;(
-                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.next_streams,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.next_video,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
-                );
-                <span class="kw">let </span>next_stream_effects =
-                    next_stream_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.next_stream, <span class="kw-2">&amp;</span><span class="self">self</span>.next_streams, <span class="kw-2">&amp;</span><span class="self">self</span>.selected);
+                <span class="kw">let </span>next_video_effects = next_video_update::&lt;E&gt;(<span class="self">self</span>);
                 <span class="comment">// Make sure to update the steams and in term the StreamsBucket
                 // once the player loads the newly selected item
                 </span><span class="kw">let </span>update_streams_effects = <span class="kw">match </span>(<span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item) {
@@ -2356,6 +2306,7 @@
                             stream: selected.stream.to_owned(),
                             stream_request: selected.stream_request.to_owned(),
                             meta_item: meta_item.to_owned(),
+                            state_saved_before_meta: <span class="bool-val">false</span>,
                         }))
                         .unchanged()
                     }
@@ -2431,7 +2382,9 @@
                 });
                 <span class="self">self</span>.load_time = <span class="prelude-val">Some</span>(E::now());
                 <span class="self">self</span>.loaded = <span class="bool-val">false</span>;
+                <span class="self">self</span>.stream_state_saved_before_meta = <span class="bool-val">false</span>;
                 <span class="self">self</span>.playback_started = <span class="bool-val">false</span>;
+                <span class="self">self</span>.playback_progressed = <span class="bool-val">false</span>;
                 <span class="self">self</span>.ended = <span class="bool-val">false</span>;
                 <span class="self">self</span>.paused = <span class="prelude-val">None</span>;
                 <span class="self">self</span>.marked_video_as_watched = <span class="bool-val">false</span>;
@@ -2448,8 +2401,6 @@
                     .join(stream_effects)
                     .join(subtitles_effects)
                     .join(next_video_effects)
-                    .join(next_streams_effects)
-                    .join(next_stream_effects)
                     .join(update_streams_effects)
                     .join(series_info_effects)
                     .join(library_item_effects)
@@ -2499,6 +2450,7 @@
                 <span class="kw">let </span>item_state_update_effects = item_state_update::&lt;E&gt;(
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.library_item,
                     <span class="self">self</span>.next_video.as_ref(),
+                    <span class="self">self</span>.playback_progressed,
                     <span class="self">self</span>.marked_video_as_watched,
                     <span class="self">self</span>.marked_season_as_watched,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item,
@@ -2529,6 +2481,7 @@
                 <span class="self">self</span>.load_time = <span class="prelude-val">None</span>;
                 <span class="self">self</span>.loaded = <span class="bool-val">false</span>;
                 <span class="self">self</span>.playback_started = <span class="bool-val">false</span>;
+                <span class="self">self</span>.playback_progressed = <span class="bool-val">false</span>;
                 <span class="self">self</span>.ended = <span class="bool-val">false</span>;
                 <span class="self">self</span>.paused = <span class="prelude-val">None</span>;
                 <span class="self">self</span>.marked_video_as_watched = <span class="bool-val">false</span>;
@@ -2599,19 +2552,34 @@
                 <span class="self">self</span>.auto_sync::&lt;E&gt;(<span class="kw-2">&amp;</span>ctx.profile, args.as_ref())
             }
             Msg::Action(Action::Player(ActionPlayer::StreamStateChanged { state })) =&gt; {
-                Effects::msg(Msg::Internal(Internal::StreamStateChanged {
-                    state: state.to_owned(),
-                    stream_request: <span class="self">self
-                        </span>.selected
-                        .as_ref()
-                        .and_then(|selected| selected.stream_request.to_owned()),
-                    meta_request: <span class="self">self
-                        </span>.selected
-                        .as_ref()
-                        .and_then(|selected| selected.meta_request.to_owned()),
-                }))
-                .unchanged()
+                <span class="kw">match </span>(<span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item) {
+                    (
+                        <span class="prelude-val">Some</span>(Selected {
+                            stream,
+                            stream_request: <span class="prelude-val">Some</span>(stream_request),
+                            ..
+                        }),
+                        <span class="prelude-val">Some</span>(meta_item),
+                    ) =&gt; {
+                        <span class="self">self</span>.stream_state_saved_before_meta |= <span class="self">self</span>.stream_state.is_none()
+                            &amp;&amp; meta_item.content.as_ref().is_some_and(Loadable::is_loading);
+                        Effects::msg(Msg::Internal(Internal::StreamStateChanged {
+                            state: state.to_owned(),
+                            stream: stream.to_owned(),
+                            stream_request: stream_request.to_owned(),
+                            meta_item: meta_item.to_owned(),
+                        }))
+                        .unchanged()
+                    }
+                    <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
+                }
             }
+            Msg::Action(Action::Player(
+                ActionPlayer::Seek { .. }
+                | ActionPlayer::TimeChanged { .. }
+                | ActionPlayer::PausedChanged { .. }
+                | ActionPlayer::Ended,
+            )) <span class="kw">if </span><span class="macro">matches!</span>(<span class="self">self</span>.stream, <span class="prelude-val">Some</span>(Loadable::Err(<span class="kw">_</span>))) =&gt; Effects::none().unchanged(),
             Msg::Action(Action::Player(ActionPlayer::Seek {
                 time,
                 duration,
@@ -2751,6 +2719,7 @@
                     // send the right actions and update the times accordingly
                     // when the state changes (from seeking to playing and vice versa)
                     </span><span class="kw">if </span>time &gt; <span class="kw-2">&amp;</span>library_item.state.time_offset {
+                        <span class="self">self</span>.playback_progressed |= <span class="kw-2">*</span>duration &gt; <span class="number">0 </span>&amp;&amp; <span class="self">self</span>.paused != <span class="prelude-val">Some</span>(<span class="bool-val">true</span>);
                         time.clone_into(<span class="kw-2">&amp;mut </span>library_item.state.time_offset);
                         duration.clone_into(<span class="kw-2">&amp;mut </span>library_item.state.duration);
                     }
@@ -3114,6 +3083,7 @@
                             stream: selected.stream.to_owned(),
                             stream_request: selected.stream_request.to_owned(),
                             meta_item: meta_item.to_owned(),
+                            state_saved_before_meta: <span class="self">self</span>.stream_state_saved_before_meta,
                         }))
                         .unchanged()
                     }
@@ -3145,21 +3115,12 @@
                     <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
                 };
 
-                <span class="kw">let </span>next_stream_effects =
-                    next_stream_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.next_stream, <span class="kw-2">&amp;</span><span class="self">self</span>.next_streams, <span class="kw-2">&amp;</span><span class="self">self</span>.selected);
-
-                <span class="kw">let </span>next_video_effects = next_video_update::&lt;E&gt;(
-                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.next_video,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.next_stream,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item,
-                );
-
-                <span class="kw">let </span>next_streams_effects = next_streams_effects.join(next_streams_update::&lt;E&gt;(
-                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.next_streams,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.next_video,
-                    <span class="kw-2">&amp;</span><span class="self">self</span>.selected,
-                ));
+                <span class="kw">let </span>next_video_effects =
+                    <span class="kw">if </span>meta_item_effects.has_changed || next_streams_effects.has_changed {
+                        next_streams_effects.join(next_video_update::&lt;E&gt;(<span class="self">self</span>))
+                    } <span class="kw">else </span>{
+                        next_streams_effects
+                    };
 
                 <span class="kw">let </span>series_info_effects =
                     series_info_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.series_info, <span class="kw-2">&amp;</span><span class="self">self</span>.selected, <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item);
@@ -3216,8 +3177,6 @@
                     .join(subtitles_effects)
                     .join(auto_sync_effects)
                     .join(next_video_effects)
-                    .join(next_streams_effects)
-                    .join(next_stream_effects)
                     .join(series_info_effects)
                     .join(library_item_effects)
                     .join(library_item_state_effects)
@@ -3423,6 +3382,7 @@
 <span class="kw">fn </span>item_state_update&lt;E: Env&gt;(
     library_item: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;LibraryItem&gt;,
     next_video: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Video&gt;,
+    playback_progressed: bool,
     marked_video_as_watched: bool,
     marked_season_as_watched: <span class="prelude-ty">Option</span>&lt;u32&gt;,
     meta_item: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;ResourceLoadable&lt;MetaItem&gt;&gt;,
@@ -3447,8 +3407,10 @@
         }
         (<span class="prelude-val">Some</span>(library_item), <span class="kw">_</span>, <span class="kw">_</span>)
             <span class="kw">if </span>marked_video_as_watched
-                || library_item.state.time_offset <span class="kw">as </span>f64
-                    &gt; library_item.state.duration <span class="kw">as </span>f64 * CREDITS_THRESHOLD_COEF =&gt;
+                || (playback_progressed
+                    &amp;&amp; library_item.state.duration &gt; <span class="number">0
+                    </span>&amp;&amp; library_item.state.time_offset <span class="kw">as </span>f64
+                        &gt; library_item.state.duration <span class="kw">as </span>f64 * CREDITS_THRESHOLD_COEF) =&gt;
         {
             library_item.state.time_offset = <span class="number">0</span>;
             <span class="kw">if let </span><span class="prelude-val">Some</span>(next_video) = next_video {
@@ -3486,106 +3448,54 @@
     eq_update(state, next_state)
 }
 
-<span class="kw">fn </span>next_video_update&lt;E: Env&gt;(
-    video: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;Video&gt;,
-    stream: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Stream&gt;,
-    selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
-    meta_item: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;ResourceLoadable&lt;MetaItem&gt;&gt;,
-) -&gt; Effects {
-    <span class="kw">let </span>next_video = <span class="kw">match </span>(selected, meta_item) {
+<span class="kw">fn </span>next_video_update&lt;E: Env + <span class="lifetime">'static</span>&gt;(player: <span class="kw-2">&amp;mut </span>Player) -&gt; Effects {
+    <span class="kw">let </span>upcoming = <span class="kw">match </span>(<span class="kw-2">&amp;</span>player.selected, <span class="kw-2">&amp;</span>player.meta_item) {
         (
             <span class="prelude-val">Some</span>(Selected {
-                stream_request:
-                    <span class="prelude-val">Some</span>(ResourceRequest {
-                        path: ResourcePath { id: video_id, .. },
-                        ..
-                    }),
+                stream_request: <span class="prelude-val">Some</span>(request),
+                stream,
                 ..
             }),
             <span class="prelude-val">Some</span>(ResourceLoadable {
                 content: <span class="prelude-val">Some</span>(Loadable::Ready(meta_item)),
                 ..
             }),
-        ) =&gt; meta_item.next_video(video_id, <span class="kw-2">&amp;</span>E::now()).map(|next_video| {
-            <span class="kw">let </span><span class="kw-2">mut </span>next_video = next_video.clone();
-            <span class="kw">if let </span><span class="prelude-val">Some</span>(stream) = stream {
-                next_video.streams = <span class="macro">vec!</span>[stream.clone()];
-            }
-            next_video
-        }),
+        ) =&gt; meta_item
+            .next_video(<span class="kw-2">&amp;</span>request.path.id, <span class="kw-2">&amp;</span>E::now())
+            .map(|video| (video, request, stream)),
         <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
     };
-    eq_update(video, next_video)
-}
-
-<span class="kw">fn </span>next_streams_update&lt;E&gt;(
-    next_streams: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;ResourceLoadable&lt;Vec&lt;Stream&gt;&gt;&gt;,
-    next_video: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Video&gt;,
-    selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
-) -&gt; Effects
-<span class="kw">where
-    </span>E: Env + <span class="lifetime">'static</span>,
-{
-    <span class="kw">let </span><span class="kw-2">mut </span>stream_request = <span class="kw">match </span>selected
-        .as_ref()
-        .and_then(|selected| selected.stream_request.as_ref())
-    {
-        <span class="prelude-val">Some</span>(stream_request) =&gt; stream_request.clone(),
-        <span class="prelude-val">None </span>=&gt; <span class="kw">return </span>Effects::none().unchanged(),
+    <span class="kw">let </span><span class="prelude-val">Some</span>((video, request, current_stream)) = upcoming <span class="kw">else </span>{
+        <span class="kw">return </span>eq_update(<span class="kw-2">&amp;mut </span>player.next_streams, <span class="prelude-val">None</span>)
+            .join(eq_update(<span class="kw-2">&amp;mut </span>player.next_stream, <span class="prelude-val">None</span>))
+            .join(eq_update(<span class="kw-2">&amp;mut </span>player.next_video, <span class="prelude-val">None</span>));
     };
 
-    <span class="kw">match </span>next_video {
-        <span class="prelude-val">Some</span>(next_video) =&gt; {
-            stream_request.path.id.clone_from(<span class="kw-2">&amp;</span>next_video.id);
-
-            <span class="kw">match </span>next_streams.as_mut() {
-                <span class="prelude-val">Some</span>(next_streams) =&gt; resource_update_with_vector_content::&lt;E, <span class="kw">_</span>&gt;(
-                    next_streams,
-                    ResourceAction::ResourceRequested {
-                        request: <span class="kw-2">&amp;</span>stream_request,
-                    },
-                ),
-                <span class="prelude-val">None </span>=&gt; {
-                    <span class="kw">let </span><span class="kw-2">mut </span>new_next_streams = ResourceLoadable {
-                        request: stream_request.to_owned(),
-                        content: <span class="prelude-val">None</span>,
-                    };
-                    <span class="kw">let </span>next_streams_effects = resource_update_with_vector_content::&lt;E, <span class="kw">_</span>&gt;(
-                        <span class="kw-2">&amp;mut </span>new_next_streams,
-                        ResourceAction::ResourceRequested {
-                            request: <span class="kw-2">&amp;</span>stream_request,
-                        },
-                    );
-
-                    <span class="kw-2">*</span>next_streams = <span class="prelude-val">Some</span>(new_next_streams);
-                    next_streams_effects
-                }
-            }
-        }
-        <span class="prelude-val">None </span>=&gt; Effects::none().unchanged(),
-    }
-}
-
-<span class="kw">fn </span>next_stream_update(
-    stream: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;Stream&gt;,
-    next_streams: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;ResourceLoadable&lt;Vec&lt;Stream&gt;&gt;&gt;,
-    selected: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;Selected&gt;,
-) -&gt; Effects {
-    <span class="kw">let </span>next_stream = <span class="kw">match </span>(selected, next_streams) {
-        (
-            <span class="prelude-val">Some</span>(Selected { stream, .. }),
-            <span class="prelude-val">Some</span>(ResourceLoadable {
-                content: <span class="prelude-val">Some</span>(Loadable::Ready(streams)),
-                ..
-            }),
-        ) =&gt; streams
+    <span class="kw">let </span><span class="kw-2">mut </span>request = request.clone();
+    request.path.id.clone_from(<span class="kw-2">&amp;</span>video.id);
+    <span class="kw">let </span>next_streams = player.next_streams.get_or_insert_with(|| ResourceLoadable {
+        request: request.clone(),
+        content: <span class="prelude-val">None</span>,
+    });
+    <span class="kw">let </span>next_streams_effects = resource_update_with_vector_content::&lt;E, <span class="kw">_</span>&gt;(
+        next_streams,
+        ResourceAction::ResourceRequested { request: <span class="kw-2">&amp;</span>request },
+    );
+    <span class="kw">let </span>next_stream = <span class="kw">match </span><span class="kw-2">&amp;</span>next_streams.content {
+        <span class="prelude-val">Some</span>(Loadable::Ready(streams)) =&gt; streams
             .iter()
-            .find(|next_stream| next_stream.is_binge_match(stream))
+            .find(|stream| stream.is_binge_match(current_stream))
             .cloned(),
         <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
     };
+    <span class="kw">let </span><span class="kw-2">mut </span>video = video.clone();
+    <span class="kw">if let </span><span class="prelude-val">Some</span>(stream) = <span class="kw-2">&amp;</span>next_stream {
+        video.streams = <span class="macro">vec!</span>[stream.clone()];
+    }
 
-    eq_update(stream, next_stream)
+    next_streams_effects
+        .join(eq_update(<span class="kw-2">&amp;mut </span>player.next_stream, next_stream))
+        .join(eq_update(<span class="kw-2">&amp;mut </span>player.next_video, <span class="prelude-val">Some</span>(video)))
 }
 
 <span class="kw">fn </span>series_info_update(

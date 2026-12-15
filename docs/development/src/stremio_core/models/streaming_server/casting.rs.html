@@ -321,6 +321,7 @@
         msg::{CastingSubtitles, Event, Internal, Msg, PlayOnDeviceArgs},
         Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt,
     },
+    types::streaming_server::join_path,
 };
 
 <span class="attr">#[derive(Clone, Serialize, Debug)]
@@ -573,12 +574,11 @@
 }
 
 <span class="kw">fn </span>cast_request&lt;E: Env + <span class="lifetime">'static</span>&gt;(request: CastingRequest) -&gt; Effect {
-    <span class="kw">let </span><span class="kw-2">mut </span>endpoint = request.session.transport_url.clone();
-    endpoint
-        .path_segments_mut()
-        .expect(<span class="string">"streaming server URL has a path"</span>)
-        .pop_if_empty()
-        .extend([<span class="string">"casting"</span>, <span class="kw-2">&amp;</span>request.session.device, <span class="string">"player"</span>]);
+    <span class="kw">let </span>endpoint = join_path(
+        <span class="kw-2">&amp;</span>request.session.transport_url,
+        [<span class="string">"casting"</span>, <span class="kw-2">&amp;</span>request.session.device, <span class="string">"player"</span>],
+    )
+    .expect(<span class="string">"streaming server URL has a path"</span>);
     <span class="kw">let </span>id = request.session.id;
     EffectFuture::Concurrent(
         <span class="kw">async move </span>{
