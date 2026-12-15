@@ -534,6 +534,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 }))
                 .unchanged()
             }
+            Msg::Action(Action::Player(
+                ActionPlayer::Seek { .. }
+                | ActionPlayer::TimeChanged { .. }
+                | ActionPlayer::PausedChanged { .. }
+                | ActionPlayer::Ended,
+            )) if matches!(self.stream, Some(Loadable::Err(_))) => Effects::none().unchanged(),
             Msg::Action(Action::Player(ActionPlayer::Seek {
                 time,
                 duration,
