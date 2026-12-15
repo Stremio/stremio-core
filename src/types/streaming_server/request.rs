@@ -5,7 +5,11 @@ use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::types::{resource::ArchiveUrl, streaming_server::PeerSearch, torrent::InfoHash};
+use crate::types::{
+    resource::ArchiveUrl,
+    streaming_server::{join_path, PeerSearch},
+    torrent::InfoHash,
+};
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -55,7 +59,7 @@ pub struct CreateTorrentBlobRequest {
 
 impl From<CreateTorrentBlobRequest> for Request<CreateTorrentBlobBody> {
     fn from(val: CreateTorrentBlobRequest) -> Self {
-        let endpoint = val.server_url.join("/create").expect("url builder failed");
+        let endpoint = join_path(&val.server_url, ["create"]).expect("url builder failed");
 
         Request::post(endpoint.as_str())
             .header(http::header::CONTENT_TYPE, "application/json")
@@ -114,11 +118,9 @@ impl From<CreateMagnetRequest> for Request<CreateMagnetBody> {
             },
         };
 
-        let info_hash = info_hash.to_owned();
-        let endpoint = val
-            .server_url
-            .join(&format!("{info_hash}/create"))
-            .expect("url builder failed");
+        let info_hash = info_hash.to_string();
+        let endpoint =
+            join_path(&val.server_url, [info_hash.as_str(), "create"]).expect("url builder failed");
 
         Request::post(endpoint.as_str())
             .header(http::header::CONTENT_TYPE, "application/json")
@@ -140,18 +142,18 @@ pub struct TorrentStatisticsRequest {
 }
 impl From<TorrentStatisticsRequest> for Request<()> {
     fn from(val: TorrentStatisticsRequest) -> Self {
-        let info_hash_encoded = url::form_urlencoded::Serializer::new(String::new())
-            .append_key_only(&val.request.info_hash.to_string())
-            .finish();
-        let path = match val.request.file_idx {
-            Some(file_idx) => format!("{info_hash_encoded}/{file_idx}/stats.json"),
-            None => format!("{info_hash_encoded}/stats.json"),
-        };
-
-        let uri = val
-            .server_url
-            .join(&path)
-            .expect("Should always be valid url!");
+        let file_idx = val.request.file_idx.map(|idx| idx.to_string());
+        let uri = match file_idx.as_deref() {
+            Some(file_idx) => join_path(
+                &val.server_url,
+                [val.request.info_hash.as_str(), file_idx, "stats.json"],
+            ),
+            None => join_path(
+                &val.server_url,
+                [val.request.info_hash.as_str(), "stats.json"],
+            ),
+        }
+        .expect("Should always be valid url!");
 
         Request::get(uri.as_str())
             .header(http::header::CONTENT_TYPE, "application/json")
