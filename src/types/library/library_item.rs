@@ -9,7 +9,10 @@ use url::Url;
 
 use crate::{
     runtime::Env,
-    types::resource::{MetaItem, MetaItemBehaviorHints, MetaItemPreview, PosterShape, Video},
+    types::{
+        notifications::NotificationsBucket,
+        resource::{MetaItem, MetaItemBehaviorHints, MetaItemPreview, PosterShape, Video},
+    },
 };
 
 pub type LibraryItemId = String;
@@ -138,6 +141,71 @@ impl LibraryItem {
                 (last_watched, _) => last_watched.to_owned(),
             };
         }
+    }
+
+    /// Updates `last_watched` during playback while preserving the existing cutoff
+    /// when replaying an older episode while newer unwatched episodes are available.
+    pub fn update_last_watched_for_playback<E: Env>(
+        &mut self,
+        video_id: Option<&str>,
+        notifications: &NotificationsBucket,
+        meta_item: Option<&MetaItem>,
+        watched: Option<&WatchedBitField>,
+    ) {
+        let now = E::now();
+        if !self.should_preserve_last_watched(video_id, notifications, meta_item, watched, now) {
+            self.state.last_watched = Some(now);
+        }
+    }
+
+    fn should_preserve_last_watched(
+        &self,
+        video_id: Option<&str>,
+        notifications: &NotificationsBucket,
+        meta_item: Option<&MetaItem>,
+        watched: Option<&WatchedBitField>,
+        now: DateTime<Utc>,
+    ) -> bool {
+        if !self.should_pull_notifications() {
+            return false;
+        }
+        let Some(video_id) = video_id else {
+            return false;
+        };
+
+        if let Some(meta_notifs) = notifications.items.get(&self.id) {
+            if !meta_notifs.contains_key(video_id)
+                && meta_notifs.iter().any(|(notif_video_id, notif)| {
+                    notif.video_released <= now
+                        && !watched.is_some_and(|watched| watched.get_video(notif_video_id))
+                })
+            {
+                return true;
+            }
+        }
+
+        let (Some(last_watched), Some(meta_item)) = (self.state.last_watched, meta_item) else {
+            return false;
+        };
+
+        let playing_is_new_release = meta_item
+            .videos
+            .iter()
+            .find(|video| video.id == video_id)
+            .and_then(|video| video.released)
+            .is_some_and(|released| last_watched < released && released <= now);
+
+        if playing_is_new_release {
+            return false;
+        }
+
+        meta_item.videos.iter().any(|video| {
+            video.id != video_id
+                && video
+                    .released
+                    .is_some_and(|released| last_watched < released && released <= now)
+                && !watched.is_some_and(|watched| watched.get_video(&video.id))
+        })
     }
 
     /// Advances the continue watching pointer to the given video and resets the playback state.

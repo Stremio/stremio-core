@@ -28,6 +28,7 @@ use crate::{
         addon::{AggrRequest, ResourcePath, ResourceRequest},
         api::{DatastoreCommand, DatastoreRequest},
         library::{LibraryBucket, LibraryItem},
+        notifications::NotificationsBucket,
         profile::{AuthKey, Profile},
         rating::{
             Rating, RatingGetStatusRequest, RatingGetStatusResponse, RatingInfo, RatingSendRequest,
@@ -252,6 +253,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 &self.meta_items,
                 &self.library_item,
                 &self.watched,
+                &ctx.notifications,
                 *time,
             ),
             Msg::Action(Action::MetaDetails(ActionMetaDetails::ExternalPlayerStreamOpened(
@@ -512,6 +514,7 @@ fn external_player_progress_update<E: Env + 'static>(
     meta_items: &[ResourceLoadable<MetaItem>],
     library_item: &Option<LibraryItem>,
     watched: &Option<WatchedBitField>,
+    notifications: &NotificationsBucket,
     time: u64,
 ) -> Effects {
     let video_id = match selected
@@ -528,7 +531,15 @@ fn external_player_progress_update<E: Env + 'static>(
         _ => return Effects::none().unchanged(),
     };
 
-    library_item.state.last_watched = Some(E::now());
+    let ready_meta_item = meta_items
+        .iter()
+        .find_map(|meta_item| meta_item.content.as_ref().and_then(Loadable::ready));
+    library_item.update_last_watched_for_playback::<E>(
+        Some(video_id),
+        notifications,
+        ready_meta_item,
+        watched.as_ref(),
+    );
     let same_video = library_item.state.video_id.as_deref() == Some(video_id);
     let has_duration = same_video && library_item.state.duration > 0;
     let already_watched = watched

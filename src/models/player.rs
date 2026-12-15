@@ -325,12 +325,24 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.skip_gaps,
                 );
 
-                // dismiss LibraryItem notification if we have a LibraryItem to begin with
-                let notification_effects = match &self.library_item {
-                    Some(library_item) => Effects::msg(Msg::Internal(
-                        Internal::DismissNotificationItem(library_item.id.to_owned()),
-                    ))
-                    .unchanged(),
+                // Dismiss LibraryItem notifications only when opening a notified video (or when
+                // no specific video is identified) so rewatching an older episode preserves alerts.
+                let notification_effects = match (&self.library_item, &self.selected) {
+                    (Some(library_item), Some(selected))
+                        if ctx.notifications.items.get(&library_item.id).is_some_and(
+                            |meta_notifs| match &selected.stream_request {
+                                Some(stream_request) => {
+                                    meta_notifs.contains_key(&stream_request.path.id)
+                                }
+                                None => !meta_notifs.is_empty(),
+                            },
+                        ) =>
+                    {
+                        Effects::msg(Msg::Internal(Internal::DismissNotificationItem(
+                            library_item.id.to_owned(),
+                        )))
+                        .unchanged()
+                    }
                     _ => Effects::none().unchanged(),
                 };
                 let (id, r#type, name, video_id, time, duration) = self
@@ -547,14 +559,28 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
             })) => match (&self.selected, &mut self.library_item) {
                 (
                     // make sure we have a Selected
-                    Some(_selected),
+                    Some(selected),
                     Some(library_item),
                 ) => {
                     // We might want to consider whether we want to update the LibraryItem for next video
                     // like we do for TimeChanged
 
+                    let video_id = selected
+                        .stream_request
+                        .as_ref()
+                        .map(|stream_request| stream_request.path.id.as_str());
+                    let meta_item = self
+                        .meta_item
+                        .as_ref()
+                        .and_then(|meta_item| meta_item.content.as_ref())
+                        .and_then(Loadable::ready);
                     // update the last_watched
-                    library_item.state.last_watched = Some(E::now());
+                    library_item.update_last_watched_for_playback::<E>(
+                        video_id,
+                        &ctx.notifications,
+                        meta_item,
+                        self.watched.as_ref(),
+                    );
 
                     if self.collect_seek_logs {
                         // collect seek history
@@ -647,13 +673,23 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     }),
                     Some(library_item),
                 ) => {
+                    let meta_item = self
+                        .meta_item
+                        .as_ref()
+                        .and_then(|meta_item| meta_item.content.as_ref())
+                        .and_then(Loadable::ready);
+                    // if we've selected a new video (like the next episode)
+                    library_item.update_last_watched_for_playback::<E>(
+                        Some(video_id.as_str()),
+                        &ctx.notifications,
+                        meta_item,
+                        self.watched.as_ref(),
+                    );
                     let video_id = if library_item.is_live() {
                         library_item.id.as_str()
                     } else {
                         video_id.as_str()
                     };
-                    // if we've selected a new video (like the next episode)
-                    library_item.state.last_watched = Some(E::now());
                     if library_item.state.video_id.as_deref() != Some(video_id) {
                         library_item.state.video_id = Some(video_id.to_owned());
                         library_item.state.overall_time_watched = library_item
