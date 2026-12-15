@@ -104,6 +104,7 @@ pub struct Manifest {
     #[serde_as(deserialize_as = "UniqueVec<Vec<_>, ManifestCatalogUniqueVecAdapter>")]
     pub addon_catalogs: Vec<ManifestCatalog>,
     #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnNull")]
     pub behavior_hints: ManifestBehaviorHints,
 }
 
@@ -176,6 +177,7 @@ pub struct ManifestPreview {
     pub background: Option<Url>,
     pub types: Vec<String>,
     #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnNull")]
     pub behavior_hints: ManifestBehaviorHints,
 }
 
