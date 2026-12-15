@@ -5,7 +5,7 @@ use crate::{
         player::{Player, Selected},
     },
     runtime::{
-        msg::{Action, ActionLoad, ActionPlayer},
+        msg::{Action, ActionLoad, ActionPlayer, Event},
         EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
     },
     types::{
@@ -16,10 +16,14 @@ use crate::{
         profile::Profile,
         resource::{MetaItem, MetaItemPreview, SeriesInfo, Stream, StreamSource, Video},
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS},
+    unit_tests::{default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, REQUESTS},
 };
 use futures::{channel::mpsc::Receiver, future};
-use std::{any::Any, ops::RangeInclusive};
+use std::{
+    any::Any,
+    ops::RangeInclusive,
+    sync::{Arc, RwLock},
+};
 use stremio_derive::Model;
 
 #[derive(Model, Default, Clone, Debug)]
@@ -315,6 +319,45 @@ fn playback_before_meta_is_loaded_sends_start() {
             format!("{url}/action=stop&currentTime=600000&duration=3600000.json"),
         ],
     );
+}
+
+#[test]
+fn rejected_stream_sends_no_playback_events() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    let (runtime, rx) = new_runtime();
+    let runtime = Arc::new(RwLock::new(runtime));
+    let Action::Load(ActionLoad::Player(mut selected)) = load_action() else {
+        unreachable!()
+    };
+    selected.stream.source = StreamSource::Rar {
+        urls: vec![],
+        file_idx: None,
+        file_must_include: vec![],
+    };
+
+    TestEnv::run_with_runtime(rx, runtime.clone(), || {
+        let runtime = runtime.read().unwrap();
+        for action in [
+            Action::Load(ActionLoad::Player(selected)),
+            Action::Player(ActionPlayer::PausedChanged { paused: false }),
+            Action::Player(ActionPlayer::Ended),
+            Action::Unload,
+        ] {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action,
+            });
+        }
+    });
+
+    assert!(tracker_urls().is_empty());
+    assert!(!EVENTS.read().unwrap().iter().any(|event| matches!(
+        event.downcast_ref::<RuntimeEvent<TestEnv, TestModel>>(),
+        Some(RuntimeEvent::CoreEvent(
+            Event::PlayerPlaying { .. } | Event::PlayerEnded { .. }
+        ))
+    )));
 }
 
 #[test]

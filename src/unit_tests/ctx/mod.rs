@@ -3,12 +3,14 @@ mod authenticate;
 mod delete_account;
 mod install_addon;
 mod library_addon_events;
+mod library_recent_storage;
 mod logout;
 mod mark_meta_item_as_watched;
 mod update_events;
 mod update_remote_config;
 mod notifications {
     mod continue_watching;
+    mod toggle_library_item_notifications;
     mod update_notifications;
 }
 mod profile_settings_slots;

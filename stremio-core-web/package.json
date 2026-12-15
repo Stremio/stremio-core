@@ -1,9 +1,19 @@
 {
     "name": "@stremio/stremio-core-web",
-    "version": "0.67.3",
+    "version": "0.70.1",
     "description": "Bridge between stremio-core and stremio-web",
     "author": "Smart Code OOD",
-    "main": "stremio_core_web.js",
+    "main": "dist/modern/stremio_core_web.js",
+    "exports": {
+        ".": "./dist/modern/stremio_core_web.js",
+        "./bridge": "./dist/bridge.js",
+        "./worker": "./dist/modern/worker.js",
+        "./legacy/*": "./dist/legacy/*",
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist"
+    ],
     "license": "MIT",
     "repository": {
         "type": "git",

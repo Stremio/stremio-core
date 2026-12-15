@@ -125,6 +125,7 @@ pub fn update_content_settings<E: Env + 'static>(
                         }
 
                         remove_catalogs_unavailable_in_profile(content_settings, profile);
+                        content_settings.remove_orphaned_catalog_entries(&profile.addons);
 
                         let new_catalogs =
                             collect_new_catalogs_from_profile(content_settings, profile);

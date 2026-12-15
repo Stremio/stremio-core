@@ -10,6 +10,7 @@ use crate::{
         msg::{CastingSubtitles, Event, Internal, Msg, PlayOnDeviceArgs},
         Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt,
     },
+    types::streaming_server::join_path,
 };
 
 #[derive(Clone, Serialize, Debug)]
@@ -176,10 +177,10 @@ impl StreamingServer {
         id: u64,
         result: &Result<(), EnvError>,
     ) -> Effects {
-        if !self
+        if self
             .casting_requests
             .front()
-            .is_some_and(|request| request.session.id == id)
+            .is_none_or(|request| request.session.id != id)
         {
             return Effects::none().unchanged();
         }
@@ -262,12 +263,11 @@ fn cast_error(device: String, command: Command, error: EnvError) -> Effects {
 }
 
 fn cast_request<E: Env + 'static>(request: CastingRequest) -> Effect {
-    let mut endpoint = request.session.transport_url.clone();
-    endpoint
-        .path_segments_mut()
-        .expect("streaming server URL has a path")
-        .pop_if_empty()
-        .extend(["casting", &request.session.device, "player"]);
+    let endpoint = join_path(
+        &request.session.transport_url,
+        ["casting", &request.session.device, "player"],
+    )
+    .expect("streaming server URL has a path");
     let id = request.session.id;
     EffectFuture::Concurrent(
         async move {

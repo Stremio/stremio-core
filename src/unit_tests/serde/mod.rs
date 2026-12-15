@@ -21,6 +21,7 @@ mod library_bucket_ref;
 mod library_item;
 mod library_item_modified;
 mod library_item_state;
+mod library_items_response;
 mod link;
 mod link_code_response;
 mod link_data_response;

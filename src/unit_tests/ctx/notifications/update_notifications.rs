@@ -5,7 +5,7 @@ use std::{
 };
 
 use assert_matches::assert_matches;
-use chrono::{TimeZone, Utc};
+use chrono::{Duration, TimeZone, Utc};
 use enclose::enclose;
 use futures::future;
 use once_cell::sync::Lazy;
@@ -16,8 +16,9 @@ use url::Url;
 use stremio_derive::Model;
 
 use crate::{
-    constants::{CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_PROP},
+    constants::{CATALOG_RESOURCE_NAME, LAST_VIDEOS_IDS_EXTRA_PROP, NOTIFICATIONS_STORAGE_KEY},
     models::{
+        common::{Loadable, ResourceLoadable},
         ctx::Ctx,
         player::{Player, Selected as PlayerSelected},
     },
@@ -47,6 +48,7 @@ use crate::{
     },
     unit_tests::{
         default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, NOW, REQUESTS, STATES,
+        STORAGE,
     },
 };
 
@@ -59,6 +61,168 @@ struct TestData {
     library_items: Vec<LibraryItem>,
     notification_items: Vec<NotificationItem>,
     result: HashMap<MetaItemId, HashMap<VideoId, NotificationItem>>,
+}
+
+fn watched_series_item() -> LibraryItem {
+    let now = TestEnv::now();
+    LibraryItem {
+        id: "tt1".to_owned(),
+        name: "Example Series".to_owned(),
+        r#type: "series".to_owned(),
+        poster: None,
+        poster_shape: PosterShape::default(),
+        removed: false,
+        temp: false,
+        ctime: None,
+        mtime: now,
+        state: LibraryItemState {
+            last_watched: Some(now - Duration::days(1)),
+            ..Default::default()
+        },
+        behavior_hints: Default::default(),
+        folders: vec![],
+    }
+}
+
+#[test]
+fn pulling_cached_notifications_publishes_newly_released_episodes() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _guard = TestEnv::reset().unwrap();
+    let now = TestEnv::now();
+    let meta: MetaItem = serde_json::from_value(serde_json::json!({
+        "id": "tt1",
+        "type": "series",
+        "name": "Example Series",
+        "videos": [
+            { "id": "tt1:1:2", "season": 1, "episode": 2, "released": now - Duration::minutes(1) },
+            { "id": "tt1:1:3", "season": 1, "episode": 3, "released": now + Duration::minutes(1) },
+        ],
+    }))
+    .unwrap();
+    let last_updated = Some(now - Duration::minutes(2));
+    let mut notifications = NotificationsBucket::new::<TestEnv>(None, vec![]);
+    notifications.last_updated = last_updated;
+    let (runtime, rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                library: LibraryBucket::new(None, vec![watched_series_item()]),
+                notifications,
+                notification_catalogs: vec![ResourceLoadable {
+                    request: ResourceRequest::new(
+                        "https://addon.example/manifest.json".parse().unwrap(),
+                        ResourcePath::without_extra(CATALOG_RESOURCE_NAME, "series", "recent"),
+                    ),
+                    content: Some(Loadable::Ready(vec![meta])),
+                }],
+                ..Default::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+    let runtime = Arc::new(RwLock::new(runtime));
+
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime) move || {
+            let runtime = runtime.read().unwrap();
+            for _ in 0..2 {
+                runtime.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(ActionCtx::PullNotifications),
+                });
+            }
+        }),
+    );
+
+    let events = EVENTS.read().unwrap();
+    let events = events
+        .iter()
+        .map(|event| {
+            event
+                .downcast_ref::<RuntimeEvent<TestEnv, TestModel>>()
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 2);
+    assert_matches!(
+        events[0],
+        RuntimeEvent::NewState(fields, _) if *fields == [TestModelField::Ctx]
+    );
+    assert_matches!(
+        events[1],
+        RuntimeEvent::CoreEvent(Event::NotificationsPushedToStorage { ids }) if *ids == ["tt1"]
+    );
+
+    let runtime = runtime.read().unwrap();
+    let model = runtime.model().unwrap();
+    let episodes = &model.ctx.notifications.items["tt1"];
+    assert_eq!(episodes.len(), 1);
+    assert!(episodes.contains_key("tt1:1:2"));
+    assert_eq!(model.ctx.notifications.last_updated, last_updated);
+    let storage = STORAGE.read().unwrap();
+    let persisted: NotificationsBucket =
+        serde_json::from_str(&storage[NOTIFICATIONS_STORAGE_KEY]).unwrap();
+    assert_eq!(persisted.items, model.ctx.notifications.items);
+    assert_eq!(persisted.last_updated, last_updated);
+    assert!(REQUESTS.read().unwrap().is_empty());
+}
+
+#[test]
+fn pulling_notifications_without_last_videos_addons_keeps_last_updated() {
+    #[derive(Model, Clone)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _guard = TestEnv::reset().unwrap();
+    let now = TestEnv::now();
+    let last_updated = Some(now - Duration::hours(7));
+    let mut notifications = NotificationsBucket::new::<TestEnv>(
+        None,
+        vec![NotificationItem {
+            meta_id: "tt1".to_owned(),
+            video_id: "tt1:1:1".to_owned(),
+            video_released: now - Duration::days(2),
+        }],
+    );
+    notifications.last_updated = last_updated;
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: Profile {
+                    addons: vec![],
+                    ..Default::default()
+                },
+                library: LibraryBucket::new(None, vec![watched_series_item()]),
+                notifications,
+                ..Default::default()
+            },
+        },
+        vec![],
+        1000,
+    );
+
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::PullNotifications),
+        });
+    });
+
+    let model = runtime.model().unwrap();
+    assert_eq!(model.ctx.notifications.last_updated, last_updated);
+    let storage = STORAGE.read().unwrap();
+    let persisted: NotificationsBucket =
+        serde_json::from_str(&storage[NOTIFICATIONS_STORAGE_KEY]).unwrap();
+    assert_eq!(persisted.last_updated, last_updated);
 }
 
 #[test]
