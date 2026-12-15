@@ -450,10 +450,10 @@ fn estimate_alignment(
     while offset_ms <= SUPPORTER_SUBTITLES_MAX_OFFSET_MS {
         let result = score_at(offset_ms);
         scores.insert(offset_ms, result);
-        if best.map_or(true, |current| is_better_score(result, current)) {
+        if best.is_none_or(|current| is_better_score(result, current)) {
             best = Some(result);
         }
-        if best_contain.map_or(true, |current| is_better_containment(result, current)) {
+        if best_contain.is_none_or(|current| is_better_containment(result, current)) {
             best_contain = Some(result);
         }
         offset_ms += 1000;

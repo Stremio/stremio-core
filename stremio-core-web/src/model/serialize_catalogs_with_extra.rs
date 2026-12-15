@@ -1,6 +1,7 @@
-use itertools::Itertools;
+use std::collections::HashSet;
+
 use serde::Serialize;
-use stremio_core::types::content_settings::ContentSettingsGroup;
+use stremio_core::{constants::SKIP_EXTRA_PROP, types::content_settings::ContentSettingsGroup};
 
 #[cfg(feature = "wasm")]
 use {gloo_utils::format::JsValueSerdeExt, wasm_bindgen::JsValue};
@@ -61,6 +62,10 @@ pub struct ResourceLoadable<'a> {
     pub addon: DescriptorPreview<'a>,
     pub content: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
     pub deep_links: DiscoverDeepLinks,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_page: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading_next_page: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -69,16 +74,6 @@ pub struct CatalogsWithExtra<'a> {
     pub selected: &'a Option<Selected>,
     pub catalogs: Vec<ResourceLoadable<'a>>,
     pub spotlight: Option<Loadable<Vec<MetaItemPreview<'a>>, String>>,
-}
-
-fn catalog_items(
-    meta_items: &[stremio_core::types::resource::MetaItemPreview],
-) -> Vec<&stremio_core::types::resource::MetaItemPreview> {
-    meta_items
-        .iter()
-        .unique_by(|meta_item| &meta_item.id)
-        .take(CATALOG_ITEMS_COUNT)
-        .collect()
 }
 
 fn serialize_item<'a>(
@@ -121,69 +116,96 @@ fn serialize_item<'a>(
     }
 }
 
-fn serialize_page<'a>(
-    catalog: &'a CatalogPage<stremio_core::types::resource::MetaItemPreview>,
+fn serialize_catalog<'a>(
+    pages: &'a [CatalogPage<stremio_core::types::resource::MetaItemPreview>],
     ctx: &'a Ctx,
     streaming_server: &StreamingServer,
+    paginate: bool,
 ) -> Option<ResourceLoadable<'a>> {
-    ctx.profile
+    let first_page = pages.first()?;
+    let request = &first_page.request;
+    let addon = ctx
+        .profile
         .addons
         .iter()
-        .find(|addon| addon.transport_url == catalog.request.base)
-        .and_then(|addon| {
-            addon
-                .manifest
-                .catalogs
-                .iter()
-                .find(|manifest_catalog| {
-                    manifest_catalog.id == catalog.request.path.id
-                        && manifest_catalog.r#type == catalog.request.path.r#type
-                })
-                .map(|manifest_catalog| (addon, manifest_catalog))
-        })
-        .map(|(addon, manifest_catalog)| ResourceLoadable {
-            id: manifest_catalog.id.to_string(),
-            name: manifest_catalog
-                .name
-                .as_ref()
-                .unwrap_or(&addon.manifest.name)
-                .to_string(),
-            r#type: manifest_catalog.r#type.to_string(),
-            title: ctx.content_settings.catalog_title(
-                &ContentSettingsGroup::Board,
-                addon,
-                manifest_catalog,
-            ),
-            addon: DescriptorPreview {
-                manifest: ManifestPreview {
-                    id: &addon.manifest.id,
-                    name: &addon.manifest.name,
-                },
-            },
-            content: match &catalog.content {
-                Some(Loadable::Ready(meta_items)) => {
-                    let poster_shape = meta_items.first().map(|meta_item| &meta_item.poster_shape);
-                    Some(Loadable::Ready(
-                        catalog_items(meta_items)
-                            .into_iter()
-                            .map(|meta_item| {
-                                serialize_item(
-                                    meta_item,
-                                    poster_shape.unwrap_or(&meta_item.poster_shape),
-                                    &catalog.request,
-                                    ctx,
-                                    streaming_server,
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    ))
+        .find(|addon| addon.transport_url == request.base)?;
+    let manifest_catalog =
+        addon.manifest.catalogs.iter().find(|catalog| {
+            catalog.id == request.path.id && catalog.r#type == request.path.r#type
+        })?;
+
+    let mut last_page_grew = false;
+    let content = match &first_page.content {
+        Some(Loadable::Ready(first_items)) => {
+            let poster_shape = first_items.first().map(|item| &item.poster_shape);
+            let mut seen = HashSet::new();
+            let mut items = Vec::new();
+            for page in pages {
+                let previous_len = items.len();
+                let ready = page.content.as_ref().and_then(Loadable::ready);
+                let unique_items = ready
+                    .into_iter()
+                    .flatten()
+                    .filter(|item| seen.insert(&item.id))
+                    .map(|item| {
+                        serialize_item(
+                            item,
+                            poster_shape.unwrap_or(&item.poster_shape),
+                            request,
+                            ctx,
+                            streaming_server,
+                        )
+                    });
+                if !paginate {
+                    items.extend(unique_items.take(CATALOG_ITEMS_COUNT));
+                    break;
                 }
-                Some(Loadable::Loading) => Some(Loadable::Loading),
-                Some(Loadable::Err(error)) => Some(Loadable::Err(error.to_string())),
-                None => None,
+                items.extend(unique_items);
+                last_page_grew = items.len() > previous_len;
+            }
+            Some(Loadable::Ready(items))
+        }
+        Some(Loadable::Loading) => Some(Loadable::Loading),
+        Some(Loadable::Err(error)) => Some(Loadable::Err(error.to_string())),
+        None => None,
+    };
+
+    Some(ResourceLoadable {
+        id: manifest_catalog.id.clone(),
+        name: manifest_catalog
+            .name
+            .as_ref()
+            .unwrap_or(&addon.manifest.name)
+            .clone(),
+        r#type: manifest_catalog.r#type.clone(),
+        title: ctx.content_settings.catalog_title(
+            &ContentSettingsGroup::Board,
+            addon,
+            manifest_catalog,
+        ),
+        addon: DescriptorPreview {
+            manifest: ManifestPreview {
+                id: &addon.manifest.id,
+                name: &addon.manifest.name,
             },
-            deep_links: DiscoverDeepLinks::from(&catalog.request).into_web_deep_links(),
-        })
+        },
+        content,
+        deep_links: DiscoverDeepLinks::from(request).into_web_deep_links(),
+        next_page: paginate.then(|| {
+            last_page_grew
+                && manifest_catalog
+                    .extra
+                    .iter()
+                    .any(|extra| extra.name == SKIP_EXTRA_PROP.name)
+        }),
+        loading_next_page: paginate.then(|| {
+            pages.len() > 1
+                && matches!(
+                    pages.last().and_then(|page| page.content.as_ref()),
+                    Some(Loadable::Loading)
+                )
+        }),
+    })
 }
 
 fn serialize_spotlight<'a>(
@@ -221,14 +243,14 @@ impl<'a> CatalogsWithExtra<'a> {
         catalogs_with_extra: &'a stremio_core::models::catalogs_with_extra::CatalogsWithExtra,
         ctx: &'a Ctx,
         streaming_server: &StreamingServer,
+        paginate: bool,
     ) -> Self {
         Self {
             selected: &catalogs_with_extra.selected,
             catalogs: catalogs_with_extra
                 .catalogs
                 .iter()
-                .filter_map(|catalog| catalog.first())
-                .filter_map(|catalog| serialize_page(catalog, ctx, streaming_server))
+                .filter_map(|pages| serialize_catalog(pages, ctx, streaming_server, paginate))
                 .collect::<Vec<_>>(),
             spotlight: serialize_spotlight(&catalogs_with_extra.spotlight, ctx, streaming_server),
         }
@@ -252,3 +274,6 @@ impl<'a> TryFrom<&CatalogsWithExtra<'a>> for JsValue {
         <JsValue as JsValueSerdeExt>::from_serde(&catalogs)
     }
 }
+
+#[cfg(test)]
+mod tests;

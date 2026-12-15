@@ -222,7 +222,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for LiveTvGuide {
             Msg::Action(Action::LiveTvGuide(ActionLiveTvGuide::RefreshLive)) => {
                 let stale = self
                     .last_loaded
-                    .map_or(true, |loaded| E::now() - loaded >= Duration::minutes(15));
+                    .is_none_or(|loaded| E::now() - loaded >= Duration::minutes(15));
                 let loading = self
                     .catalog
                     .iter()

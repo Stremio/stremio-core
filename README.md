@@ -67,7 +67,7 @@ Each platform only has to implement `Env` — HTTP fetch, storage, task executio
 
 ## 🚀 Development
 
-You'll need Rust 1.77 or newer (MSRV, checked in CI).
+You'll need Rust 1.85 or newer (MSRV, checked in CI).
 
 ```bash
 cargo fmt --all -- --check

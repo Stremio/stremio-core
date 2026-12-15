@@ -30,6 +30,7 @@ use crate::{
     types::{
         addon::{ExtraValue, ResourcePath, ResourceRequest, ResourceResponse},
         api::{fetch_api, APIRequest, APIResult, SupporterTokenResponse},
+        player::VideoParams,
         profile::{AuthKey, Profile},
         resource::Subtitles,
     },
@@ -286,6 +287,27 @@ impl Player {
         };
 
         self.run_auto_sync::<E>(profile, pending.args, false)
+    }
+
+    pub(super) fn auto_sync_matched_video(&self, video_params: Option<&VideoParams>) -> bool {
+        let matched = self
+            .supporter_subtitles
+            .auto_sync
+            .as_ref()
+            .is_some_and(|auto_sync| {
+                matches!(&auto_sync.result, Loadable::Ready(summary) if summary.matched_count > 0)
+            });
+        let same_video =
+            self.video_params
+                .as_ref()
+                .zip(video_params)
+                .is_some_and(|(current, next)| {
+                    current.hash == next.hash
+                        && current.size == next.size
+                        && current.filename == next.filename
+                });
+
+        matched && same_video
     }
 
     pub(super) fn defer_auto_sync(&mut self) -> Effects {
@@ -584,7 +606,7 @@ impl Player {
         while let Some(candidate) = local.candidates.get(local.candidate_index) {
             let cues = if let Some(result) = fetched.take() {
                 let parsed = result.as_ref().ok().map(|body| parse_subtitle_cues(body));
-                if parsed.as_ref().map_or(true, Vec::is_empty) {
+                if parsed.as_ref().is_none_or(Vec::is_empty) {
                     if !local.used_proxy {
                         if let Some(proxy_url) = candidate.url.as_ref().and_then(|url| {
                             streaming_server_subtitles_vtt_url(
@@ -917,7 +939,7 @@ impl Player {
         language: Option<&str>,
     ) -> SubtitleLookup {
         let addon_matches = |resource: &ResourceLoadable<Vec<Subtitles>>| {
-            addon_url.map_or(true, |url| resource.request.base == *url)
+            addon_url.is_none_or(|url| resource.request.base == *url)
         };
         if let Some(id) = subtitle_id {
             match self.find_subtitle(
@@ -1088,9 +1110,7 @@ fn is_open_subtitles_base(profile: &Profile, base: &Url) -> bool {
 }
 
 fn language_matches(subtitle: &Subtitles, language: Option<&str>) -> bool {
-    language.map_or(true, |language| {
-        subtitle.lang.eq_ignore_ascii_case(language)
-    })
+    language.is_none_or(|language| subtitle.lang.eq_ignore_ascii_case(language))
 }
 
 fn resource_error_to_ctx_error(error: &ResourceError) -> CtxError {
