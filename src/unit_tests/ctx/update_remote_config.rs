@@ -552,6 +552,12 @@ fn targeting_rules() {
             false,
         ),
         (
+            json!({ "marketingConsent": true }),
+            logged_in(child_of("user_a", "user_c")),
+            None,
+            false,
+        ),
+        (
             json!({ "languages": ["en"] }),
             with_language("eng"),
             None,
@@ -1666,6 +1672,57 @@ fn account_unit_assignment_is_sticky_per_account() {
             json!({ "kind": "experiment", "id": "spotlight-copy", "variant": "short", "run": "spotlight-copy:1", "event": "exposure" }),
         ],
         "Each account reports its own exposure once"
+    );
+}
+
+#[test]
+fn profiles_of_an_account_share_its_assignment() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    set_now(now());
+    set_handler(None, None, true);
+    let variant_of = |runtime: &Runtime<TestEnv, TestModel>| {
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .remote_config
+            .experiments
+            .get("spotlight-copy")
+            .map(|assignment| assignment.variant.to_owned())
+    };
+    let expose = |runtime: &Runtime<TestEnv, TestModel>| {
+        dispatch(
+            runtime,
+            ActionRemoteConfig::ExperimentExposed("spotlight-copy".to_owned()),
+        )
+    };
+
+    let (master, _rx) = new_runtime(
+        logged_in(user("user_a")),
+        Some(stored_bucket(config(
+            vec![],
+            vec![account_experiment([50, 50])],
+        ))),
+    );
+    assert_eq!(variant_of(&master).as_deref(), Some("control"));
+    expose(&master);
+
+    let reweighted = RemoteConfigBucket {
+        config: Some(config(vec![], vec![account_experiment([0, 100])])),
+        ..stored().unwrap()
+    };
+    let (child, _rx) = new_runtime(logged_in(child_of("user_a", "user_c")), Some(reweighted));
+    assert_eq!(
+        variant_of(&child).as_deref(),
+        Some("control"),
+        "A profile keeps the assignment of its account"
+    );
+    expose(&child);
+
+    assert_eq!(
+        sent_experiment_events().len(),
+        1,
+        "The account reports its exposure once"
     );
 }
 

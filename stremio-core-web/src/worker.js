@@ -1,4 +1,4 @@
-const Bridge = require('./bridge');
+const Bridge = require('../bridge');
 
 const bridge = new Bridge(self, self);
 
@@ -6,7 +6,8 @@ self.init = async ({ appVersion, shellVersion, platform, os, notificationTemplat
     // TODO remove the document shim when this PR is merged
     // https://github.com/cfware/babel-plugin-bundled-import-meta/pull/26
     self.document = {
-        baseURI: self.location.href
+        // Inline workers have a blob URL, which isn't a valid base
+        baseURI: 'http://localhost'
     };
     self.app_version = appVersion;
     self.shell_version = shellVersion;
@@ -22,6 +23,6 @@ self.init = async ({ appVersion, shellVersion, platform, os, notificationTemplat
     self.analytics = analytics;
     self.decodeStream = decode_stream;
     self.encodeStream = encode_stream;
-    await initialize_api(require('./stremio_core_web_bg.wasm'));
+    await initialize_api({ module_or_path: require('./stremio_core_web_bg.wasm') });
     await initialize_runtime((event) => bridge.call(['onCoreEvent'], [event]));
 };

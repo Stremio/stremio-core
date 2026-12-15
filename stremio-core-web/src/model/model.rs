@@ -161,11 +161,11 @@ impl WebModel {
                 &self.ctx.profile.settings,
             ),
             WebModelField::Board => {
-                // let old = serialize_catalogs_with_extra(&self.board, &self.ctx);
                 crate::model::serialize_catalogs_with_extra::CatalogsWithExtra::new(
                     &self.board,
                     &self.ctx,
                     &self.streaming_server,
+                    true,
                 )
                 .serialize_model()
                 .expect("JsValue from model::CatalogsWithExtra")
@@ -189,11 +189,11 @@ impl WebModel {
                 "continuewatching".to_owned(),
             ),
             WebModelField::Search => {
-                // let old = serialize_catalogs_with_extra(&self.search, &self.ctx)
                 crate::model::serialize_catalogs_with_extra::CatalogsWithExtra::new(
                     &self.search,
                     &self.ctx,
                     &self.streaming_server,
+                    false,
                 )
                 .serialize_model()
                 .expect("JsValue from model::CatalogsWithExtra")
