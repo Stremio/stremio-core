@@ -11,16 +11,12 @@ use crate::types::addon::{ResourcePath, ResourceRequest, ResourceResponse};
 use crate::types::content_settings::{
     ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
 };
-use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
-use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::{BoardSpotlight, Profile, Settings};
 use crate::types::resource::MetaItemPreview;
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
-use crate::unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS};
+use crate::unit_tests::{
+    ctx_fixture, default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS,
+};
 use assert_matches::assert_matches;
 use futures::{channel::mpsc::Receiver, future};
 use std::any::Any;
@@ -114,7 +110,7 @@ fn runtime_with(
     Receiver<RuntimeEvent<TestEnv, TestModel>>,
 ) {
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
+    let ctx = ctx_fixture(
         Profile {
             settings: Settings {
                 board_spotlight,
@@ -123,13 +119,6 @@ fn runtime_with(
             ..Profile::default()
         },
         LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
     );
     Runtime::<TestEnv, _>::new(
         TestModel {

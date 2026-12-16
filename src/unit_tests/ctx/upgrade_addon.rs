@@ -3,16 +3,9 @@ use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Runtime, RuntimeAction};
 use crate::types::addon::{Descriptor, Manifest};
-use crate::types::content_settings::ContentSettingsBucket;
-use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
-use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
-use crate::unit_tests::{TestEnv, REQUESTS, STORAGE};
+use crate::unit_tests::{ctx_fixture, TestEnv, REQUESTS, STORAGE};
 use semver::Version;
 use stremio_derive::Model;
 use url::Url;
@@ -84,19 +77,12 @@ fn actionctx_addon_upgrade() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
                     addons: vec![addon1, addon2.to_owned()],
                     ..Default::default()
                 },
                 LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],
@@ -179,19 +165,12 @@ fn actionctx_addon_upgrade_fail_due_to_different_url() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
                     addons: vec![addon1.to_owned()],
                     ..Default::default()
                 },
                 LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],

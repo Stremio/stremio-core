@@ -8,7 +8,7 @@ use crate::types::content_settings::ContentSettingsBucket;
 use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
 use crate::types::notifications::NotificationsBucket;
-use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
+use crate::types::profile::Profile;
 use crate::types::resource::{Stream, StreamBehaviorHints, StreamSource};
 use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
@@ -16,35 +16,14 @@ use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::{StreamsBucket, StreamsItem, StreamsItemKey};
 use crate::types::True;
 use crate::unit_tests::{
-    default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE,
+    addon_fixture, auth_fixture, ctx_fixture, default_fetch_handler, Request, TestEnv,
+    FETCH_HANDLER, REQUESTS, STORAGE,
 };
 use futures::future;
 use semver::Version;
 use std::any::Any;
 use stremio_derive::Model;
 use url::Url;
-
-fn create_addon_descriptor(transport_url: &str) -> Descriptor {
-    Descriptor {
-        manifest: Manifest {
-            id: "id".into(),
-            version: Version::new(0, 0, 1),
-            name: "name".to_owned(),
-            contact_email: None,
-            description: None,
-            logo: None,
-            background: None,
-            types: vec![],
-            resources: vec![],
-            id_prefixes: None,
-            catalogs: vec![],
-            addon_catalogs: vec![],
-            behavior_hints: Default::default(),
-        },
-        transport_url: Url::parse(transport_url).unwrap(),
-        flags: Default::default(),
-    }
-}
 
 fn create_addon_streams_item(addon: &Descriptor) -> StreamsItem {
     let stream = Stream {
@@ -77,25 +56,7 @@ fn actionctx_uninstalladdon() {
     struct TestModel {
         ctx: Ctx,
     }
-    let addon = Descriptor {
-        manifest: Manifest {
-            id: "id".into(),
-            version: Version::new(0, 0, 1),
-            name: "name".to_owned(),
-            contact_email: None,
-            description: None,
-            logo: None,
-            background: None,
-            types: vec![],
-            resources: vec![],
-            id_prefixes: None,
-            catalogs: vec![],
-            addon_catalogs: vec![],
-            behavior_hints: Default::default(),
-        },
-        transport_url: Url::parse("https://transport_url").unwrap(),
-        flags: Default::default(),
-    };
+    let addon = addon_fixture("https://transport_url");
     let profile = Profile {
         addons: vec![addon.to_owned()],
         ..Default::default()
@@ -107,17 +68,7 @@ fn actionctx_uninstalladdon() {
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                profile,
-                LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(profile, LibraryBucket::default()),
         },
         vec![],
         1000,
@@ -173,47 +124,9 @@ fn actionctx_uninstalladdon_with_user() {
             _ => default_fetch_handler(request),
         }
     }
-    let addon = Descriptor {
-        manifest: Manifest {
-            id: "id".into(),
-            version: Version::new(0, 0, 1),
-            name: "name".to_owned(),
-            contact_email: None,
-            description: None,
-            logo: None,
-            background: None,
-            types: vec![],
-            resources: vec![],
-            id_prefixes: None,
-            catalogs: vec![],
-            addon_catalogs: vec![],
-            behavior_hints: Default::default(),
-        },
-        transport_url: Url::parse("https://transport_url").unwrap(),
-        flags: Default::default(),
-    };
+    let addon = addon_fixture("https://transport_url");
     let profile = Profile {
-        auth: Some(Auth {
-            key: AuthKey("auth_key".to_owned()),
-            user: User {
-                id: "user_id".into(),
-                email: "user_email".to_owned(),
-                fb_id: None,
-                apple_id: None,
-                avatar: None,
-                last_modified: TestEnv::now(),
-                date_registered: TestEnv::now(),
-                trakt: None,
-                premium_expire: None,
-                gdpr_consent: GDPRConsent {
-                    tos: true,
-                    privacy: true,
-                    marketing: true,
-                    from: Some("tests".to_owned()),
-                },
-                ..Default::default()
-            },
-        }),
+        auth: Some(auth_fixture()),
         addons: vec![addon.to_owned()],
         ..Default::default()
     };
@@ -225,17 +138,7 @@ fn actionctx_uninstalladdon_with_user() {
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                profile,
-                LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(profile, LibraryBucket::default()),
         },
         vec![],
         1000,
@@ -321,17 +224,7 @@ fn actionctx_uninstalladdon_protected() {
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                profile,
-                LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(profile, LibraryBucket::default()),
         },
         vec![],
         1000,
@@ -370,25 +263,7 @@ fn actionctx_uninstalladdon_not_installed() {
     struct TestModel {
         ctx: Ctx,
     }
-    let addon = Descriptor {
-        manifest: Manifest {
-            id: "id".into(),
-            version: Version::new(0, 0, 1),
-            name: "name".to_owned(),
-            contact_email: None,
-            description: None,
-            logo: None,
-            background: None,
-            types: vec![],
-            resources: vec![],
-            id_prefixes: None,
-            catalogs: vec![],
-            addon_catalogs: vec![],
-            behavior_hints: Default::default(),
-        },
-        transport_url: Url::parse("https://transport_url").unwrap(),
-        flags: Default::default(),
-    };
+    let addon = addon_fixture("https://transport_url");
     let profile = Profile {
         addons: vec![addon.to_owned()],
         ..Default::default()
@@ -400,17 +275,7 @@ fn actionctx_uninstalladdon_not_installed() {
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                profile,
-                LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(profile, LibraryBucket::default()),
         },
         vec![],
         1000,
@@ -453,8 +318,8 @@ fn actionctx_uninstalladdon_streams_bucket() {
         ctx: Ctx,
     }
 
-    let addon = create_addon_descriptor("https://transport_url");
-    let addon_2 = create_addon_descriptor("https://transport_url_2");
+    let addon = addon_fixture("https://transport_url");
+    let addon_2 = addon_fixture("https://transport_url_2");
 
     let profile = Profile {
         addons: vec![addon.to_owned()],

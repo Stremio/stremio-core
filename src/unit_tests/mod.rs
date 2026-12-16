@@ -1,6 +1,9 @@
 mod env;
 pub use env::*;
 
+mod fixtures;
+pub use fixtures::*;
+
 mod addon_details;
 mod board_catalogs;
 mod calendar;
