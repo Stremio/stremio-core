@@ -521,7 +521,9 @@
 <a href="#520" id="520">520</a>
 <a href="#521" id="521">521</a>
 <a href="#522" id="522">522</a>
-<a href="#523" id="523">523</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::ops::Range;
+<a href="#523" id="523">523</a>
+<a href="#524" id="524">524</a>
+<a href="#525" id="525">525</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::ops::Range;
 
 <span class="kw">use </span>serde::{Deserialize, Serialize};
 <span class="kw">use </span>url::Url;
@@ -871,6 +873,8 @@
     /// - We've watched a movie to the last second
     /// - We've watched a movie series to the last second
     </span>Ended,
+    <span class="doccomment">/// Playback error, keeps the progress on unload until playback resumes.
+    </span>PlaybackFailed,
     <span class="doccomment">/// Marks the given [`Video`] of the [`LibraryItem`] as watched.
     ///
     /// Applicable only when you have a multi-video (e.g. movie series) item.

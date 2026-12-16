@@ -2033,7 +2033,21 @@
 <a href="#2032" id="2032">2032</a>
 <a href="#2033" id="2033">2033</a>
 <a href="#2034" id="2034">2034</a>
-<a href="#2035" id="2035">2035</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
+<a href="#2035" id="2035">2035</a>
+<a href="#2036" id="2036">2036</a>
+<a href="#2037" id="2037">2037</a>
+<a href="#2038" id="2038">2038</a>
+<a href="#2039" id="2039">2039</a>
+<a href="#2040" id="2040">2040</a>
+<a href="#2041" id="2041">2041</a>
+<a href="#2042" id="2042">2042</a>
+<a href="#2043" id="2043">2043</a>
+<a href="#2044" id="2044">2044</a>
+<a href="#2045" id="2045">2045</a>
+<a href="#2046" id="2046">2046</a>
+<a href="#2047" id="2047">2047</a>
+<a href="#2048" id="2048">2048</a>
+<a href="#2049" id="2049">2049</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
 
 <span class="kw">use </span>base64::Engine;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -2170,6 +2184,7 @@
     </span><span class="kw">pub </span>playback_started: bool,
     <span class="attr">#[serde(skip_serializing)]
     </span><span class="kw">pub </span>playback_progressed: bool,
+    <span class="kw">pub </span>playback_failed: bool,
     <span class="attr">#[serde(skip_serializing)]
     </span><span class="kw">pub </span>ended: bool,
     <span class="doccomment">/// Whether the selected video has been manually marked as watched
@@ -2246,6 +2261,7 @@
                         <span class="kw-2">&amp;mut </span><span class="self">self</span>.library_item,
                         <span class="self">self</span>.next_video.as_ref(),
                         <span class="self">self</span>.playback_progressed,
+                        <span class="self">self</span>.playback_failed,
                         <span class="self">self</span>.marked_video_as_watched,
                         <span class="self">self</span>.marked_season_as_watched,
                         <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item,
@@ -2394,6 +2410,7 @@
                 <span class="self">self</span>.stream_state_saved_before_meta = <span class="bool-val">false</span>;
                 <span class="self">self</span>.playback_started = <span class="bool-val">false</span>;
                 <span class="self">self</span>.playback_progressed = <span class="bool-val">false</span>;
+                <span class="self">self</span>.playback_failed = <span class="bool-val">false</span>;
                 <span class="self">self</span>.ended = <span class="bool-val">false</span>;
                 <span class="self">self</span>.paused = <span class="prelude-val">None</span>;
                 <span class="self">self</span>.marked_video_as_watched = <span class="bool-val">false</span>;
@@ -2460,6 +2477,7 @@
                     <span class="kw-2">&amp;mut </span><span class="self">self</span>.library_item,
                     <span class="self">self</span>.next_video.as_ref(),
                     <span class="self">self</span>.playback_progressed,
+                    <span class="self">self</span>.playback_failed,
                     <span class="self">self</span>.marked_video_as_watched,
                     <span class="self">self</span>.marked_season_as_watched,
                     <span class="kw-2">&amp;</span><span class="self">self</span>.meta_item,
@@ -2492,6 +2510,7 @@
                 <span class="self">self</span>.playback_started = <span class="bool-val">false</span>;
                 <span class="self">self</span>.playback_progressed = <span class="bool-val">false</span>;
                 <span class="self">self</span>.ended = <span class="bool-val">false</span>;
+                <span class="self">self</span>.playback_failed = <span class="bool-val">false</span>;
                 <span class="self">self</span>.paused = <span class="prelude-val">None</span>;
                 <span class="self">self</span>.marked_video_as_watched = <span class="bool-val">false</span>;
                 <span class="self">self</span>.marked_season_as_watched = <span class="prelude-val">None</span>;
@@ -2829,6 +2848,7 @@
                 <span class="self">self</span>.paused = <span class="prelude-val">Some</span>(<span class="kw-2">*</span>paused);
                 <span class="kw">let </span>player_event = <span class="kw">if </span>!<span class="kw-2">*</span>paused {
                     <span class="self">self</span>.playback_started = <span class="bool-val">true</span>;
+                    <span class="self">self</span>.playback_failed = <span class="bool-val">false</span>;
                     <span class="prelude-val">Some</span>(PlayerEventAction::Start)
                 } <span class="kw">else if </span><span class="self">self</span>.playback_started {
                     <span class="prelude-val">Some</span>(PlayerEventAction::Pause)
@@ -2958,6 +2978,12 @@
                 }))
                 .unchanged()
                 .join(stop_event_effects)
+            }
+            Msg::Action(Action::Player(ActionPlayer::PlaybackFailed))
+                <span class="kw">if </span><span class="self">self</span>.selected.is_some() =&gt;
+            {
+                <span class="self">self</span>.playback_failed = <span class="bool-val">true</span>;
+                Effects::none().unchanged()
             }
             Msg::Action(Action::Player(ActionPlayer::MarkVideoAsWatched(video, is_watched))) =&gt; {
                 <span class="kw">match </span>(<span class="kw-2">&amp;</span><span class="self">self</span>.library_item, <span class="kw-2">&amp;</span><span class="self">self</span>.watched) {
@@ -3394,6 +3420,7 @@
     library_item: <span class="kw-2">&amp;mut </span><span class="prelude-ty">Option</span>&lt;LibraryItem&gt;,
     next_video: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Video&gt;,
     playback_progressed: bool,
+    playback_failed: bool,
     marked_video_as_watched: bool,
     marked_season_as_watched: <span class="prelude-ty">Option</span>&lt;u32&gt;,
     meta_item: <span class="kw-2">&amp;</span><span class="prelude-ty">Option</span>&lt;ResourceLoadable&lt;MetaItem&gt;&gt;,
@@ -3419,6 +3446,7 @@
         (<span class="prelude-val">Some</span>(library_item), <span class="kw">_</span>, <span class="kw">_</span>)
             <span class="kw">if </span>marked_video_as_watched
                 || (playback_progressed
+                    &amp;&amp; !playback_failed
                     &amp;&amp; library_item.state.duration &gt; <span class="number">0
                     </span>&amp;&amp; library_item.state.time_offset <span class="kw">as </span>f64
                         &gt; library_item.state.duration <span class="kw">as </span>f64 * CREDITS_THRESHOLD_COEF) =&gt;
