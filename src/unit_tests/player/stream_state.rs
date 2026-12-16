@@ -1,24 +1,29 @@
+use std::{any::Any, sync::Mutex};
+
 use chrono::{DateTime, Utc};
-use futures::future;
+use futures::{channel::oneshot, future};
+use stremio_derive::Model;
 
 use crate::{
-    constants::{META_RESOURCE_NAME, STREAM_RESOURCE_NAME},
+    constants::{META_RESOURCE_NAME, STREAMS_STORAGE_KEY, STREAM_RESOURCE_NAME},
     models::{
         common::{Loadable, ResourceLoadable},
         ctx::Ctx,
         player::{Player, Selected},
     },
     runtime::{
-        msg::{Action, ActionLoad, Internal, Msg},
-        EnvFutureExt, Update, UpdateWithCtx,
+        msg::{Action, ActionLoad, ActionPlayer, Internal, Msg},
+        EnvFutureExt, Runtime, RuntimeAction, Update, UpdateWithCtx,
     },
     types::{
-        addon::{ResourcePath, ResourceRequest},
+        addon::{ResourcePath, ResourceRequest, ResourceResponse},
         player::VideoScale,
         resource::{Stream, StreamBehaviorHints, StreamSource},
-        streams::{StreamItemState, StreamsItem, StreamsItemKey, SubtitleTrack},
+        streams::{
+            AudioTrack, StreamItemState, StreamsBucket, StreamsItem, StreamsItemKey, SubtitleTrack,
+        },
     },
-    unit_tests::{TestEnv, FETCH_HANDLER},
+    unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, STORAGE},
 };
 
 fn stream(source_url: &str, binge_group: Option<&str>) -> Stream {
@@ -200,10 +205,161 @@ fn stream_loaded_preserves_subtitles_when_metadata_omits_the_episode() {
                 request: request(META_RESOURCE_NAME, meta_id),
                 content: Some(Loadable::Ready(meta)),
             },
+            state_saved_before_meta: false,
         }),
     );
 
     assert_eq!(ctx.streams.items[&key].state, Some(state));
+}
+
+#[test]
+fn subtitle_delay_before_metadata_keeps_previous_episode_state() {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+        player: Player,
+    }
+
+    let _guard = TestEnv::reset().unwrap();
+    let meta_id = "tt123456";
+    let video_id = "tt123456:1:2";
+    let meta = serde_json::from_value(serde_json::json!({
+        "id": meta_id,
+        "type": "series",
+        "name": "Test Series",
+        "videos": [
+            { "id": "tt123456:1:1", "season": 1, "episode": 1 },
+            { "id": video_id, "season": 1, "episode": 2 },
+        ],
+    }))
+    .unwrap();
+    let previous_state = StreamItemState {
+        subtitle_track: Some(SubtitleTrack {
+            id: "2".to_owned(),
+            embedded: true,
+            language: Some("eng".to_owned()),
+        }),
+        subtitles_enabled: Some(true),
+        audio_track: Some(AudioTrack {
+            id: "1".to_owned(),
+            language: Some("jpn".to_owned()),
+        }),
+        playback_speed: Some(1.5),
+        player_type: Some("mpv".to_owned()),
+        ..Default::default()
+    };
+    let mut model = TestModel::default();
+    model.ctx.streams.items.insert(
+        StreamsItemKey {
+            meta_id: meta_id.to_owned(),
+            video_id: "tt123456:1:1".to_owned(),
+        },
+        streams_item(
+            stream("https://source_url/1", Some("group")),
+            previous_state.clone(),
+        ),
+    );
+    let (send_meta, pending_meta) = oneshot::channel();
+    let pending_meta = Mutex::new(Some(pending_meta));
+    *FETCH_HANDLER.write().unwrap() = Box::new(move |request| {
+        if request.url != "https://transport_url/meta/series/tt123456.json" {
+            return default_fetch_handler(request);
+        }
+        let pending = pending_meta.lock().unwrap().take().unwrap();
+        async move {
+            Ok(Box::new(ResourceResponse::Meta {
+                meta: pending.await.unwrap(),
+            }) as Box<dyn Any + Send>)
+        }
+        .boxed_env()
+    });
+
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(model, vec![], 1000);
+    let key = StreamsItemKey {
+        meta_id: meta_id.to_owned(),
+        video_id: video_id.to_owned(),
+    };
+    let mut delay_before_metadata = None;
+    TestEnv::run(|| {
+        let dispatch = |action| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action,
+            })
+        };
+        dispatch(Action::Load(ActionLoad::Player(Box::new(Selected {
+            stream: stream("https://source_url/2", Some("group")),
+            stream_request: Some(request(STREAM_RESOURCE_NAME, video_id)),
+            meta_request: Some(request(META_RESOURCE_NAME, meta_id)),
+            subtitles_path: None,
+        }))));
+        dispatch(Action::Player(ActionPlayer::StreamStateChanged {
+            state: StreamItemState {
+                subtitle_delay: Some(750),
+                ..Default::default()
+            },
+        }));
+        delay_before_metadata = runtime
+            .model()
+            .unwrap()
+            .ctx
+            .streams
+            .items
+            .get(&key)
+            .and_then(|item| item.state.as_ref()?.subtitle_delay);
+        send_meta.send(meta).unwrap();
+    });
+
+    let model = runtime.model().unwrap();
+    assert!(model
+        .player
+        .meta_item
+        .as_ref()
+        .unwrap()
+        .content
+        .as_ref()
+        .unwrap()
+        .is_ready());
+    assert_eq!(delay_before_metadata, Some(750));
+    let expected_state = Some(StreamItemState {
+        subtitle_delay: Some(750),
+        ..previous_state
+    });
+    assert_eq!(model.player.stream_state, expected_state);
+    let storage = STORAGE.read().unwrap();
+    let saved: StreamsBucket = serde_json::from_str(&storage[STREAMS_STORAGE_KEY]).unwrap();
+    assert_eq!(saved.items[&key].state, expected_state);
+}
+
+#[test]
+fn stream_state_changed_after_metadata_does_not_recreate_removed_entry() {
+    let _guard = TestEnv::reset().unwrap();
+    let meta = serde_json::from_value(serde_json::json!({
+        "id": "tt123456",
+        "type": "series",
+        "name": "Test Series",
+    }))
+    .unwrap();
+    let mut ctx = Ctx::default();
+
+    <Ctx as Update<TestEnv>>::update(
+        &mut ctx,
+        &Msg::Internal(Internal::StreamStateChanged {
+            state: StreamItemState {
+                subtitle_delay: Some(750),
+                ..Default::default()
+            },
+            stream: stream("https://source_url/1", None),
+            stream_request: request(STREAM_RESOURCE_NAME, "tt123456:1:1"),
+            meta_item: ResourceLoadable {
+                request: request(META_RESOURCE_NAME, "tt123456"),
+                content: Some(Loadable::Ready(meta)),
+            },
+        }),
+    );
+
+    assert!(ctx.streams.items.is_empty());
 }
 
 #[test]

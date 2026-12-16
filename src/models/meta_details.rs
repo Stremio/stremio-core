@@ -615,6 +615,7 @@ fn external_player_stream_opened(
                 stream: stream.to_owned(),
                 stream_request: Some(stream_request),
                 meta_item: meta_item.to_owned(),
+                state_saved_before_meta: false,
             }))
             .unchanged()
         }
