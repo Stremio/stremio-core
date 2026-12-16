@@ -3,22 +3,18 @@ use crate::{
     models::ctx::Ctx,
     runtime::{
         msg::{Action, ActionCtx},
-        Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
+        EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
     },
     types::{
         api::{APIResult, SuccessResponse},
-        content_settings::ContentSettingsBucket,
-        events::DismissedEventsBucket,
         library::LibraryBucket,
-        notifications::NotificationsBucket,
-        profile::{Auth, AuthKey, GDPRConsent, Password, Profile, User},
-        search_history::SearchHistoryBucket,
-        server_urls::ServerUrlsBucket,
-        stream_presets::StreamPresetsBucket,
-        streams::StreamsBucket,
+        profile::{Password, Profile},
         True,
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE},
+    unit_tests::{
+        auth_fixture, ctx_fixture, default_fetch_handler, Request, TestEnv, FETCH_HANDLER,
+        REQUESTS, STORAGE,
+    },
 };
 use futures::future;
 use std::any::Any;
@@ -51,27 +47,7 @@ fn actionctx_delete_account() {
     }
 
     let profile = Profile {
-        auth: Some(Auth {
-            key: AuthKey("auth_key".to_owned()),
-            user: User {
-                id: "user_id".into(),
-                email: "user_email".to_owned(),
-                fb_id: None,
-                apple_id: None,
-                avatar: None,
-                last_modified: TestEnv::now(),
-                date_registered: TestEnv::now(),
-                trakt: None,
-                premium_expire: None,
-                gdpr_consent: GDPRConsent {
-                    tos: true,
-                    privacy: true,
-                    marketing: true,
-                    from: Some("tests".to_owned()),
-                },
-                ..Default::default()
-            },
-        }),
+        auth: Some(auth_fixture()),
         ..Default::default()
     };
 
@@ -85,17 +61,7 @@ fn actionctx_delete_account() {
 
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                profile,
-                LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(profile, LibraryBucket::default()),
         },
         vec![],
         1000,

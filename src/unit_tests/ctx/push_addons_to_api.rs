@@ -1,24 +1,17 @@
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
-use crate::runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
-use crate::types::addon::{Descriptor, Manifest};
+use crate::runtime::{EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
 use crate::types::api::{APIResult, SuccessResponse};
-use crate::types::content_settings::ContentSettingsBucket;
-use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
-use crate::types::notifications::NotificationsBucket;
-use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
+use crate::types::profile::Profile;
 use crate::types::True;
-use crate::unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS};
+use crate::unit_tests::{
+    addon_fixture, auth_fixture, ctx_fixture, default_fetch_handler, Request, TestEnv,
+    FETCH_HANDLER, REQUESTS,
+};
 use futures::future;
-use semver::Version;
 use std::any::Any;
 use stremio_derive::Model;
-use url::Url;
 
 #[test]
 fn actionctx_pushaddonstoapi() {
@@ -30,37 +23,12 @@ fn actionctx_pushaddonstoapi() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
-                    addons: vec![Descriptor {
-                        manifest: Manifest {
-                            id: "id".into(),
-                            version: Version::new(0, 0, 1),
-                            name: "name".to_owned(),
-                            contact_email: None,
-                            description: None,
-                            logo: None,
-                            background: None,
-                            types: vec![],
-                            resources: vec![],
-                            id_prefixes: None,
-                            catalogs: vec![],
-                            addon_catalogs: vec![],
-                            behavior_hints: Default::default(),
-                        },
-                        transport_url: Url::parse("https://transport_url").unwrap(),
-                        flags: Default::default(),
-                    }],
+                    addons: vec![addon_fixture("https://transport_url")],
                     ..Default::default()
                 },
                 LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],
@@ -104,58 +72,13 @@ fn actionctx_pushaddonstoapi_with_user() {
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
-                    auth: Some(Auth {
-                        key: AuthKey("auth_key".to_owned()),
-                        user: User {
-                            id: "user_id".into(),
-                            email: "user_email".to_owned(),
-                            fb_id: None,
-                            apple_id: None,
-                            avatar: None,
-                            last_modified: TestEnv::now(),
-                            date_registered: TestEnv::now(),
-                            trakt: None,
-                            premium_expire: None,
-                            gdpr_consent: GDPRConsent {
-                                tos: true,
-                                privacy: true,
-                                marketing: true,
-                                from: Some("tests".to_owned()),
-                            },
-                            ..Default::default()
-                        },
-                    }),
-                    addons: vec![Descriptor {
-                        manifest: Manifest {
-                            id: "id".into(),
-                            version: Version::new(0, 0, 1),
-                            name: "name".to_owned(),
-                            contact_email: None,
-                            description: None,
-                            logo: None,
-                            background: None,
-                            types: vec![],
-                            resources: vec![],
-                            id_prefixes: None,
-                            catalogs: vec![],
-                            addon_catalogs: vec![],
-                            behavior_hints: Default::default(),
-                        },
-                        transport_url: Url::parse("https://transport_url").unwrap(),
-                        flags: Default::default(),
-                    }],
+                    auth: Some(auth_fixture()),
+                    addons: vec![addon_fixture("https://transport_url")],
                     ..Default::default()
                 },
                 LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],

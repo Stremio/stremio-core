@@ -11,12 +11,10 @@ use crate::{
         Env, Runtime, RuntimeAction,
     },
     types::{
-        addon::ExtraValue, content_settings::ContentSettingsBucket, events::DismissedEventsBucket,
-        library::LibraryBucket, notifications::NotificationsBucket, profile::Profile,
-        search_history::SearchHistoryBucket, server_urls::ServerUrlsBucket,
-        stream_presets::StreamPresetsBucket, streams::StreamsBucket,
+        addon::ExtraValue, library::LibraryBucket, profile::Profile,
+        search_history::SearchHistoryBucket,
     },
-    unit_tests::{TestEnv, STORAGE},
+    unit_tests::{ctx_fixture, TestEnv, STORAGE},
 };
 
 #[test]
@@ -30,17 +28,7 @@ fn test_search_history_update() {
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
 
     let catalogs_with_extra = CatalogsWithExtra::default();
 
@@ -106,17 +94,7 @@ fn test_search_history_clear_items() {
 
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
 
     let catalogs_with_extra = CatalogsWithExtra::default();
 
