@@ -38,6 +38,7 @@ fn create_video(episode: u32) -> Video {
         series_info: Some(SeriesInfo { season: 1, episode }),
         epg_info: None,
         trailer_streams: vec![],
+        rating: None,
     }
 }
 

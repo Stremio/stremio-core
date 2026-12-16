@@ -22,6 +22,7 @@ fn video_deep_links() {
         series_info: None,
         epg_info: None,
         trailer_streams: vec![],
+        rating: None,
     };
     let request = ResourceRequest {
         base: Url::from_str("http://domain.root").unwrap(),
