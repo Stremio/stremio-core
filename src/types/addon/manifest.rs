@@ -429,6 +429,7 @@ impl ManifestExtra {
 pub struct ExtraProp {
     pub name: String,
     #[serde(default)]
+    #[serde_as(deserialize_as = "BoolOrString")]
     pub is_required: bool,
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
@@ -436,6 +437,7 @@ pub struct ExtraProp {
 
     /// The maximum options that should be passed for this addon extra property.
     #[serde(default)]
+    #[serde_as(deserialize_as = "NumberOrString")]
     pub options_limit: OptionsLimit,
 }
 
@@ -479,6 +481,62 @@ pub struct OptionsLimit(pub usize);
 impl Default for OptionsLimit {
     fn default() -> OptionsLimit {
         OptionsLimit(1)
+    }
+}
+
+struct NumberOrString;
+
+impl<'de> DeserializeAs<'de, OptionsLimit> for NumberOrString {
+    fn deserialize_as<D>(deserializer: D) -> Result<OptionsLimit, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct NumberOrStringVisitor;
+
+        impl<'de> Visitor<'de> for NumberOrStringVisitor {
+            type Value = OptionsLimit;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a non-negative integer or a string of one")
+            }
+
+            fn visit_newtype_struct<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+            where
+                D: Deserializer<'de>,
+            {
+                deserializer.deserialize_any(self)
+            }
+
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                usize::try_from(value)
+                    .map(OptionsLimit)
+                    .map_err(|_| E::invalid_value(Unexpected::Unsigned(value), &self))
+            }
+
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                usize::try_from(value)
+                    .map(OptionsLimit)
+                    .map_err(|_| E::invalid_value(Unexpected::Signed(value), &self))
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                value
+                    .parse()
+                    .map(OptionsLimit)
+                    .map_err(|_| E::invalid_value(Unexpected::Str(value), &self))
+            }
+        }
+
+        deserializer.deserialize_any(NumberOrStringVisitor)
     }
 }
 
