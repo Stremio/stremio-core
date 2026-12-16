@@ -439,6 +439,32 @@ pub struct Video {
     pub epg_info: Option<VideoEpgInfo>,
     #[serde(default)]
     pub trailer_streams: Vec<Stream>,
+    /// The video's rating, e.g. `"8.7"` for an episode, as sent by the addon.
+    ///
+    /// Accepts a string or a number. Absent, zero (`"0"` marks an unrated
+    /// episode in Cinemeta) and malformed values deserialize to `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde_as(deserialize_as = "DefaultOnError<VideoRating>")]
+    pub rating: Option<String>,
+}
+
+/// Deserializes [`Video::rating`], keeping only values that parse to a positive number.
+struct VideoRating;
+
+impl<'de> DeserializeAs<'de, Option<String>> for VideoRating {
+    fn deserialize_as<D>(deserializer: D) -> Result<Option<String>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let rating = <Option<NumberAsString>>::deserialize_as(deserializer)?;
+        Ok(rating
+            .map(|rating| rating.trim().to_owned())
+            .filter(|rating| {
+                rating
+                    .parse::<f64>()
+                    .is_ok_and(|value| value.is_finite() && value > 0.0)
+            }))
+    }
 }
 
 impl Video {

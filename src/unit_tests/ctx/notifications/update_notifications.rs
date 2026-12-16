@@ -292,6 +292,7 @@ fn test_pull_notifications_and_play_in_player() {
                 }),
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
             Video {
                 id: "tt1:1:5".to_owned(),
@@ -306,6 +307,7 @@ fn test_pull_notifications_and_play_in_player() {
                 }),
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
             Video {
                 id: "tt1:1:6".to_owned(),
@@ -320,6 +322,7 @@ fn test_pull_notifications_and_play_in_player() {
                 }),
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
             Video {
                 id: "tt1:1:7".to_owned(),
@@ -334,6 +337,7 @@ fn test_pull_notifications_and_play_in_player() {
                 }),
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
         ],
     });
