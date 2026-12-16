@@ -621,7 +621,9 @@
 <a href="#620" id="620">620</a>
 <a href="#621" id="621">621</a>
 <a href="#622" id="622">622</a>
-<a href="#623" id="623">623</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#623" id="623">623</a>
+<a href="#624" id="624">624</a>
+<a href="#625" id="625">625</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 
 <span class="kw">use </span><span class="kw">crate</span>::constants::{API_URL, LINK_API_URL};
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::Descriptor;
@@ -839,8 +841,10 @@
 #[serde(rename_all = <span class="string">"camelCase"</span>)]
 </span><span class="kw">pub struct </span>SeekLog {
     <span class="doccomment">/// in milliseconds
+    </span><span class="attr">#[serde(rename = <span class="string">"seekFrom"</span>)]
     </span><span class="kw">pub </span>from: u64,
     <span class="doccomment">/// in milliseconds
+    </span><span class="attr">#[serde(rename = <span class="string">"seekTo"</span>)]
     </span><span class="kw">pub </span>to: u64,
 }
 

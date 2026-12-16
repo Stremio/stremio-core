@@ -2047,7 +2047,18 @@
 <a href="#2046" id="2046">2046</a>
 <a href="#2047" id="2047">2047</a>
 <a href="#2048" id="2048">2048</a>
-<a href="#2049" id="2049">2049</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
+<a href="#2049" id="2049">2049</a>
+<a href="#2050" id="2050">2050</a>
+<a href="#2051" id="2051">2051</a>
+<a href="#2052" id="2052">2052</a>
+<a href="#2053" id="2053">2053</a>
+<a href="#2054" id="2054">2054</a>
+<a href="#2055" id="2055">2055</a>
+<a href="#2056" id="2056">2056</a>
+<a href="#2057" id="2057">2057</a>
+<a href="#2058" id="2058">2058</a>
+<a href="#2059" id="2059">2059</a>
+<a href="#2060" id="2060">2060</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
 
 <span class="kw">use </span>base64::Engine;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -2212,6 +2223,15 @@
     <span class="kw">fn </span>update(<span class="kw-2">&amp;mut </span><span class="self">self</span>, msg: <span class="kw-2">&amp;</span>Msg, ctx: <span class="kw-2">&amp;</span>Ctx) -&gt; Effects {
         <span class="kw">let </span>effects = <span class="kw">match </span>msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) =&gt; {
+                <span class="kw">let </span>seek_history_effects = seek_update::&lt;E&gt;(
+                    <span class="self">self</span>.selected.as_ref(),
+                    <span class="self">self</span>.video_params.as_ref(),
+                    <span class="self">self</span>.series_info.as_ref(),
+                    <span class="self">self</span>.library_item.as_ref(),
+                    <span class="kw-2">&amp;mut </span><span class="self">self</span>.seek_history,
+                    <span class="prelude-val">None</span>,
+                    <span class="kw-2">&amp;</span>ctx.profile,
+                );
                 <span class="kw">let </span>same_video = <span class="self">self</span>.selected.as_ref().is_some_and(|previous| {
                     previous
                         .meta_request
@@ -2419,6 +2439,7 @@
                 }
                 trakt_event_effects
                     .join(stop_event_effects)
+                    .join(seek_history_effects)
                     .join(item_state_update_effects)
                     .join(selected_effects)
                     .join(meta_item_effects)
@@ -2905,7 +2926,8 @@
                     <span class="comment">// use the current LibraryItem time offset as the outro time.
                     </span><span class="self">self</span>.library_item
                         .as_ref()
-                        .map(|library_item| library_item.state.time_offset),
+                        .map(|library_item| library_item.state.time_offset)
+                        .filter(|<span class="kw">_</span>| !<span class="self">self</span>.ended),
                     <span class="kw-2">&amp;</span>ctx.profile,
                 );
 
@@ -3765,7 +3787,7 @@
             <span class="kw">let </span>premium = auth
                 .user
                 .premium_expire
-                .filter(|premium_expire| premium_expire &gt; <span class="kw-2">&amp;</span>Utc::now());
+                .filter(|premium_expire| premium_expire &gt; <span class="kw-2">&amp;</span>E::now());
 
             <span class="comment">// only if user is not premium
             </span>premium.is_none()

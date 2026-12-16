@@ -173,7 +173,8 @@
 <a href="#172" id="172">172</a>
 <a href="#173" id="173">173</a>
 <a href="#174" id="174">174</a>
-<a href="#175" id="175">175</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::OFFICIAL_ADDONS;
+<a href="#175" id="175">175</a>
+<a href="#176" id="176">176</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::OFFICIAL_ADDONS;
 <span class="kw">use </span><span class="kw">crate</span>::runtime::Env;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::Descriptor;
 <span class="kw">use </span><span class="kw">crate</span>::types::profile::{Auth, AuthKey, Settings, UserFeatures};
@@ -298,6 +299,7 @@
             frame_rate_matching_strategy: device.frame_rate_matching_strategy,
             audio_passthrough: device.audio_passthrough,
             surround_sound: device.surround_sound,
+            audio_device_delays: device.audio_device_delays,
             streaming_server_warning_dismissed: device.streaming_server_warning_dismissed,
             send_crash_reports: device.send_crash_reports,
             esc_exit_fullscreen: device.esc_exit_fullscreen,

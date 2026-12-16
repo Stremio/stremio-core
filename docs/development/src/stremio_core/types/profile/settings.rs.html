@@ -172,7 +172,15 @@
 <a href="#171" id="171">171</a>
 <a href="#172" id="172">172</a>
 <a href="#173" id="173">173</a>
-<a href="#174" id="174">174</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
+<a href="#174" id="174">174</a>
+<a href="#175" id="175">175</a>
+<a href="#176" id="176">176</a>
+<a href="#177" id="177">177</a>
+<a href="#178" id="178">178</a>
+<a href="#179" id="179">179</a>
+<a href="#180" id="180">180</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::BTreeMap;
+
+<span class="kw">use </span><span class="kw">crate</span>::constants::STREAMING_SERVER_URL;
 <span class="kw">use </span><span class="kw">crate</span>::types::addon::ResourceRequest;
 <span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>serde::{Deserialize, Serialize};
@@ -244,6 +252,9 @@
     <span class="doccomment">/// Show torrent statistics on the player while loading
     </span><span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>player_loading_statistics: bool,
+    <span class="doccomment">/// Audio delay in milliseconds per output device name
+    </span><span class="attr">#[serde(default)]
+    </span><span class="kw">pub </span>audio_device_delays: BTreeMap&lt;String, i64&gt;,
 }
 
 <span class="attr">#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -343,6 +354,7 @@
             subtitles_hide_other_langs: <span class="bool-val">false</span>,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: <span class="bool-val">false</span>,
+            audio_device_delays: BTreeMap::new(),
         }
     }
 }
