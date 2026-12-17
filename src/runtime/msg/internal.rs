@@ -191,6 +191,7 @@ pub enum Internal {
     DownloadsAddResult(String, Result<(), EnvError>),
     DownloadsSeasonAddResult(Result<(Vec<String>, usize), EnvError>),
     DownloadsUpdateResult(String, Result<(), EnvError>),
+    DownloadsRemoveResult(String, Result<(), EnvError>),
     /// Dispatched when downloads change with a flag if the finished downloads changed.
     DownloadsChanged(bool),
     /// Result for fetching resource from addons.

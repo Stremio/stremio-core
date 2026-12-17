@@ -99,8 +99,7 @@ pub fn update_downloads<E: Env + 'static>(
                         .unchanged()
                 }
                 ActionDownloads::Remove(id) => {
-                    Effects::one(update_download::<E>(server_url, ipc_key, "remove", id))
-                        .unchanged()
+                    Effects::one(remove_download::<E>(server_url, ipc_key, id)).unchanged()
                 }
             }
         }
@@ -166,6 +165,18 @@ pub fn update_downloads<E: Env + 'static>(
         }
         Msg::Internal(Internal::DownloadsUpdateResult(..)) => {
             refresh_effects::<E>(downloads, server_url)
+        }
+        Msg::Internal(Internal::DownloadsRemoveResult(id, result)) => {
+            let event = Event::DownloadRemoved { id: id.to_owned() };
+            let event_effects = match result {
+                Ok(_) => Effects::msg(Msg::Event(event)).unchanged(),
+                Err(error) => Effects::msg(Msg::Event(Event::Error {
+                    error: CtxError::Env(error.to_owned()),
+                    source: Box::new(event),
+                }))
+                .unchanged(),
+            };
+            event_effects.join(refresh_effects::<E>(downloads, server_url))
         }
         _ => Effects::none().unchanged(),
     }
@@ -270,6 +281,24 @@ fn update_download<E: Env + 'static>(
     route: &str,
     id: &str,
 ) -> Effect {
+    download_request::<E>(server_url, ipc_key, route, id, |id, result| {
+        Msg::Internal(Internal::DownloadsUpdateResult(id, result))
+    })
+}
+
+fn remove_download<E: Env + 'static>(server_url: &Url, ipc_key: &str, id: &str) -> Effect {
+    download_request::<E>(server_url, ipc_key, "remove", id, |id, result| {
+        Msg::Internal(Internal::DownloadsRemoveResult(id, result))
+    })
+}
+
+fn download_request<E: Env + 'static>(
+    server_url: &Url,
+    ipc_key: &str,
+    route: &str,
+    id: &str,
+    to_msg: fn(String, Result<(), EnvError>) -> Msg,
+) -> Effect {
     let url = downloader_url(server_url, ipc_key, route, &[("id", id)]);
     let request = Request::get(url.as_str())
         .body(())
@@ -277,9 +306,7 @@ fn update_download<E: Env + 'static>(
     let id = id.to_owned();
     EffectFuture::Concurrent(
         E::fetch::<_, serde_json::Value>(request)
-            .map(move |result| {
-                Msg::Internal(Internal::DownloadsUpdateResult(id, result.map(|_| ())))
-            })
+            .map(move |result| to_msg(id, result.map(|_| ())))
             .boxed_env(),
     )
     .into()

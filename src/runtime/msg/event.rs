@@ -164,6 +164,9 @@ pub enum Event {
         download_ids: Vec<String>,
         skipped: usize,
     },
+    DownloadRemoved {
+        id: String,
+    },
     StoppedCasting {
         device: String,
     },
