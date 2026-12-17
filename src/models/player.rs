@@ -1550,6 +1550,7 @@ fn next_video_update<E: Env + 'static>(player: &mut Player, ctx: &Ctx) -> Effect
         .and_then(|meta_request| {
             ctx.downloads.streams_item(
                 &ctx.profile.settings.streaming_server_url,
+                &ctx.profile.uid(),
                 &meta_request.path.id,
                 &video.id,
             )
