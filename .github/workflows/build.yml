@@ -136,15 +136,44 @@ jobs:
         run: mv ./*.tgz ./build/${{ github.ref_name }}/dev
         
       - name: Deploy gh-pages
-        if: ${{ ! startsWith(github.ref, 'refs/pull/')  &&  github.actor != 'dependabot[bot]' }}
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          # the build directory already contains the `github.ref_name` as subfolder(s)
-          publish_dir: ./stremio-core-web/build
-          # in stremio, we use `feat/features-name` or `fix/this-bug`
-          # so we need a recursive creation of the destination dir!
-          destination_dir: ./stremio-core-web/
-          # otherwise it clears all existing files and folders in stremio-core-web subdir in gh-pages.
-          keep_files: true
-          allow_empty_commit: true
+        if: ${{ ! startsWith(github.ref, 'refs/pull/') && github.actor != 'dependabot[bot]' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          SRC_DIR="$GITHUB_WORKSPACE/stremio-core-web/build/${REF_NAME}"
+          WORK_DIR="$(mktemp -d "${RUNNER_TEMP}/gh-pages.XXXXXX")"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git_auth() {
+            git -c credential.helper= -c "http.https://github.com/.extraheader=${AUTH_HEADER}" "$@"
+          }
+
+          git_auth clone --depth=1 --single-branch --branch gh-pages --filter=blob:none --no-checkout \
+            "https://github.com/${GITHUB_REPOSITORY}.git" "$WORK_DIR"
+          cd "$WORK_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git sparse-checkout init --cone
+          git sparse-checkout set "stremio-core-web/${REF_NAME}"
+
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if [ "$attempt" -gt 1 ]; then
+              sleep $(( (RANDOM % 3) + attempt ))
+              git_auth fetch --depth=1 --filter=blob:none origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+            fi
+            git_auth checkout -f -B gh-pages origin/gh-pages
+            mkdir -p "stremio-core-web/${REF_NAME}"
+            cp -a "${SRC_DIR}/." "stremio-core-web/${REF_NAME}/"
+            git add -- "stremio-core-web/${REF_NAME}"
+            if git diff --cached --quiet; then
+              exit 0
+            fi
+            git commit -m "deploy: ${GITHUB_SHA}"
+            if git_auth push origin gh-pages; then
+              exit 0
+            fi
+          done
+          exit 1
