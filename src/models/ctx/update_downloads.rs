@@ -16,6 +16,7 @@ use crate::{
     },
     types::{
         addon::{AggrRequest, Descriptor, ExtraExt, ResourcePath, ResourceRequest},
+        api::SuccessResponse,
         downloads::{
             downloader_url, AddDownloadAsset, AddDownloadRequest, Download, DownloadOwner,
             DownloadPackage, DownloadStatus, DownloadsIndex, DownloadsResponse,
@@ -305,7 +306,7 @@ fn download_request<E: Env + 'static>(
         .expect("request builder failed");
     let id = id.to_owned();
     EffectFuture::Concurrent(
-        E::fetch::<_, serde_json::Value>(request)
+        E::fetch::<_, SuccessResponse>(request)
             .map(move |result| to_msg(id, result.map(|_| ())))
             .boxed_env(),
     )
