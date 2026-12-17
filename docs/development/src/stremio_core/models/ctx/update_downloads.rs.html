@@ -664,7 +664,8 @@
 <a href="#663" id="663">663</a>
 <a href="#664" id="664">664</a>
 <a href="#665" id="665">665</a>
-<a href="#666" id="666">666</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
+<a href="#666" id="666">666</a>
+<a href="#667" id="667">667</a></pre></div><pre class="rust"><code><span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, FutureExt};
 <span class="kw">use </span>http::Request;
 <span class="kw">use </span>itertools::Itertools;
@@ -682,6 +683,7 @@
     },
     types::{
         addon::{AggrRequest, Descriptor, ExtraExt, ResourcePath, ResourceRequest},
+        api::SuccessResponse,
         downloads::{
             downloader_url, AddDownloadAsset, AddDownloadRequest, Download, DownloadOwner,
             DownloadPackage, DownloadStatus, DownloadsIndex, DownloadsResponse,
@@ -971,7 +973,7 @@
         .expect(<span class="string">"request builder failed"</span>);
     <span class="kw">let </span>id = id.to_owned();
     EffectFuture::Concurrent(
-        E::fetch::&lt;<span class="kw">_</span>, serde_json::Value&gt;(request)
+        E::fetch::&lt;<span class="kw">_</span>, SuccessResponse&gt;(request)
             .map(<span class="kw">move </span>|result| to_msg(id, result.map(|<span class="kw">_</span>| ())))
             .boxed_env(),
     )
