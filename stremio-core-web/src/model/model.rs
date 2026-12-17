@@ -16,6 +16,7 @@ use stremio_core::{
         continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
         data_export::DataExport,
+        downloads::Downloads,
         installed_addons_with_filters::InstalledAddonsWithFilters,
         library_with_filters::{ContinueWatchingFilter, LibraryWithFilters, NotRemovedFilter},
         link::Link,
@@ -67,6 +68,7 @@ pub struct WebModel {
     pub streaming_server: StreamingServer,
     pub player: Player,
     pub profiles_manager: ProfilesManager,
+    pub downloads: Downloads,
 }
 
 impl WebModel {
@@ -134,6 +136,7 @@ impl WebModel {
                 ..Default::default()
             },
             profiles_manager,
+            downloads: Default::default(),
         };
         (
             model,
@@ -226,6 +229,11 @@ impl WebModel {
                 serialize_player::<WebEnv>(&self.player, &self.ctx, &self.streaming_server)
             }
             WebModelField::ProfilesManager => serialize_profiles_manager(&self.profiles_manager),
+            WebModelField::Downloads => serialize_downloads(
+                &self.downloads,
+                &self.ctx,
+                self.streaming_server.base_url.as_ref(),
+            ),
         }
     }
 }

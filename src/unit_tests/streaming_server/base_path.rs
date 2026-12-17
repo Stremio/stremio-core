@@ -1,4 +1,9 @@
-use std::{any::Any, collections::HashMap, str::FromStr};
+use std::{
+    any::Any,
+    collections::HashMap,
+    str::FromStr,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use futures::future;
 use http::Request as HttpRequest;
@@ -19,6 +24,7 @@ use crate::{
     },
     types::{
         api::SuccessResponse,
+        downloads::DownloadsResponse,
         profile::{Auth, AuthKey, Profile, Settings, User, UserFeatures},
         resource::{ArchiveUrl, Stream, StreamBehaviorHints, StreamProxyHeaders, StreamSource},
         streaming_server::{
@@ -202,7 +208,10 @@ fn streaming_server_model_requests_keep_base_path() {
         streaming_server: StreamingServer,
     }
 
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+    fn fetch_handler(
+        request: Request,
+        get_all_calls: &AtomicUsize,
+    ) -> TryEnvFuture<Box<dyn Any + Send>> {
         match (request.method.as_str(), request.url.as_str()) {
             ("GET", "https://host/stremio/settings") => future::ok(Box::new(SettingsResponse {
                 base_url: Url::parse("https://host/stremio").unwrap(),
@@ -240,8 +249,13 @@ fn streaming_server_model_requests_keep_base_path() {
                 future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
             }
             ("GET", "https://host/stremio/ipc-key/downloader/getAll") => {
-                future::ok(Box::new(vec![sample_download_info()]) as Box<dyn Any + Send>)
-                    .boxed_env()
+                if get_all_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>)
+                        .boxed_env()
+                } else {
+                    future::ok(Box::new(vec![sample_download_info()]) as Box<dyn Any + Send>)
+                        .boxed_env()
+                }
             }
             (
                 "GET",
@@ -262,7 +276,9 @@ fn streaming_server_model_requests_keep_base_path() {
     let _env_mutex = TestEnv::reset().unwrap();
 
     for raw in BASE_URLS {
-        *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+        let get_all_calls = AtomicUsize::new(0);
+        *FETCH_HANDLER.write().unwrap() =
+            Box::new(move |request| fetch_handler(request, &get_all_calls));
         REQUESTS.write().unwrap().clear();
 
         let mut profile = Profile {
