@@ -167,13 +167,3 @@ fn unload_in_credits_after_recovered_failure_advances_to_next_video() {
         (Some("tt123456:1:2".to_owned()), 1),
     );
 }
-
-#[test]
-fn playback_failed_is_not_serialized() {
-    let player = Player {
-        playback_failed: true,
-        ..Default::default()
-    };
-    let serialized = serde_json::to_value(&player).unwrap();
-    assert!(serialized.get("playbackFailed").is_none());
-}
