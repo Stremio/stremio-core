@@ -1094,6 +1094,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         &mut self.library_item,
                         self.next_video.as_ref(),
                         &self.selected,
+                        self.stream.as_ref().is_some_and(Loadable::is_ready),
                     );
                     let watched_effects = watched_update(
                         &mut self.watched,

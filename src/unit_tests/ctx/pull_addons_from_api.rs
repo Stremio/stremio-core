@@ -610,7 +610,7 @@ fn actionctx_pulladdonsfromapi_deduplicates_addons() {
     ];
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
                     auth: Some(Auth {
                         key: AuthKey("auth_key".to_owned()),
@@ -636,13 +636,6 @@ fn actionctx_pulladdonsfromapi_deduplicates_addons() {
                     ..Default::default()
                 },
                 LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],
