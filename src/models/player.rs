@@ -138,6 +138,7 @@ pub struct Player {
     pub playback_started: bool,
     #[serde(skip_serializing)]
     pub playback_progressed: bool,
+    #[serde(skip_serializing)]
     pub playback_failed: bool,
     #[serde(skip_serializing)]
     pub ended: bool,
