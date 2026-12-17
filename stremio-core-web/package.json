@@ -1,6 +1,6 @@
 {
     "name": "@stremio/stremio-core-web",
-    "version": "0.71.1",
+    "version": "0.71.2",
     "description": "Bridge between stremio-core and stremio-web",
     "author": "Smart Code OOD",
     "main": "dist/modern/stremio_core_web.js",
