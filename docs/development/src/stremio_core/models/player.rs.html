@@ -2164,7 +2164,8 @@
 <a href="#2163" id="2163">2163</a>
 <a href="#2164" id="2164">2164</a>
 <a href="#2165" id="2165">2165</a>
-<a href="#2166" id="2166">2166</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
+<a href="#2166" id="2166">2166</a>
+<a href="#2167" id="2167">2167</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::marker::PhantomData;
 
 <span class="kw">use </span>base64::Engine;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
@@ -2304,7 +2305,8 @@
     </span><span class="kw">pub </span>playback_started: bool,
     <span class="attr">#[serde(skip_serializing)]
     </span><span class="kw">pub </span>playback_progressed: bool,
-    <span class="kw">pub </span>playback_failed: bool,
+    <span class="attr">#[serde(skip_serializing)]
+    </span><span class="kw">pub </span>playback_failed: bool,
     <span class="attr">#[serde(skip_serializing)]
     </span><span class="kw">pub </span>ended: bool,
     <span class="doccomment">/// Whether the selected video has been manually marked as watched
