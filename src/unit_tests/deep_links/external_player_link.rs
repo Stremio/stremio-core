@@ -375,6 +375,39 @@ fn external_player_link_with_infuse_without_filename() {
 }
 
 #[test]
+fn external_player_link_with_movento() {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: Url::from_str("http://example.com/stream").unwrap(),
+        },
+        name: Some("1080p".to_string()),
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: StreamBehaviorHints {
+            filename: Some("Movie.mkv".to_string()),
+            ..Default::default()
+        },
+    };
+    let settings = Settings {
+        player_type: Some("movento".to_string()),
+        ..Default::default()
+    };
+    let x_callback = "movento://x-callback-url/play?x-success=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D1&x-error=stremio%3A%2F%2F%2Fplayer%3FexternalPlayerSuccess%3D0&url=http%3A%2F%2Fexample.com%2Fstream&filename=Movie.mkv";
+
+    assert_eq!(
+        ExternalPlayerLink::from((&stream, None, &settings)).open_player,
+        Some(crate::deep_links::OpenPlayerLink {
+            ios: Some(x_callback.to_owned()),
+            macos: Some(x_callback.to_owned()),
+            tvos: Some(x_callback.to_owned()),
+            android: Some("intent://example.com/stream#Intent;package=com.apexsolutionslab.movento;type=video;scheme=https;end".to_owned()),
+            ..Default::default()
+        })
+    );
+}
+
+#[test]
 fn external_player_link_and_callback_with_vidhub() {
     let stream = Stream {
         source: StreamSource::Url {

@@ -201,6 +201,33 @@ fn stream_deep_links_infuse_callback_returns_to_selected_item() {
             ..Default::default()
         })
     );
+    let settings = Settings {
+        player_type: Some("movento".into()),
+        ..settings.clone()
+    };
+    let open_player = StreamDeepLinks::from((
+        &stream,
+        &stream_request,
+        &meta_request,
+        streaming_server_url.as_ref(),
+        &settings,
+    ))
+    .external_player
+    .open_player
+    .unwrap();
+    let ios = open_player.ios.as_deref().unwrap();
+
+    assert!(ios.starts_with("movento://x-callback-url/play?"));
+    assert_eq!(
+        query_param(ios, "x-success"),
+        "stremio:///detail/series/tt123/tt123%3A1%3A2"
+    );
+    assert_eq!(open_player.macos.as_deref(), Some(ios));
+    assert_eq!(open_player.tvos.as_deref(), Some(ios));
+    assert_eq!(
+        open_player.android.as_deref(),
+        Some("intent://domain.root/some/path#Intent;package=com.apexsolutionslab.movento;type=video;scheme=https;end")
+    );
 }
 
 #[test]

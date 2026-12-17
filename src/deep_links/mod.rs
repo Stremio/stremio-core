@@ -113,11 +113,18 @@ fn x_callback_open_player(
         url.push_str(&format!("&filename={filename_encoded}"));
     }
     let is_infuse = player_type == "infuse";
+    let is_movento = player_type == "movento";
     OpenPlayerLink {
-        ios: is_infuse.then(|| url.clone()),
-        macos: is_infuse.then(|| url.clone()),
+        ios: (is_infuse || is_movento).then(|| url.clone()),
+        macos: (is_infuse || is_movento).then(|| url.clone()),
         visionos: is_infuse.then(|| url.clone()),
         tvos: Some(url),
+        android: is_movento.then(|| {
+            format!(
+                "{}#Intent;package=com.apexsolutionslab.movento;type=video;scheme=https;end",
+                replace_http_scheme(streaming_url, "intent://"),
+            )
+        }),
         ..Default::default()
     }
 }
@@ -206,7 +213,7 @@ impl From<(&Stream<ConvertedStreamSource>, Option<&Url>, &Settings)> for Externa
                         visionos: Some(replace_http_scheme(url.as_str(), "outplayer://")),
                         ..Default::default()
                     }),
-                    "infuse" | "nativeplayer" => Some(x_callback_open_player(
+                    "infuse" | "movento" | "nativeplayer" => Some(x_callback_open_player(
                         player_type,
                         url.as_str(),
                         "stremio:///player?externalPlayerSuccess=1",
@@ -351,7 +358,7 @@ impl From<(&LibraryItem, Option<&StreamsItem>, Option<&Url>, &Settings)> for Lib
             external_player: streams_item.map(|item| {
                 let mut external_player =
                     ExternalPlayerLink::from((&item.stream, streaming_server_url, settings));
-                if let Some(player_type @ ("infuse" | "nativeplayer")) =
+                if let Some(player_type @ ("infuse" | "movento" | "nativeplayer")) =
                     settings.player_type.as_deref()
                 {
                     if let Some(streaming) = external_player.streaming.as_deref() {
@@ -679,7 +686,9 @@ impl
     ) -> Self {
         let mut external_player =
             ExternalPlayerLink::from((stream, streaming_server_url, settings));
-        if let Some(player_type @ ("infuse" | "nativeplayer")) = settings.player_type.as_deref() {
+        if let Some(player_type @ ("infuse" | "movento" | "nativeplayer")) =
+            settings.player_type.as_deref()
+        {
             if let Some(streaming) = external_player.streaming.as_deref() {
                 let position = library_item
                     .filter(|item| item.state.video_id.as_ref() == Some(&stream_request.path.id))
