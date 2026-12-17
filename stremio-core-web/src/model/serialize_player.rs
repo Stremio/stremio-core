@@ -13,6 +13,7 @@ use stremio_core::models::player::Player;
 use stremio_core::models::streaming_server::StreamingServer;
 use stremio_core::types::{
     addon::{ResourcePath, ResourceRequest},
+    resource::{MetaItemPreview, Video},
     streams::StreamItemState,
 };
 
@@ -56,7 +57,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct Video<'a> {
         #[serde(flatten)]
-        pub video: &'a stremio_core::types::resource::Video,
+        pub video: Cow<'a, stremio_core::types::resource::Video>,
         pub upcoming: bool,
         pub watched: bool,
         pub progress: Option<f64>,
@@ -67,7 +68,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct MetaItem<'a> {
         #[serde(flatten)]
-        pub preview: &'a stremio_core::types::resource::MetaItemPreview,
+        pub preview: Cow<'a, stremio_core::types::resource::MetaItemPreview>,
         pub videos: Vec<Video<'a>>,
     }
     #[derive(Serialize)]
@@ -198,13 +199,26 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
                     let has_scheduled_videos =
                         meta_item.preview.behavior_hints.has_scheduled_videos;
                     let library_item = ctx.library.items.get(&meta_item.preview.id);
+                    let meta_id = &meta_item.preview.id;
                     Loadable::Ready(model::MetaItem {
-                        preview: &meta_item.preview,
+                        preview: if player.meta_item_from_snapshot {
+                            Cow::Owned(MetaItemPreview {
+                                poster: local_asset(ctx, meta_id, None, "poster")
+                                    .or_else(|| meta_item.preview.poster.to_owned()),
+                                background: local_asset(ctx, meta_id, None, "background")
+                                    .or_else(|| meta_item.preview.background.to_owned()),
+                                logo: local_asset(ctx, meta_id, None, "logo")
+                                    .or_else(|| meta_item.preview.logo.to_owned()),
+                                ..meta_item.preview.to_owned()
+                            })
+                        } else {
+                            Cow::Borrowed(&meta_item.preview)
+                        },
                         videos: meta_item
                             .videos
                             .iter()
                             .map(|video| model::Video {
-                                video,
+                                video: snapshot_video(player, ctx, meta_id, video),
                                 upcoming: has_scheduled_videos && video.released > Some(now),
                                 watched: player
                                     .watched
@@ -268,7 +282,7 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
             })
             .zip(player.next_video.as_ref())
             .map(|((meta_request, stream_request), video)| model::Video {
-                video,
+                video: snapshot_video(player, ctx, &meta_request.path.id, video),
                 upcoming: player
                     .meta_item
                     .as_ref()
@@ -427,4 +441,37 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
             }),
     })
     .expect("JsValue from model::Player")
+}
+
+#[cfg(feature = "wasm")]
+fn local_asset(ctx: &Ctx, meta_id: &str, video_id: Option<&str>, key: &str) -> Option<Url> {
+    ctx.downloads
+        .items
+        .iter()
+        .filter(|download| download.meta_id() == Some(meta_id))
+        .filter(|download| video_id.is_none() || download.video_id() == video_id)
+        .find_map(|download| {
+            ctx.downloads
+                .asset_url(&ctx.profile.settings.streaming_server_url, download, key)
+        })
+}
+
+#[cfg(feature = "wasm")]
+fn snapshot_video<'a>(
+    player: &Player,
+    ctx: &Ctx,
+    meta_id: &str,
+    video: &'a Video,
+) -> Cow<'a, Video> {
+    let thumbnail = player
+        .meta_item_from_snapshot
+        .then(|| local_asset(ctx, meta_id, Some(&video.id), "thumbnail"))
+        .flatten();
+    match thumbnail {
+        Some(thumbnail) => Cow::Owned(Video {
+            thumbnail: Some(thumbnail.to_string()),
+            ..video.to_owned()
+        }),
+        None => Cow::Borrowed(video),
+    }
 }

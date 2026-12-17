@@ -96,6 +96,13 @@ pub fn serialize_library<F>(
             .map(|library_item| {
                 // Try to get the stream from the StreamBucket
                 // given that we have a video_id in the LibraryItemState!
+                let downloaded_stream = library_item.state.video_id.as_ref().and_then(|video_id| {
+                    ctx.downloads.streams_item(
+                        &ctx.profile.settings.streaming_server_url,
+                        &library_item.id,
+                        video_id,
+                    )
+                });
                 let streams_item = library_item.state.video_id.as_ref().and_then(|video_id| {
                     ctx.streams.items.get(&StreamsItemKey {
                         meta_id: library_item.id.to_owned(),
@@ -122,7 +129,7 @@ pub fn serialize_library<F>(
                     watched: library_item.watched(),
                     deep_links: LibraryItemDeepLinks::from((
                         library_item,
-                        streams_item,
+                        downloaded_stream.as_ref().or(streams_item),
                         streaming_server_url,
                         &ctx.profile.settings,
                     ))

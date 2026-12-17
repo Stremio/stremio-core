@@ -3,6 +3,7 @@ mod auto_sync;
 mod failed_stream_resume;
 mod mark_video_as_watched;
 mod next_stream;
+mod offline_download;
 mod playback_failed;
 mod resume;
 mod seek_log;

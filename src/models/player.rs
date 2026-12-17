@@ -24,6 +24,7 @@ use crate::types::api::{
     PutVideoInfoRequest, SeekLog, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
     SuccessResponse,
 };
+use crate::types::downloads::DownloadsIndex;
 use crate::types::library::{LibraryBucket, LibraryItem};
 use crate::types::player::{IntroData, IntroOutro, VideoInfo, VideoParams};
 use crate::types::profile::{AuthKey, Profile};
@@ -121,6 +122,8 @@ pub struct Player {
     pub intro_outro: Option<IntroOutro>,
     #[serde(skip_serializing)]
     pub watched: Option<WatchedBitField>,
+    #[serde(skip_serializing)]
+    pub meta_item_from_snapshot: bool,
     #[serde(skip_serializing)]
     pub analytics_context: Option<AnalyticsContext>,
     #[serde(skip_serializing)]
@@ -264,6 +267,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     },
                     _ => eq_update(&mut self.meta_item, None),
                 };
+                if meta_item_effects.has_changed {
+                    self.meta_item_from_snapshot = false;
+                }
                 let stream_state_effects =
                     stream_state_update(&mut self.stream_state, &self.selected, &ctx.streams);
                 let video_params_effects = eq_update(&mut self.video_params, None);
@@ -281,11 +287,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.stream.as_ref(),
                     &ctx.profile.addons,
                 );
-                let next_video_effects = next_video_update::<E>(self);
+                let next_video_effects = next_video_update::<E>(self, ctx);
                 // Make sure to update the steams and in term the StreamsBucket
                 // once the player loads the newly selected item
                 let update_streams_effects = match (&self.selected, &self.meta_item) {
-                    (Some(selected), Some(meta_item)) => {
+                    (Some(selected), Some(meta_item))
+                        if !DownloadsIndex::is_local_stream(&selected.stream) =>
+                    {
                         Effects::msg(Msg::Internal(Internal::StreamLoaded {
                             stream: selected.stream.to_owned(),
                             stream_request: selected.stream_request.to_owned(),
@@ -317,8 +325,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     )
                 };
 
-                let watched_effects =
-                    watched_update(&mut self.watched, &self.meta_item, &self.library_item);
+                let watched_effects = watched_update(
+                    &mut self.watched,
+                    &self.meta_item,
+                    &self.library_item,
+                    self.meta_item_from_snapshot,
+                );
 
                 let skip_gaps_effects = eq_update(&mut self.skip_gaps, None);
                 let auto_sync_effects = self.clear_auto_sync();
@@ -1050,12 +1062,53 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.stream.as_ref().is_some_and(Loadable::is_ready),
                 );
 
-                let watched_effects =
-                    watched_update(&mut self.watched, &self.meta_item, &self.library_item);
+                let watched_effects = watched_update(
+                    &mut self.watched,
+                    &self.meta_item,
+                    &self.library_item,
+                    self.meta_item_from_snapshot,
+                );
 
                 library_item_effects
                     .join(library_item_state_effects)
                     .join(watched_effects)
+            }
+            Msg::Internal(Internal::DownloadsChanged(_)) => {
+                let meta_item_effects = meta_item_fallback(
+                    &mut self.meta_item,
+                    &mut self.meta_item_from_snapshot,
+                    &ctx.downloads,
+                );
+                if meta_item_effects.has_changed {
+                    let next_video_effects = next_video_update::<E>(self, ctx);
+                    let series_info_effects =
+                        series_info_update(&mut self.series_info, &self.selected, &self.meta_item);
+                    let library_item_effects = library_item_update::<E>(
+                        &mut self.library_item,
+                        &self.selected,
+                        &self.meta_item,
+                        &ctx.library,
+                    );
+                    let library_item_state_effects = library_item_state_update(
+                        &mut self.library_item,
+                        self.next_video.as_ref(),
+                        &self.selected,
+                    );
+                    let watched_effects = watched_update(
+                        &mut self.watched,
+                        &self.meta_item,
+                        &self.library_item,
+                        self.meta_item_from_snapshot,
+                    );
+                    meta_item_effects
+                        .join(next_video_effects)
+                        .join(series_info_effects)
+                        .join(library_item_effects)
+                        .join(library_item_state_effects)
+                        .join(watched_effects)
+                } else {
+                    meta_item_effects
+                }
             }
             Msg::Internal(Internal::StreamsChanged(_)) => {
                 stream_state_update(&mut self.stream_state, &self.selected, &ctx.streams)
@@ -1071,11 +1124,17 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         )
                     }
                     _ => Effects::none().unchanged(),
-                };
+                }
+                .join(meta_item_fallback(
+                    &mut self.meta_item,
+                    &mut self.meta_item_from_snapshot,
+                    &ctx.downloads,
+                ));
 
                 let update_streams_effects = match (&self.selected, &self.meta_item) {
                     (Some(selected), Some(meta_item))
-                        if request.path.resource == META_RESOURCE_NAME =>
+                        if request.path.resource == META_RESOURCE_NAME
+                            && !DownloadsIndex::is_local_stream(&selected.stream) =>
                     {
                         Effects::msg(Msg::Internal(Internal::StreamLoaded {
                             stream: selected.stream.to_owned(),
@@ -1115,7 +1174,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
 
                 let next_video_effects =
                     if meta_item_effects.has_changed || next_streams_effects.has_changed {
-                        next_streams_effects.join(next_video_update::<E>(self))
+                        next_streams_effects.join(next_video_update::<E>(self, ctx))
                     } else {
                         next_streams_effects
                     };
@@ -1136,8 +1195,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.stream.as_ref().is_some_and(Loadable::is_ready),
                 );
 
-                let watched_effects =
-                    watched_update(&mut self.watched, &self.meta_item, &self.library_item);
+                let watched_effects = watched_update(
+                    &mut self.watched,
+                    &self.meta_item,
+                    &self.library_item,
+                    self.meta_item_from_snapshot,
+                );
 
                 let skip_gaps_effects = skip_gaps_update::<E>(
                     &ctx.profile,
@@ -1449,11 +1512,12 @@ fn stream_state_update(
     eq_update(state, next_state)
 }
 
-fn next_video_update<E: Env + 'static>(player: &mut Player) -> Effects {
+fn next_video_update<E: Env + 'static>(player: &mut Player, ctx: &Ctx) -> Effects {
     let upcoming = match (&player.selected, &player.meta_item) {
         (
             Some(Selected {
                 stream_request: Some(request),
+                meta_request,
                 stream,
                 ..
             }),
@@ -1463,10 +1527,10 @@ fn next_video_update<E: Env + 'static>(player: &mut Player) -> Effects {
             }),
         ) => meta_item
             .next_video(&request.path.id, &E::now())
-            .map(|video| (video, request, stream)),
+            .map(|video| (video, request, meta_request.as_ref(), stream)),
         _ => None,
     };
-    let Some((video, request, current_stream)) = upcoming else {
+    let Some((video, request, meta_request, current_stream)) = upcoming else {
         return eq_update(&mut player.next_streams, None)
             .join(eq_update(&mut player.next_stream, None))
             .join(eq_update(&mut player.next_video, None));
@@ -1482,13 +1546,22 @@ fn next_video_update<E: Env + 'static>(player: &mut Player) -> Effects {
         next_streams,
         ResourceAction::ResourceRequested { request: &request },
     );
-    let next_stream = match &next_streams.content {
+    let downloaded_stream = meta_request
+        .and_then(|meta_request| {
+            ctx.downloads.streams_item(
+                &ctx.profile.settings.streaming_server_url,
+                &meta_request.path.id,
+                &video.id,
+            )
+        })
+        .map(|streams_item| streams_item.stream);
+    let next_stream = downloaded_stream.or_else(|| match &next_streams.content {
         Some(Loadable::Ready(streams)) => streams
             .iter()
             .find(|stream| stream.is_binge_match(current_stream))
             .cloned(),
         _ => None,
-    };
+    });
     let mut video = video.clone();
     if let Some(stream) = &next_stream {
         video.streams = vec![stream.clone()];
@@ -1569,6 +1642,7 @@ fn watched_update(
     watched: &mut Option<WatchedBitField>,
     meta_item: &Option<ResourceLoadable<MetaItem>>,
     library_item: &Option<LibraryItem>,
+    meta_item_from_snapshot: bool,
 ) -> Effects {
     let next_watched = meta_item
         .as_ref()
@@ -1581,8 +1655,36 @@ fn watched_update(
                 .as_ref()
                 .map(|library_item| (meta_item, library_item))
         })
+        .filter(|(meta_item, library_item)| {
+            !meta_item_from_snapshot
+                || library_item.state.watched.as_ref().is_none_or(|watched| {
+                    meta_item
+                        .videos
+                        .iter()
+                        .any(|video| video.id == watched.anchor_video())
+                })
+        })
         .map(|(meta_item, library_item)| library_item.state.watched_bitfield(&meta_item.videos));
     eq_update(watched, next_watched)
+}
+
+fn meta_item_fallback(
+    meta_item: &mut Option<ResourceLoadable<MetaItem>>,
+    meta_item_from_snapshot: &mut bool,
+    downloads: &DownloadsIndex,
+) -> Effects {
+    let snapshot = meta_item
+        .as_ref()
+        .filter(|meta_item| matches!(meta_item.content, Some(Loadable::Err(_))))
+        .and_then(|meta_item| downloads.meta_item(&meta_item.request.path.id));
+    match (meta_item, snapshot) {
+        (Some(meta_item), Some(snapshot)) => {
+            meta_item.content = Some(Loadable::Ready(snapshot.to_owned()));
+            *meta_item_from_snapshot = true;
+            Effects::none()
+        }
+        _ => Effects::none().unchanged(),
+    }
 }
 
 fn library_item_state_update(

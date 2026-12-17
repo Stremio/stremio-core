@@ -47,6 +47,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for ContinueWatchingPreview {
             | Msg::Internal(Internal::NotificationsChanged) => {
                 library_items_update(&mut self.items, &ctx.library, &ctx.notifications)
             }
+            Msg::Internal(Internal::DownloadsChanged(true)) => Effects::none(),
             _ => Effects::none().unchanged(),
         }
     }
