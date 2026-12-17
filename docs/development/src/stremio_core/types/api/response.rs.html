@@ -390,7 +390,11 @@
 <a href="#389" id="389">389</a>
 <a href="#390" id="390">390</a>
 <a href="#391" id="391">391</a>
-<a href="#392" id="392">392</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#392" id="392">392</a>
+<a href="#393" id="393">393</a>
+<a href="#394" id="394">394</a>
+<a href="#395" id="395">395</a>
+<a href="#396" id="396">396</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 
 <span class="kw">use </span>std::collections::HashMap;
 
@@ -405,8 +409,8 @@
     content_settings::CatalogWeights,
     library::LibraryItem,
     player::VideoInfo,
-    profile::{AuthKey, User, UserId},
-    True,
+    profile::{AuthKey, DescriptorUniqueVecAdapter, User, UserId},
+    True, UniqueVec,
 };
 
 <span class="attr">#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -440,10 +444,12 @@
     }
 }
 
-<span class="attr">#[derive(Debug, Serialize, Deserialize)]
+<span class="attr">#[serde_as]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = <span class="string">"camelCase"</span>)]
 </span><span class="kw">pub struct </span>CollectionResponse {
-    <span class="kw">pub </span>addons: Vec&lt;Descriptor&gt;,
+    <span class="attr">#[serde_as(deserialize_as = <span class="string">"UniqueVec&lt;Vec&lt;_&gt;, DescriptorUniqueVecAdapter&gt;"</span>)]
+    </span><span class="kw">pub </span>addons: Vec&lt;Descriptor&gt;,
     <span class="kw">pub </span>last_modified: DateTime&lt;Utc&gt;,
 }
 
@@ -616,10 +622,12 @@
     <span class="kw">pub </span>profiles: HashMap&lt;String, ProfileDataEntry&gt;,
 }
 
-<span class="attr">#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+<span class="attr">#[serde_as]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = <span class="string">"camelCase"</span>)]
 </span><span class="kw">pub struct </span>ProfileDataEntry {
-    <span class="kw">pub </span>addons: Vec&lt;Descriptor&gt;,
+    <span class="attr">#[serde_as(deserialize_as = <span class="string">"UniqueVec&lt;Vec&lt;_&gt;, DescriptorUniqueVecAdapter&gt;"</span>)]
+    </span><span class="kw">pub </span>addons: Vec&lt;Descriptor&gt;,
     <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
     </span><span class="kw">pub </span>catalog_weights: <span class="prelude-ty">Option</span>&lt;CatalogWeights&gt;,
 }

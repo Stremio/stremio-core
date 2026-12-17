@@ -81,7 +81,8 @@
 <a href="#80" id="80">80</a>
 <a href="#81" id="81">81</a>
 <a href="#82" id="82">82</a>
-<a href="#83" id="83">83</a></pre></div><pre class="rust"><code><span class="attr">#![allow(deprecated)]
+<a href="#83" id="83">83</a>
+<a href="#84" id="84">84</a></pre></div><pre class="rust"><code><span class="attr">#![allow(deprecated)]
 
 </span><span class="kw">pub mod </span>model {
     <span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
@@ -90,7 +91,7 @@
         serialize_calendar::serialize_calendar,
         serialize_continue_watching_preview::serialize_continue_watching_preview,
         serialize_ctx::serialize_ctx, serialize_data_export::serialize_data_export,
-        serialize_discover::serialize_discover,
+        serialize_discover::serialize_discover, serialize_downloads::serialize_downloads,
         serialize_installed_addons::serialize_installed_addons,
         serialize_library::serialize_library,
         serialize_live_tv_continue_watching::serialize_live_tv_continue_watching,
@@ -143,6 +144,7 @@
     <span class="kw">pub mod </span>serialize_ctx;
     <span class="kw">pub mod </span>serialize_data_export;
     <span class="kw">pub mod </span>serialize_discover;
+    <span class="kw">pub mod </span>serialize_downloads;
     <span class="kw">pub mod </span>serialize_installed_addons;
     <span class="kw">pub mod </span>serialize_library;
     <span class="kw">pub mod </span>serialize_live_tv_continue_watching;

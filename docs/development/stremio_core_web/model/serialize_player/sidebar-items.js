@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["serialize_player"],"mod":["model"]};
+window.SIDEBAR_ITEMS = {"fn":["local_asset","serialize_player","snapshot_video"],"mod":["model"]};

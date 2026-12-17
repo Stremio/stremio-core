@@ -460,7 +460,11 @@
 <a href="#459" id="459">459</a>
 <a href="#460" id="460">460</a>
 <a href="#461" id="461">461</a>
-<a href="#462" id="462">462</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{BitField8, Error};
+<a href="#462" id="462">462</a>
+<a href="#463" id="463">463</a>
+<a href="#464" id="464">464</a>
+<a href="#465" id="465">465</a>
+<a href="#466" id="466">466</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{BitField8, Error};
 <span class="kw">use </span>std::{
     fmt::{<span class="self">self</span>, Display},
     str::FromStr,
@@ -502,6 +506,10 @@
 }
 
 <span class="kw">impl </span>WatchedField {
+    <span class="kw">pub fn </span>anchor_video(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>str {
+        <span class="kw-2">&amp;</span><span class="self">self</span>.anchor_video
+    }
+
     <span class="kw">fn </span>serialized(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw-2">&amp;</span>str, std::io::Error&gt; {
         <span class="kw">if let </span><span class="prelude-val">Some</span>(serialized) = <span class="self">self</span>.serialized.get() {
             <span class="kw">return </span><span class="prelude-val">Ok</span>(serialized);

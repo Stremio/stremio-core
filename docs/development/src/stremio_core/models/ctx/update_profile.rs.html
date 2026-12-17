@@ -1029,24 +1029,104 @@
 <a href="#1028" id="1028">1028</a>
 <a href="#1029" id="1029">1029</a>
 <a href="#1030" id="1030">1030</a>
-<a href="#1031" id="1031">1031</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
+<a href="#1031" id="1031">1031</a>
+<a href="#1032" id="1032">1032</a>
+<a href="#1033" id="1033">1033</a>
+<a href="#1034" id="1034">1034</a>
+<a href="#1035" id="1035">1035</a>
+<a href="#1036" id="1036">1036</a>
+<a href="#1037" id="1037">1037</a>
+<a href="#1038" id="1038">1038</a>
+<a href="#1039" id="1039">1039</a>
+<a href="#1040" id="1040">1040</a>
+<a href="#1041" id="1041">1041</a>
+<a href="#1042" id="1042">1042</a>
+<a href="#1043" id="1043">1043</a>
+<a href="#1044" id="1044">1044</a>
+<a href="#1045" id="1045">1045</a>
+<a href="#1046" id="1046">1046</a>
+<a href="#1047" id="1047">1047</a>
+<a href="#1048" id="1048">1048</a>
+<a href="#1049" id="1049">1049</a>
+<a href="#1050" id="1050">1050</a>
+<a href="#1051" id="1051">1051</a>
+<a href="#1052" id="1052">1052</a>
+<a href="#1053" id="1053">1053</a>
+<a href="#1054" id="1054">1054</a>
+<a href="#1055" id="1055">1055</a>
+<a href="#1056" id="1056">1056</a>
+<a href="#1057" id="1057">1057</a>
+<a href="#1058" id="1058">1058</a>
+<a href="#1059" id="1059">1059</a>
+<a href="#1060" id="1060">1060</a>
+<a href="#1061" id="1061">1061</a>
+<a href="#1062" id="1062">1062</a>
+<a href="#1063" id="1063">1063</a>
+<a href="#1064" id="1064">1064</a>
+<a href="#1065" id="1065">1065</a>
+<a href="#1066" id="1066">1066</a>
+<a href="#1067" id="1067">1067</a>
+<a href="#1068" id="1068">1068</a>
+<a href="#1069" id="1069">1069</a>
+<a href="#1070" id="1070">1070</a>
+<a href="#1071" id="1071">1071</a>
+<a href="#1072" id="1072">1072</a>
+<a href="#1073" id="1073">1073</a>
+<a href="#1074" id="1074">1074</a>
+<a href="#1075" id="1075">1075</a>
+<a href="#1076" id="1076">1076</a>
+<a href="#1077" id="1077">1077</a>
+<a href="#1078" id="1078">1078</a>
+<a href="#1079" id="1079">1079</a>
+<a href="#1080" id="1080">1080</a>
+<a href="#1081" id="1081">1081</a>
+<a href="#1082" id="1082">1082</a>
+<a href="#1083" id="1083">1083</a>
+<a href="#1084" id="1084">1084</a>
+<a href="#1085" id="1085">1085</a>
+<a href="#1086" id="1086">1086</a>
+<a href="#1087" id="1087">1087</a>
+<a href="#1088" id="1088">1088</a>
+<a href="#1089" id="1089">1089</a>
+<a href="#1090" id="1090">1090</a>
+<a href="#1091" id="1091">1091</a>
+<a href="#1092" id="1092">1092</a>
+<a href="#1093" id="1093">1093</a>
+<a href="#1094" id="1094">1094</a>
+<a href="#1095" id="1095">1095</a>
+<a href="#1096" id="1096">1096</a>
+<a href="#1097" id="1097">1097</a>
+<a href="#1098" id="1098">1098</a>
+<a href="#1099" id="1099">1099</a>
+<a href="#1100" id="1100">1100</a>
+<a href="#1101" id="1101">1101</a>
+<a href="#1102" id="1102">1102</a>
+<a href="#1103" id="1103">1103</a>
+<a href="#1104" id="1104">1104</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashSet;
 
 <span class="kw">use </span>enclose::enclose;
 <span class="kw">use </span>futures::{future, FutureExt, TryFutureExt};
+<span class="kw">use </span>serde::{Deserialize, Serialize};
+<span class="kw">use </span>sha2::{Digest, Sha256};
 
-<span class="kw">use </span><span class="kw">crate</span>::constants::{OFFICIAL_ADDONS, PROFILE_STORAGE_KEY, STREAMING_SERVER_URL};
-<span class="kw">use </span><span class="kw">crate</span>::models::ctx::{CtxError, CtxStatus, OtherError};
-<span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
-<span class="kw">use </span><span class="kw">crate</span>::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-
-<span class="kw">use </span><span class="kw">crate</span>::types::{
-    addon::Descriptor,
-    api::{
-        fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
-        CollectionResponse, SuccessResponse,
+<span class="kw">use crate</span>::{
+    constants::{
+        OFFICIAL_ADDONS, PROFILE_PIN_STORAGE_KEY, PROFILE_STORAGE_KEY, STREAMING_SERVER_URL,
     },
-    profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
-    streams::StreamsBucket,
+    models::ctx::{CtxError, CtxStatus, OtherError},
+    runtime::{
+        msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg},
+        Effect, EffectFuture, Effects, Env, EnvError, EnvFuture, EnvFutureExt, TryEnvFuture,
+    },
+    types::{
+        addon::Descriptor,
+        api::{
+            fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
+            CollectionResponse, SuccessResponse,
+        },
+        profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
+        streams::StreamsBucket,
+    },
 };
 
 <span class="kw">pub fn </span>update_profile&lt;E: Env + <span class="lifetime">'static</span>&gt;(
@@ -1409,6 +1489,7 @@
                         pid.to_owned(),
                         pin.to_owned().unwrap_or_default(),
                         <span class="prelude-val">Some</span>(master_key.to_owned()),
+                        profile.uid().as_ref() == <span class="prelude-val">Some</span>(pid),
                     ))
                     .unchanged()
                 }
@@ -1842,8 +1923,16 @@
 }
 
 <span class="kw">fn </span>push_profile_to_storage&lt;E: Env + <span class="lifetime">'static</span>&gt;(profile: <span class="kw-2">&amp;</span>Profile) -&gt; Effect {
+    <span class="kw">let </span>logged_out = profile.auth.is_none();
     EffectFuture::Sequential(
         E::set_storage(PROFILE_STORAGE_KEY, <span class="prelude-val">Some</span>(profile))
+            .and_then(<span class="kw">move </span>|<span class="kw">_</span>| {
+                <span class="kw">if </span>logged_out {
+                    E::set_storage::&lt;()&gt;(PROFILE_PIN_STORAGE_KEY, <span class="prelude-val">None</span>)
+                } <span class="kw">else </span>{
+                    future::ok(()).boxed_env()
+                }
+            })
             .map(<span class="macro">enclose!</span>((profile.uid() =&gt; uid) <span class="kw">move </span>|result| <span class="kw">match </span>result {
                 <span class="prelude-val">Ok</span>(<span class="kw">_</span>) =&gt; Msg::Event(Event::ProfilePushedToStorage { uid }),
                 <span class="prelude-val">Err</span>(error) =&gt; Msg::Event(Event::Error {
@@ -1917,11 +2006,12 @@
     profile_id: UserId,
     pin: String,
     master_key: <span class="prelude-ty">Option</span>&lt;AuthKey&gt;,
+    is_loaded: bool,
 ) -&gt; Effect {
     <span class="kw">let </span>request = APIRequest::AuthenticateProfile {
         auth_key: auth_key.to_owned(),
-        profile_id,
-        pin,
+        profile_id: profile_id.to_owned(),
+        pin: pin.to_owned(),
     };
     EffectFuture::Concurrent(
         fetch_api::&lt;E, <span class="kw">_</span>, <span class="kw">_</span>, AuthenticateProfileResponse&gt;(<span class="kw-2">&amp;</span>request)
@@ -1930,21 +2020,27 @@
                 APIResult::Ok(result) =&gt; future::ok(result),
                 APIResult::Err(error) =&gt; future::err(CtxError::from(error)),
             })
-            .map(
-                <span class="kw">move </span>|result: <span class="prelude-ty">Result</span>&lt;AuthenticateProfileResponse, CtxError&gt;| <span class="kw">match </span>result {
-                    <span class="prelude-val">Ok</span>(response) =&gt; Msg::Internal(Internal::ProfileSwitched {
-                        auth: Auth {
-                            key: response.auth_key,
-                            user: response.user,
-                        },
-                        master_key,
-                    }),
-                    <span class="prelude-val">Err</span>(error) =&gt; Msg::Event(Event::Error {
-                        error,
-                        source: Box::new(Event::ProfileSwitched { uid: <span class="prelude-val">None </span>}),
-                    }),
-                },
-            )
+            .then(<span class="kw">move </span>|result| <span class="kw">match </span>result {
+                <span class="prelude-val">Ok</span>(response) =&gt; push_profile_pin_to_storage::&lt;E&gt;(<span class="kw-2">&amp;</span>response.user.id, <span class="kw-2">&amp;</span>pin)
+                    .map(<span class="kw">move </span>|<span class="kw">_</span>| {
+                        Msg::Internal(Internal::ProfileSwitched {
+                            auth: Auth {
+                                key: response.auth_key,
+                                user: response.user,
+                            },
+                            master_key,
+                        })
+                    })
+                    .boxed_env(),
+                <span class="prelude-val">Err</span>(error @ CtxError::Env(EnvError::Fetch(<span class="kw">_</span>))) <span class="kw">if </span>is_loaded =&gt; {
+                    unlock_profile_offline::&lt;E&gt;(profile_id, pin, error)
+                }
+                <span class="prelude-val">Err</span>(error) =&gt; future::ready(Msg::Event(Event::Error {
+                    error,
+                    source: Box::new(Event::ProfileSwitched { uid: <span class="prelude-val">None </span>}),
+                }))
+                .boxed_env(),
+            })
             .boxed_env(),
     )
     .into()
@@ -1963,7 +2059,7 @@
                 APIResult::Ok(user) =&gt; future::ok(user),
                 APIResult::Err(error) =&gt; future::err(CtxError::from(error)),
             })
-            .and_then(<span class="kw">move </span>|user| {
+            .and_then(<span class="macro">enclose!</span>((pin) <span class="kw">move </span>|user| {
                 <span class="comment">// Get the master profile ID from the user
                 </span><span class="kw">let </span>master_id = user.parent_id.clone().unwrap_or_else(|| user.id.clone());
 
@@ -1980,23 +2076,73 @@
                         APIResult::Ok(response) =&gt; future::ok(response),
                         APIResult::Err(error) =&gt; future::err(CtxError::from(error)),
                     })
-            })
-            .map(<span class="kw">move </span>|result| <span class="kw">match </span>result {
-                <span class="prelude-val">Ok</span>(response) =&gt; Msg::Internal(Internal::ProfileSwitched {
-                    auth: Auth {
-                        key: response.auth_key,
-                        user: response.user,
-                    },
-                    master_key: <span class="prelude-val">None</span>, <span class="comment">// Clear master_key when switching back to master
-                </span>}),
-                <span class="prelude-val">Err</span>(error) =&gt; Msg::Event(Event::Error {
+            }))
+            .then(<span class="kw">move </span>|result| <span class="kw">match </span>result {
+                <span class="prelude-val">Ok</span>(response) =&gt; push_profile_pin_to_storage::&lt;E&gt;(<span class="kw-2">&amp;</span>response.user.id, <span class="kw-2">&amp;</span>pin)
+                    .map(<span class="kw">move </span>|<span class="kw">_</span>| {
+                        Msg::Internal(Internal::ProfileSwitched {
+                            auth: Auth {
+                                key: response.auth_key,
+                                user: response.user,
+                            },
+                            master_key: <span class="prelude-val">None</span>, <span class="comment">// Clear master_key when switching back to master
+                        </span>})
+                    })
+                    .boxed_env(),
+                <span class="prelude-val">Err</span>(error) =&gt; future::ready(Msg::Event(Event::Error {
                     error,
                     source: Box::new(Event::ProfileSwitched { uid: <span class="prelude-val">None </span>}),
-                }),
+                }))
+                .boxed_env(),
             })
             .boxed_env(),
     )
     .into()
+}
+
+<span class="attr">#[derive(Serialize, Deserialize)]
+</span><span class="kw">struct </span>ProfilePin {
+    uid: UserId,
+    hash: String,
+}
+
+<span class="kw">fn </span>hash_pin(uid: <span class="kw-2">&amp;</span>UserId, pin: <span class="kw-2">&amp;</span>str) -&gt; String {
+    hex::encode(Sha256::digest(<span class="macro">format!</span>(<span class="string">"{}:{pin}"</span>, uid.<span class="number">0</span>)))
+}
+
+<span class="kw">fn </span>push_profile_pin_to_storage&lt;E: Env + <span class="lifetime">'static</span>&gt;(uid: <span class="kw-2">&amp;</span>UserId, pin: <span class="kw-2">&amp;</span>str) -&gt; TryEnvFuture&lt;()&gt; {
+    <span class="kw">let </span>profile_pin = (!pin.is_empty()).then(|| ProfilePin {
+        uid: uid.to_owned(),
+        hash: hash_pin(uid, pin),
+    });
+    E::set_storage(PROFILE_PIN_STORAGE_KEY, profile_pin.as_ref())
+}
+
+<span class="kw">fn </span>unlock_profile_offline&lt;E: Env + <span class="lifetime">'static</span>&gt;(
+    uid: UserId,
+    pin: String,
+    error: CtxError,
+) -&gt; EnvFuture&lt;<span class="lifetime">'static</span>, Msg&gt; {
+    E::get_storage::&lt;ProfilePin&gt;(PROFILE_PIN_STORAGE_KEY)
+        .map(<span class="kw">move </span>|result| {
+            <span class="kw">let </span>error = <span class="kw">match </span>result {
+                <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(profile_pin)) <span class="kw">if </span>profile_pin.uid == uid =&gt; {
+                    <span class="kw">if </span>profile_pin.hash == hash_pin(<span class="kw-2">&amp;</span>uid, <span class="kw-2">&amp;</span>pin) {
+                        <span class="kw">return </span>Msg::Event(Event::ProfileSwitched { uid: <span class="prelude-val">Some</span>(uid) });
+                    }
+                    CtxError::from(APIError {
+                        message: <span class="string">"Incorrect PIN."</span>.to_owned(),
+                        code: <span class="number">54</span>,
+                    })
+                }
+                <span class="kw">_ </span>=&gt; error,
+            };
+            Msg::Event(Event::Error {
+                error,
+                source: Box::new(Event::ProfileSwitched { uid: <span class="prelude-val">None </span>}),
+            })
+        })
+        .boxed_env()
 }
 
 <span class="kw">fn </span>install_addon_all_profiles&lt;E: Env + <span class="lifetime">'static</span>&gt;(addon: Descriptor, auth_key: <span class="kw-2">&amp;</span>AuthKey) -&gt; Effect {

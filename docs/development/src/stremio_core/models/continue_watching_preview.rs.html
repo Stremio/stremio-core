@@ -108,7 +108,8 @@
 <a href="#107" id="107">107</a>
 <a href="#108" id="108">108</a>
 <a href="#109" id="109">109</a>
-<a href="#110" id="110">110</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::Serialize;
+<a href="#110" id="110">110</a>
+<a href="#111" id="111">111</a></pre></div><pre class="rust"><code><span class="kw">use </span>serde::Serialize;
 
 <span class="kw">use crate</span>::{
     constants::CATALOG_PREVIEW_SIZE,
@@ -157,6 +158,7 @@
             </span>| Msg::Internal(Internal::NotificationsChanged) =&gt; {
                 library_items_update(<span class="kw-2">&amp;mut </span><span class="self">self</span>.items, <span class="kw-2">&amp;</span>ctx.library, <span class="kw-2">&amp;</span>ctx.notifications)
             }
+            Msg::Internal(Internal::DownloadsChanged(<span class="bool-val">true</span>)) =&gt; Effects::none(),
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         }
     }

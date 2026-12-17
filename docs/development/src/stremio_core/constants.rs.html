@@ -183,7 +183,9 @@
 <a href="#182" id="182">182</a>
 <a href="#183" id="183">183</a>
 <a href="#184" id="184">184</a>
-<a href="#185" id="185">185</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashMap;
+<a href="#185" id="185">185</a>
+<a href="#186" id="186">186</a>
+<a href="#187" id="187">187</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::collections::HashMap;
 
 <span class="kw">use </span>once_cell::sync::Lazy;
 <span class="kw">use </span>percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
@@ -194,6 +196,7 @@
 
 <span class="kw">pub const </span>SCHEMA_VERSION_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"schema_version"</span>;
 <span class="kw">pub const </span>PROFILE_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"profile"</span>;
+<span class="kw">pub const </span>PROFILE_PIN_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"profile_pin"</span>;
 <span class="kw">pub const </span>LIBRARY_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"library"</span>;
 <span class="kw">pub const </span>LIBRARY_RECENT_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"library_recent"</span>;
 <span class="kw">pub const </span>STREAMS_STORAGE_KEY: <span class="kw-2">&amp;</span>str = <span class="string">"streams"</span>;
@@ -256,6 +259,7 @@
 ///
 /// `LibraryItem.state.time_watched` &gt; `LibraryItem.state.duration` * [`WATCHED_THRESHOLD_COEF`]
 </span><span class="kw">pub const </span>WATCHED_THRESHOLD_COEF: f64 = <span class="number">0.7</span>;
+<span class="kw">pub const </span>DOWNLOAD_SUBTITLES_PER_LANGUAGE: usize = <span class="number">2</span>;
 <span class="kw">pub const </span>CREDITS_THRESHOLD_COEF: f64 = <span class="number">0.9</span>;
 <span class="doccomment">/// The latest migration scheme version
 </span><span class="kw">pub const </span>SCHEMA_VERSION: u32 = <span class="number">31</span>;

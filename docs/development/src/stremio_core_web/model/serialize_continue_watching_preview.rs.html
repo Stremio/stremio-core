@@ -198,10 +198,45 @@
 <a href="#197" id="197">197</a>
 <a href="#198" id="198">198</a>
 <a href="#199" id="199">199</a>
-<a href="#200" id="200">200</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
+<a href="#200" id="200">200</a>
+<a href="#201" id="201">201</a>
+<a href="#202" id="202">202</a>
+<a href="#203" id="203">203</a>
+<a href="#204" id="204">204</a>
+<a href="#205" id="205">205</a>
+<a href="#206" id="206">206</a>
+<a href="#207" id="207">207</a>
+<a href="#208" id="208">208</a>
+<a href="#209" id="209">209</a>
+<a href="#210" id="210">210</a>
+<a href="#211" id="211">211</a>
+<a href="#212" id="212">212</a>
+<a href="#213" id="213">213</a>
+<a href="#214" id="214">214</a>
+<a href="#215" id="215">215</a>
+<a href="#216" id="216">216</a>
+<a href="#217" id="217">217</a>
+<a href="#218" id="218">218</a>
+<a href="#219" id="219">219</a>
+<a href="#220" id="220">220</a>
+<a href="#221" id="221">221</a>
+<a href="#222" id="222">222</a>
+<a href="#223" id="223">223</a>
+<a href="#224" id="224">224</a>
+<a href="#225" id="225">225</a>
+<a href="#226" id="226">226</a>
+<a href="#227" id="227">227</a>
+<a href="#228" id="228">228</a>
+<a href="#229" id="229">229</a>
+<a href="#230" id="230">230</a>
+<a href="#231" id="231">231</a></pre></div><pre class="rust"><code><span class="attr">#[cfg(feature = <span class="string">"wasm"</span>)]
 </span><span class="kw">use </span>{
     gloo_utils::format::JsValueSerdeExt,
-    stremio_core::types::{profile::Settings, streams::StreamsBucket},
+    stremio_core::types::{
+        downloads::DownloadsIndex,
+        profile::{Settings, UID},
+        streams::StreamsBucket,
+    },
     url::Url,
     wasm_bindgen::JsValue,
 };
@@ -212,12 +247,16 @@
 </span><span class="kw">pub fn </span>serialize_continue_watching_preview(
     continue_watching_preview: <span class="kw-2">&amp;</span>stremio_core::models::continue_watching_preview::ContinueWatchingPreview,
     streams_bucket: <span class="kw-2">&amp;</span>StreamsBucket,
+    downloads: <span class="kw-2">&amp;</span>DownloadsIndex,
+    uid: <span class="kw-2">&amp;</span>UID,
     streaming_server_url: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Url&gt;,
     settings: <span class="kw-2">&amp;</span>Settings,
 ) -&gt; JsValue {
     &lt;JsValue <span class="kw">as </span>JsValueSerdeExt&gt;::from_serde(<span class="kw-2">&amp;</span>model::ContinueWatchingPreview::from((
         continue_watching_preview,
         streams_bucket,
+        downloads,
+        uid,
         streaming_server_url,
         settings,
     )))
@@ -231,7 +270,8 @@
     <span class="kw">use </span>stremio_core::{
         deep_links::{LibraryDeepLinks, LibraryItemDeepLinks},
         types::{
-            profile::Settings,
+            downloads::DownloadsIndex,
+            profile::{Settings, UID},
             resource::PosterShape,
             streams::{StreamsBucket, StreamsItem, StreamsItemKey},
         },
@@ -250,14 +290,25 @@
         From&lt;(
             <span class="kw-2">&amp;</span><span class="lifetime">'a </span>stremio_core::models::continue_watching_preview::ContinueWatchingPreview,
             <span class="kw-2">&amp;</span>StreamsBucket,
+            <span class="kw-2">&amp;</span>DownloadsIndex,
+            <span class="kw-2">&amp;</span>UID,
             <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Url&gt;,
             <span class="kw-2">&amp;</span>Settings,
         )&gt; <span class="kw">for </span>ContinueWatchingPreview&lt;<span class="lifetime">'a</span>&gt;
     {
         <span class="kw">fn </span>from(
-            (continue_watching_preview, streams_bucket, streaming_server_url, settings): (
+            (
+                continue_watching_preview,
+                streams_bucket,
+                downloads,
+                uid,
+                streaming_server_url,
+                settings,
+            ): (
                 <span class="kw-2">&amp;</span><span class="lifetime">'a </span>stremio_core::models::continue_watching_preview::ContinueWatchingPreview,
                 <span class="kw-2">&amp;</span>StreamsBucket,
+                <span class="kw-2">&amp;</span>DownloadsIndex,
+                <span class="kw-2">&amp;</span>UID,
                 <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Url&gt;,
                 <span class="kw-2">&amp;</span>Settings,
             ),
@@ -267,6 +318,17 @@
                     .items
                     .iter()
                     .map(|core_cw_item| {
+                        <span class="kw">let </span>downloaded_stream =
+                            core_cw_item.library_item.state.video_id.as_ref().and_then(
+                                |video_id| {
+                                    downloads.streams_item(
+                                        <span class="kw-2">&amp;</span>settings.streaming_server_url,
+                                        uid,
+                                        <span class="kw-2">&amp;</span>core_cw_item.library_item.id,
+                                        video_id,
+                                    )
+                                },
+                            );
                         <span class="kw">let </span>library_item_stream = core_cw_item
                             .library_item
                             .state
@@ -281,7 +343,7 @@
 
                         Item::from((
                             core_cw_item,
-                            library_item_stream,
+                            downloaded_stream.as_ref().or(library_item_stream),
                             streaming_server_url,
                             settings,
                         ))

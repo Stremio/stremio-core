@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["downloader_url"],"struct":["DownloadsIndex"]};

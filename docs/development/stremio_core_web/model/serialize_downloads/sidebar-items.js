@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["serialize_downloads"],"mod":["model"],"struct":["Downloads","Images","Item","Title","Video"]};

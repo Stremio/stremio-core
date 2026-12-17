@@ -229,7 +229,17 @@
 <a href="#228" id="228">228</a>
 <a href="#229" id="229">229</a>
 <a href="#230" id="230">230</a>
-<a href="#231" id="231">231</a></pre></div><pre class="rust"><code><span class="kw">use </span>gloo_utils::format::JsValueSerdeExt;
+<a href="#231" id="231">231</a>
+<a href="#232" id="232">232</a>
+<a href="#233" id="233">233</a>
+<a href="#234" id="234">234</a>
+<a href="#235" id="235">235</a>
+<a href="#236" id="236">236</a>
+<a href="#237" id="237">237</a>
+<a href="#238" id="238">238</a>
+<a href="#239" id="239">239</a>
+<a href="#240" id="240">240</a>
+<a href="#241" id="241">241</a></pre></div><pre class="rust"><code><span class="kw">use </span>gloo_utils::format::JsValueSerdeExt;
 <span class="kw">use </span>wasm_bindgen::JsValue;
 
 <span class="kw">use super</span>::<span class="kw-2">*</span>;
@@ -247,6 +257,7 @@
         continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
         data_export::DataExport,
+        downloads::Downloads,
         installed_addons_with_filters::InstalledAddonsWithFilters,
         library_with_filters::{ContinueWatchingFilter, LibraryWithFilters, NotRemovedFilter},
         link::Link,
@@ -298,6 +309,7 @@
     <span class="kw">pub </span>streaming_server: StreamingServer,
     <span class="kw">pub </span>player: Player,
     <span class="kw">pub </span>profiles_manager: ProfilesManager,
+    <span class="kw">pub </span>downloads: Downloads,
 }
 
 <span class="kw">impl </span>WebModel {
@@ -365,6 +377,7 @@
                 ..Default::default()
             },
             profiles_manager,
+            downloads: Default::default(),
         };
         (
             model,
@@ -388,6 +401,8 @@
             WebModelField::ContinueWatchingPreview =&gt; serialize_continue_watching_preview(
                 <span class="kw-2">&amp;</span><span class="self">self</span>.continue_watching_preview,
                 <span class="kw-2">&amp;</span><span class="self">self</span>.ctx.streams,
+                <span class="kw-2">&amp;</span><span class="self">self</span>.ctx.downloads,
+                <span class="kw-2">&amp;</span><span class="self">self</span>.ctx.profile.uid(),
                 <span class="self">self</span>.streaming_server.base_url.as_ref(),
                 <span class="kw-2">&amp;</span><span class="self">self</span>.ctx.profile.settings,
             ),
@@ -457,6 +472,11 @@
                 serialize_player::&lt;WebEnv&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>.player, <span class="kw-2">&amp;</span><span class="self">self</span>.ctx, <span class="kw-2">&amp;</span><span class="self">self</span>.streaming_server)
             }
             WebModelField::ProfilesManager =&gt; serialize_profiles_manager(<span class="kw-2">&amp;</span><span class="self">self</span>.profiles_manager),
+            WebModelField::Downloads =&gt; serialize_downloads(
+                <span class="kw-2">&amp;</span><span class="self">self</span>.downloads,
+                <span class="kw-2">&amp;</span><span class="self">self</span>.ctx,
+                <span class="self">self</span>.streaming_server.base_url.as_ref(),
+            ),
         }
     }
 }

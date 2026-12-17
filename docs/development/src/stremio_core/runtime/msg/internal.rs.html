@@ -246,7 +246,15 @@
 <a href="#245" id="245">245</a>
 <a href="#246" id="246">246</a>
 <a href="#247" id="247">247</a>
-<a href="#248" id="248">248</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Utc};
+<a href="#248" id="248">248</a>
+<a href="#249" id="249">249</a>
+<a href="#250" id="250">250</a>
+<a href="#251" id="251">251</a>
+<a href="#252" id="252">252</a>
+<a href="#253" id="253">253</a>
+<a href="#254" id="254">254</a>
+<a href="#255" id="255">255</a>
+<a href="#256" id="256">256</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>url::Url;
 
 <span class="kw">use crate</span>::{
@@ -264,6 +272,7 @@
             SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
             SupporterTokenResponse,
         },
+        downloads::Download,
         library::{LibraryBucket, LibraryItem, LibraryItemId},
         profile::{Auth, AuthKey, Profile, Settings, User},
         rating::{RatingGetStatusResponse, RatingSendResponse},
@@ -433,6 +442,13 @@
     </span>StreamingServerResumeDownloadResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
     <span class="doccomment">/// Result for removing download by id.
     </span>StreamingServerRemoveDownloadResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
+    DownloadsListResult(Url, String, <span class="prelude-ty">Result</span>&lt;Vec&lt;Download&gt;, EnvError&gt;),
+    DownloadsMetaItemResult(String, <span class="prelude-ty">Result</span>&lt;MetaItem, EnvError&gt;),
+    DownloadsAddResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
+    DownloadsSeasonAddResult(<span class="prelude-ty">Result</span>&lt;(Vec&lt;String&gt;, usize), EnvError&gt;),
+    DownloadsUpdateResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
+    <span class="doccomment">/// Dispatched when downloads change with a flag if the finished downloads changed.
+    </span>DownloadsChanged(bool),
     <span class="doccomment">/// Result for fetching resource from addons.
     </span>ResourceRequestResult(ResourceRequest, Box&lt;<span class="prelude-ty">Result</span>&lt;ResourceResponse, EnvError&gt;&gt;),
     <span class="doccomment">/// Result for fetching manifest from addon.

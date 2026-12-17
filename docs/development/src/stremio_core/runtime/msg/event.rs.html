@@ -193,7 +193,11 @@
 <a href="#192" id="192">192</a>
 <a href="#193" id="193">193</a>
 <a href="#194" id="194">194</a>
-<a href="#195" id="195">195</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::models::ctx::CtxError;
+<a href="#195" id="195">195</a>
+<a href="#196" id="196">196</a>
+<a href="#197" id="197">197</a>
+<a href="#198" id="198">198</a>
+<a href="#199" id="199">199</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::models::ctx::CtxError;
 <span class="kw">use </span><span class="kw">crate</span>::models::player::AnalyticsContext <span class="kw">as </span>PlayerAnalyticsContext;
 <span class="kw">use </span><span class="kw">crate</span>::types::api::{AuthRequest, ImportAccountCounts};
 <span class="kw">use </span><span class="kw">crate</span>::types::library::LibraryItemId;
@@ -354,6 +358,10 @@
     },
     DownloadAdded {
         download_url: String,
+    },
+    DownloadSeasonAdded {
+        download_ids: Vec&lt;String&gt;,
+        skipped: usize,
     },
     StoppedCasting {
         device: String,

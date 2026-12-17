@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DownloadAssetStatus","DownloadStatus"],"struct":["AddDownloadAsset","AddDownloadRequest","Download","DownloadAsset","DownloadOwner","DownloadPackage","DownloadsResponse"]};

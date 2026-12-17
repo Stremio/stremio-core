@@ -541,7 +541,10 @@
 <a href="#540" id="540">540</a>
 <a href="#541" id="541">541</a>
 <a href="#542" id="542">542</a>
-<a href="#543" id="543">543</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{cmp::Ordering, iter, marker::PhantomData, num::NonZeroUsize};
+<a href="#543" id="543">543</a>
+<a href="#544" id="544">544</a>
+<a href="#545" id="545">545</a>
+<a href="#546" id="546">546</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{cmp::Ordering, iter, marker::PhantomData, num::NonZeroUsize};
 
 <span class="kw">use </span>derivative::Derivative;
 <span class="kw">use </span>derive_more::Deref;
@@ -785,6 +788,9 @@
                     }
                     <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
                 }
+            }
+            Msg::Internal(Internal::DownloadsChanged(<span class="bool-val">true</span>)) <span class="kw">if </span><span class="self">self</span>.selected.is_some() =&gt; {
+                Effects::none()
             }
             Msg::Internal(Internal::LibraryChanged(<span class="kw">_</span>) | Internal::NotificationsChanged) =&gt; {
                 <span class="kw">let </span>selectable_effects = selectable_update::&lt;F&gt;(

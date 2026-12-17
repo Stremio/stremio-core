@@ -539,15 +539,22 @@
 <a href="#538" id="538">538</a>
 <a href="#539" id="539">539</a>
 <a href="#540" id="540">540</a>
-<a href="#541" id="541">541</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
+<a href="#541" id="541">541</a>
+<a href="#542" id="542">542</a>
+<a href="#543" id="543">543</a>
+<a href="#544" id="544">544</a>
+<a href="#545" id="545">545</a>
+<a href="#546" id="546">546</a>
+<a href="#547" id="547">547</a>
+<a href="#548" id="548">548</a></pre></div><pre class="rust"><code><span class="kw">use crate</span>::{
     constants::LIBRARY_COLLECTION_NAME,
     models::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
         ctx::{
-            evaluate_remote_config, update_content_settings, update_events, update_library,
-            update_notifications, update_profile, update_remote_config, update_search_history,
-            update_stream_presets, update_streaming_server_urls, update_streams,
-            update_trakt_addon, CtxError, OtherError,
+            evaluate_remote_config, update_content_settings, update_downloads, update_events,
+            update_library, update_notifications, update_profile, update_remote_config,
+            update_search_history, update_stream_presets, update_streaming_server_urls,
+            update_streams, update_trakt_addon, CtxError, OtherError,
         },
     },
     runtime::{
@@ -560,6 +567,7 @@
             DatastoreCommand, DatastoreRequest, LibraryItemsResponse, SuccessResponse,
         },
         content_settings::ContentSettingsBucket,
+        downloads::DownloadsIndex,
         events::{DismissedEventsBucket, Events},
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -628,6 +636,8 @@
     <span class="kw">pub </span>remote_config: RemoteConfig,
     <span class="attr">#[serde(skip)]
     </span><span class="kw">pub </span>remote_config_bucket: RemoteConfigBucket,
+    <span class="attr">#[serde(skip)]
+    </span><span class="kw">pub </span>downloads: DownloadsIndex,
 }
 
 <span class="kw">impl </span>Ctx {
@@ -663,6 +673,7 @@
             },
             remote_config: RemoteConfig::default(),
             remote_config_bucket: RemoteConfigBucket::default(),
+            downloads: DownloadsIndex::default(),
         }
     }
 
@@ -955,6 +966,8 @@
                     <span class="kw-2">&amp;</span><span class="self">self</span>.status,
                     msg,
                 );
+                <span class="kw">let </span>downloads_effects =
+                    update_downloads::&lt;E&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>.downloads, <span class="kw-2">&amp;</span><span class="self">self</span>.profile, <span class="kw-2">&amp;</span><span class="self">self</span>.library, msg);
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
@@ -966,6 +979,7 @@
                     .join(events_effects)
                     .join(stream_presets_effects)
                     .join(remote_config_effects)
+                    .join(downloads_effects)
             }
         }
     }
