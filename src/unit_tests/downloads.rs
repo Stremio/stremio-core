@@ -24,13 +24,14 @@ use crate::{
         addon::{Descriptor, Manifest, ManifestResource, ResourceRequest, ResourceResponse},
         api::{
             APIResult, AuthRequest, AuthResponse, AuthenticateProfileResponse, LibraryItemModified,
-            LibraryItemsResponse,
+            LibraryItemsResponse, SuccessResponse,
         },
         downloads::{Download, DownloadStatus, DownloadsResponse},
         library::{LibraryBucket, LibraryItem, LibraryItemState},
         profile::{Auth, AuthKey, Profile, User, UserFeatures},
         resource::{MetaItem, Stream, StreamSource},
         watched_bitfield::WatchedBitField,
+        True,
     },
     unit_tests::{default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, REQUESTS},
 };
@@ -624,7 +625,8 @@ fn only_add_requires_the_downloads_feature() {
             ) as Box<dyn Any + Send>)
             .boxed_env(),
             "http://127.0.0.1:11470/ipc/downloader/remove?id=movie" => {
-                future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
+                future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
+                    .boxed_env()
             }
             _ => default_fetch_handler(request),
         }
@@ -866,7 +868,8 @@ fn owned_records_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + S
     match request.url.as_str() {
         GET_ALL_URL => future::ok(Box::new(owned_records()) as Box<dyn Any + Send>).boxed_env(),
         url if url.starts_with("http://127.0.0.1:11470/ipc/downloader/") => {
-            future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
+            future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
+                .boxed_env()
         }
         _ => default_fetch_handler(request),
     }
@@ -1341,7 +1344,8 @@ fn season_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
             .boxed_env()
         }
         url if url.starts_with("http://127.0.0.1:11470/ipc/downloader/remove?id=") => {
-            future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
+            future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
+                .boxed_env()
         }
         _ => default_fetch_handler(request),
     }
@@ -1405,6 +1409,7 @@ fn season_events() -> Vec<Event> {
                 Some(RuntimeEvent::CoreEvent(
                     event @ (Event::DownloadSeasonAdded { .. }
                     | Event::DownloadAdded { .. }
+                    | Event::DownloadRemoved { .. }
                     | Event::Error { .. }),
                 )) => Some(event.to_owned()),
                 _ => None,
@@ -1684,4 +1689,63 @@ fn add_season_requires_the_downloads_feature_and_the_ipc_key() {
 
     assert_eq!(requested_urls(), vec![GET_ALL_URL]);
     assert!(season_events().is_empty());
+}
+
+#[test]
+fn remove_download_reports_success_and_error_events() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    assert!(serde_json::from_value::<SuccessResponse>(json!({
+        "error": { "message": "EBUSY: resource busy or locked" }
+    }))
+    .is_err());
+
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            GET_ALL_URL => future::ok(Box::new(owned_records()) as Box<dyn Any + Send>).boxed_env(),
+            "http://127.0.0.1:11470/ipc/downloader/remove?id=shared" => future::err(
+                EnvError::Fetch("Unexpected HTTP status code 500".to_owned()),
+            )
+            .boxed_env(),
+            "http://127.0.0.1:11470/ipc/downloader/remove?id=kid" => {
+                future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
+                    .boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let (runtime, rx) = runtime_with_auth(Some(auth("profile_b", Some("user_a"))));
+    let runtime = Arc::new(RwLock::new(runtime));
+    TestEnv::run_with_runtime(
+        rx,
+        runtime.clone(),
+        enclose!((runtime) move || {
+            for id in ["shared", "kid"] {
+                runtime.read().unwrap().dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(ActionCtx::Downloads(ActionDownloads::Remove(
+                        id.to_owned(),
+                    ))),
+                });
+            }
+        }),
+    );
+
+    assert_eq!(
+        season_events(),
+        vec![
+            Event::Error {
+                error: CtxError::Env(EnvError::Fetch(
+                    "Unexpected HTTP status code 500".to_owned()
+                )),
+                source: Box::new(Event::DownloadRemoved {
+                    id: "shared".to_owned(),
+                }),
+            },
+            Event::DownloadRemoved {
+                id: "kid".to_owned(),
+            },
+        ]
+    );
 }
