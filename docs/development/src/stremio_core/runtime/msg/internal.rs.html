@@ -254,7 +254,8 @@
 <a href="#253" id="253">253</a>
 <a href="#254" id="254">254</a>
 <a href="#255" id="255">255</a>
-<a href="#256" id="256">256</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Utc};
+<a href="#256" id="256">256</a>
+<a href="#257" id="257">257</a></pre></div><pre class="rust"><code><span class="kw">use </span>chrono::{DateTime, Utc};
 <span class="kw">use </span>url::Url;
 
 <span class="kw">use crate</span>::{
@@ -447,6 +448,7 @@
     DownloadsAddResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
     DownloadsSeasonAddResult(<span class="prelude-ty">Result</span>&lt;(Vec&lt;String&gt;, usize), EnvError&gt;),
     DownloadsUpdateResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
+    DownloadsRemoveResult(String, <span class="prelude-ty">Result</span>&lt;(), EnvError&gt;),
     <span class="doccomment">/// Dispatched when downloads change with a flag if the finished downloads changed.
     </span>DownloadsChanged(bool),
     <span class="doccomment">/// Result for fetching resource from addons.
