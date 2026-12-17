@@ -1,9 +1,12 @@
 mod addon_events;
 mod auto_sync;
+mod failed_stream_resume;
 mod mark_video_as_watched;
 mod next_stream;
 mod offline_download;
+mod playback_failed;
 mod resume;
+mod seek_log;
 mod skip_gaps;
 mod stream_state;
 mod subtitle_addon_change;

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::constants::STREAMING_SERVER_URL;
 use crate::types::addon::ResourceRequest;
 use chrono::{DateTime, Utc};
@@ -70,6 +72,9 @@ pub struct Settings {
     /// Show torrent statistics on the player while loading
     #[serde(default)]
     pub player_loading_statistics: bool,
+    /// Audio delay in milliseconds per output device name
+    #[serde(default)]
+    pub audio_device_delays: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +174,7 @@ impl Default for Settings {
             subtitles_hide_other_langs: false,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: false,
+            audio_device_delays: BTreeMap::new(),
         }
     }
 }

@@ -1,10 +1,3 @@
-use crate::types::content_settings::ContentSettingsBucket;
-use crate::types::events::DismissedEventsBucket;
-use crate::types::notifications::NotificationsBucket;
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
 use crate::{
     constants::{LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, PROFILE_STORAGE_KEY},
     models::ctx::Ctx,
@@ -17,7 +10,9 @@ use crate::{
         library::LibraryBucket,
         profile::{Auth, AuthKey, GDPRConsent, Profile, User},
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE},
+    unit_tests::{
+        ctx_fixture, default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS, STORAGE,
+    },
 };
 
 use futures::future;
@@ -108,17 +103,7 @@ fn actionctx_authenticate_login() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
@@ -252,17 +237,7 @@ fn actionctx_authenticate_login_with_token() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
@@ -395,17 +370,7 @@ fn actionctx_authenticate_facebook() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
@@ -537,17 +502,7 @@ fn actionctx_authenticate_apple() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
@@ -683,17 +638,7 @@ fn actionctx_authenticate_register() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {

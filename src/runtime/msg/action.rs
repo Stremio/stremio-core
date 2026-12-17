@@ -370,6 +370,8 @@ pub enum ActionPlayer {
     /// - We've watched a movie to the last second
     /// - We've watched a movie series to the last second
     Ended,
+    /// Playback error, keeps the progress on unload until playback resumes.
+    PlaybackFailed,
     /// Marks the given [`Video`] of the [`LibraryItem`] as watched.
     ///
     /// Applicable only when you have a multi-video (e.g. movie series) item.

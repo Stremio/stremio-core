@@ -123,6 +123,7 @@ impl Profile {
             frame_rate_matching_strategy: device.frame_rate_matching_strategy,
             audio_passthrough: device.audio_passthrough,
             surround_sound: device.surround_sound,
+            audio_device_delays: device.audio_device_delays,
             streaming_server_warning_dismissed: device.streaming_server_warning_dismissed,
             send_crash_reports: device.send_crash_reports,
             esc_exit_fullscreen: device.esc_exit_fullscreen,
@@ -164,7 +165,7 @@ fn deserialize_inactive_settings<'de, D: Deserializer<'de>>(
         .collect())
 }
 
-struct DescriptorUniqueVecAdapter;
+pub(crate) struct DescriptorUniqueVecAdapter;
 
 impl UniqueVecAdapter for DescriptorUniqueVecAdapter {
     type Input = Descriptor;

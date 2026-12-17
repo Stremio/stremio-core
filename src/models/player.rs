@@ -138,6 +138,7 @@ pub struct Player {
     pub playback_started: bool,
     #[serde(skip_serializing)]
     pub playback_progressed: bool,
+    pub playback_failed: bool,
     #[serde(skip_serializing)]
     pub ended: bool,
     /// Whether the selected video has been manually marked as watched
@@ -165,6 +166,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         let effects = match msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) => {
+                let seek_history_effects = seek_update::<E>(
+                    self.selected.as_ref(),
+                    self.video_params.as_ref(),
+                    self.series_info.as_ref(),
+                    self.library_item.as_ref(),
+                    &mut self.seek_history,
+                    None,
+                    &ctx.profile,
+                );
                 let same_video = self.selected.as_ref().is_some_and(|previous| {
                     previous
                         .meta_request
@@ -214,6 +224,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         &mut self.library_item,
                         self.next_video.as_ref(),
                         self.playback_progressed,
+                        self.playback_failed,
                         self.marked_video_as_watched,
                         self.marked_season_as_watched,
                         &self.meta_item,
@@ -310,6 +321,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         &mut self.library_item,
                         self.next_video.as_ref(),
                         &self.selected,
+                        self.stream.as_ref().is_some_and(Loadable::is_ready),
                     )
                 };
 
@@ -370,6 +382,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.stream_state_saved_before_meta = false;
                 self.playback_started = false;
                 self.playback_progressed = false;
+                self.playback_failed = false;
                 self.ended = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
@@ -378,6 +391,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 }
                 trakt_event_effects
                     .join(stop_event_effects)
+                    .join(seek_history_effects)
                     .join(item_state_update_effects)
                     .join(selected_effects)
                     .join(meta_item_effects)
@@ -436,6 +450,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.library_item,
                     self.next_video.as_ref(),
                     self.playback_progressed,
+                    self.playback_failed,
                     self.marked_video_as_watched,
                     self.marked_season_as_watched,
                     &self.meta_item,
@@ -468,6 +483,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.playback_started = false;
                 self.playback_progressed = false;
                 self.ended = false;
+                self.playback_failed = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
                 self.marked_season_as_watched = None;
@@ -805,6 +821,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.paused = Some(*paused);
                 let player_event = if !*paused {
                     self.playback_started = true;
+                    self.playback_failed = false;
                     Some(PlayerEventAction::Start)
                 } else if self.playback_started {
                     Some(PlayerEventAction::Pause)
@@ -861,7 +878,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // use the current LibraryItem time offset as the outro time.
                     self.library_item
                         .as_ref()
-                        .map(|library_item| library_item.state.time_offset),
+                        .map(|library_item| library_item.state.time_offset)
+                        .filter(|_| !self.ended),
                     &ctx.profile,
                 );
 
@@ -934,6 +952,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 }))
                 .unchanged()
                 .join(stop_event_effects)
+            }
+            Msg::Action(Action::Player(ActionPlayer::PlaybackFailed))
+                if self.selected.is_some() =>
+            {
+                self.playback_failed = true;
+                Effects::none().unchanged()
             }
             Msg::Action(Action::Player(ActionPlayer::MarkVideoAsWatched(video, is_watched))) => {
                 match (&self.library_item, &self.watched) {
@@ -1035,6 +1059,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.library_item,
                     self.next_video.as_ref(),
                     &self.selected,
+                    self.stream.as_ref().is_some_and(Loadable::is_ready),
                 );
 
                 let watched_effects = watched_update(
@@ -1167,6 +1192,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &mut self.library_item,
                     self.next_video.as_ref(),
                     &self.selected,
+                    self.stream.as_ref().is_some_and(Loadable::is_ready),
                 );
 
                 let watched_effects = watched_update(
@@ -1419,6 +1445,7 @@ fn item_state_update<E: Env>(
     library_item: &mut Option<LibraryItem>,
     next_video: Option<&Video>,
     playback_progressed: bool,
+    playback_failed: bool,
     marked_video_as_watched: bool,
     marked_season_as_watched: Option<u32>,
     meta_item: &Option<ResourceLoadable<MetaItem>>,
@@ -1444,6 +1471,7 @@ fn item_state_update<E: Env>(
         (Some(library_item), _, _)
             if marked_video_as_watched
                 || (playback_progressed
+                    && !playback_failed
                     && library_item.state.duration > 0
                     && library_item.state.time_offset as f64
                         > library_item.state.duration as f64 * CREDITS_THRESHOLD_COEF) =>
@@ -1663,7 +1691,12 @@ fn library_item_state_update(
     library_item: &mut Option<LibraryItem>,
     next_video: Option<&Video>,
     selected: &Option<Selected>,
+    stream_converted: bool,
 ) -> Effects {
+    if !stream_converted {
+        return Effects::none().unchanged();
+    }
+
     match (library_item, selected) {
         (Some(library_item), Some(selected)) => {
             match (&selected.stream_request, &library_item.state.video_id) {
@@ -1796,7 +1829,7 @@ fn seek_update<E: Env + 'static>(
             let premium = auth
                 .user
                 .premium_expire
-                .filter(|premium_expire| premium_expire > &Utc::now());
+                .filter(|premium_expire| premium_expire > &E::now());
 
             // only if user is not premium
             premium.is_none()

@@ -46,8 +46,8 @@ use crate::{
         streams::StreamsBucket,
     },
     unit_tests::{
-        default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, NOW, REQUESTS, STATES,
-        STORAGE,
+        ctx_fixture, default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, NOW, REQUESTS,
+        STATES, STORAGE,
     },
 };
 
@@ -375,7 +375,7 @@ fn test_pull_notifications_and_play_in_player() {
     *NOW.write().unwrap() = Utc.with_ymd_and_hms(2024, 1, 1, 10, 30, 0).unwrap();
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
                     addons: vec![ADDON_1.clone()],
                     ..Default::default()
@@ -408,13 +408,6 @@ fn test_pull_notifications_and_play_in_player() {
                         behavior_hints: Default::default(),
                     }],
                 ),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
             player: Default::default(),
         },
