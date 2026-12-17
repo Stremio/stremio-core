@@ -165,7 +165,7 @@ fn deserialize_inactive_settings<'de, D: Deserializer<'de>>(
         .collect())
 }
 
-struct DescriptorUniqueVecAdapter;
+pub(crate) struct DescriptorUniqueVecAdapter;
 
 impl UniqueVecAdapter for DescriptorUniqueVecAdapter {
     type Input = Descriptor;

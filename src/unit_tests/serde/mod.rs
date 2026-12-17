@@ -36,6 +36,7 @@ mod meta_item_behavior_hints;
 mod meta_item_preview;
 mod poster_shape;
 mod profile;
+mod profiles_addons_response;
 mod resource_path;
 mod resource_request;
 mod resource_response;
