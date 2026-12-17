@@ -31,6 +31,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct Downloads<'a> {
         pub titles: Vec<Title<'a>>,
+        pub loaded: bool,
         pub failed: bool,
     }
 
@@ -97,6 +98,7 @@ mod model {
                     .iter()
                     .map(|title| Title::new(title, ctx, streaming_server_url))
                     .collect(),
+                loaded: downloads.loaded,
                 failed: downloads.failed,
             }
         }
