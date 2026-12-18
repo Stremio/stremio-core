@@ -120,6 +120,10 @@ pub enum Event {
         transport_url: Url,
         id: String,
     },
+    AddonReordered {
+        transport_url: Url,
+        position: usize,
+    },
     SettingsUpdated {
         settings: Settings,
     },

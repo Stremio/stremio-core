@@ -188,6 +188,57 @@ pub fn update_profile<E: Env + 'static>(
             }))
             .unchanged()
         }
+        Msg::Action(Action::Ctx(ActionCtx::UpdateAddonPosition {
+            transport_url,
+            position,
+        })) => {
+            if profile.addons_locked || !can_manage_addons(profile) {
+                return addon_action_error_effects(
+                    OtherError::UserAddonsAreLocked,
+                    Event::AddonReordered {
+                        transport_url: transport_url.to_owned(),
+                        position: *position,
+                    },
+                );
+            }
+
+            let Some(addon_position) = profile
+                .addons
+                .iter()
+                .position(|addon| addon.transport_url == *transport_url)
+            else {
+                return addon_action_error_effects(
+                    OtherError::AddonNotInstalled,
+                    Event::AddonReordered {
+                        transport_url: transport_url.to_owned(),
+                        position: *position,
+                    },
+                );
+            };
+
+            let position = (*position).min(profile.addons.len() - 1);
+            if addon_position == position {
+                return Effects::none().unchanged();
+            }
+
+            let addon = profile.addons.remove(addon_position);
+            profile.addons.insert(position, addon);
+            *addons_generation += 1;
+
+            let push_to_api_effects = match profile.auth_key() {
+                Some(auth_key) => {
+                    Effects::one(push_addons_to_api::<E>(profile.addons.to_owned(), auth_key))
+                        .unchanged()
+                }
+                _ => Effects::none().unchanged(),
+            };
+            Effects::msg(Msg::Event(Event::AddonReordered {
+                transport_url: transport_url.to_owned(),
+                position,
+            }))
+            .join(push_to_api_effects)
+            .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
+        }
 
         Msg::Action(Action::Ctx(ActionCtx::UpgradeAddon(addon))) => {
             if profile.addons_locked || !can_manage_addons(profile) {

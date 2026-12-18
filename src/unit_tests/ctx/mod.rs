@@ -21,6 +21,7 @@ mod rewind_library_item;
 mod switch_profile_pin;
 mod sync_library_with_api;
 mod uninstall_addon;
+mod update_addon_position;
 mod update_content_settings;
 mod update_search_history;
 mod update_settings;

@@ -48,6 +48,15 @@ pub enum ActionCtx {
     UninstallAddon(Descriptor),
     /// Uninstall addon for all profiles (master profile only)
     UninstallAddonAllProfiles(Descriptor),
+    /// Move an installed addon to another position in the addon collection.
+    ///
+    /// The position is the index in the ordered addon list, the same order
+    /// used to plan catalog, stream and subtitle requests. The new order is
+    /// pushed to the API when the user is logged in.
+    UpdateAddonPosition {
+        transport_url: Url,
+        position: usize,
+    },
     UpdateSettings(ProfileSettings),
     AddToLibrary(MetaItemPreview),
     RemoveFromLibrary(String),
