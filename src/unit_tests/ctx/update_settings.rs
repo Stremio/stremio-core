@@ -18,6 +18,7 @@ fn actionctx_updatesettings() {
     let settings = Settings {
         subtitles_language: Some("bg".to_string()),
         subtitles_size: 150,
+        subtitles_show_release_details: true,
         ..Settings::default()
     };
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
