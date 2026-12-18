@@ -724,6 +724,7 @@ impl From<(&DownloadInfo, &Url, &str)> for Stream {
                 lang: external_sub.lang.clone(),
                 url: external_sub.url.clone(),
                 label: Some(external_sub.label.clone()),
+                release_label: None,
                 sub_group: None,
                 sub_group_offset: None,
                 fonts: vec![],

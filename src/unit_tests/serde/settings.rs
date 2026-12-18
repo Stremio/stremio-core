@@ -6,6 +6,22 @@ use serde_test::{assert_de_tokens, assert_tokens, Token};
 use url::Url;
 
 #[test]
+fn subtitle_release_details_default_off_and_remember_the_selected_value() {
+    let mut stored = serde_json::to_value(Settings::default()).unwrap();
+    stored
+        .as_object_mut()
+        .unwrap()
+        .remove("subtitlesShowReleaseDetails");
+    let mut settings: Settings = serde_json::from_value(stored).unwrap();
+    assert!(!settings.subtitles_show_release_details);
+    settings.subtitles_show_release_details = true;
+    let restored: Settings =
+        serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+    assert!(restored.subtitles_show_release_details);
+    assert_eq!(restored.subtitles_language, settings.subtitles_language);
+}
+
+#[test]
 fn settings() {
     assert_tokens(
         &Settings {
@@ -59,13 +75,14 @@ fn settings() {
             profile_lock_last_activity: None,
             show_clock_in_player: true,
             subtitles_hide_other_langs: true,
+            subtitles_show_release_details: true,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: true,
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 47,
+                len: 48,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -176,6 +193,8 @@ fn settings() {
             Token::Str("showClockInPlayer"),
             Token::Bool(true),
             Token::Str("subtitlesHideOtherLangs"),
+            Token::Bool(true),
+            Token::Str("subtitlesShowReleaseDetails"),
             Token::Bool(true),
             Token::Str("boardSpotlight"),
             Token::Struct {
