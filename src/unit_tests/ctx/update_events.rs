@@ -11,17 +11,11 @@ use crate::{
     },
     types::{
         api::{APIResult, GetModalResponse},
-        content_settings::ContentSettingsBucket,
         events::DismissedEventsBucket,
         library::LibraryBucket,
-        notifications::NotificationsBucket,
         profile::Profile,
-        search_history::SearchHistoryBucket,
-        server_urls::ServerUrlsBucket,
-        stream_presets::StreamPresetsBucket,
-        streams::StreamsBucket,
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS},
+    unit_tests::{ctx_fixture, default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS},
 };
 
 fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
@@ -55,17 +49,7 @@ fn test_events() {
 
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                Profile::default(),
-                LibraryBucket::default(),
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(Profile::default(), LibraryBucket::default()),
         },
         vec![],
         1000,

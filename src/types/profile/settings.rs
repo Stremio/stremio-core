@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::constants::STREAMING_SERVER_URL;
 use crate::types::addon::ResourceRequest;
 use chrono::{DateTime, Utc};
@@ -60,6 +62,8 @@ pub struct Settings {
     #[serde(default)]
     pub profile_lock_last_activity: Option<DateTime<Utc>>,
     #[serde(default)]
+    pub player_landscape_lock: bool,
+    #[serde(default)]
     pub show_clock_in_player: bool,
     #[serde(default)]
     pub subtitles_hide_other_langs: bool,
@@ -71,6 +75,9 @@ pub struct Settings {
     /// Show torrent statistics on the player while loading
     #[serde(default)]
     pub player_loading_statistics: bool,
+    /// Audio delay in milliseconds per output device name
+    #[serde(default)]
+    pub audio_device_delays: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,11 +172,13 @@ impl Default for Settings {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(0),
             profile_lock_last_activity: None,
+            player_landscape_lock: false,
             show_clock_in_player: false,
             subtitles_hide_other_langs: false,
             subtitles_show_release_details: false,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: false,
+            audio_device_delays: BTreeMap::new(),
         }
     }
 }

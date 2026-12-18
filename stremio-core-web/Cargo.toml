@@ -1,6 +1,6 @@
  [package]
 name = "stremio-core-web"
-version = "0.69.5"
+version = "0.71.2"
 authors.workspace = true
 edition.workspace = true
 
@@ -19,8 +19,6 @@ env = ["dep:http", "dep:hex", "dep:getrandom", "dep:serde_path_to_error"]
 
 # enable TRACE level of logging in the crate using `tracing`.
 log-trace = []
-
-theater = []
 
 [dependencies]
 stremio-core = { version = "0.1", features = ["derive", "analytics"], path = "../" }

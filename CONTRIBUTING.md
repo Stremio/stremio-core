@@ -10,7 +10,7 @@ Thank you for helping improve stremio-core.
 
 ## Development
 
-stremio-core requires Rust 1.77 or newer (the MSRV is checked in CI).
+stremio-core requires Rust 1.85 or newer (the MSRV is checked in CI).
 
 ```sh
 cargo build

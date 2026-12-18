@@ -3,10 +3,10 @@ use crate::{
     models::{
         common::{DescriptorLoadable, Loadable, ResourceLoadable},
         ctx::{
-            evaluate_remote_config, update_content_settings, update_events, update_library,
-            update_notifications, update_profile, update_remote_config, update_search_history,
-            update_stream_presets, update_streaming_server_urls, update_streams,
-            update_trakt_addon, CtxError, OtherError,
+            evaluate_remote_config, update_content_settings, update_downloads, update_events,
+            update_library, update_notifications, update_profile, update_remote_config,
+            update_search_history, update_stream_presets, update_streaming_server_urls,
+            update_streams, update_trakt_addon, CtxError, OtherError,
         },
     },
     runtime::{
@@ -19,6 +19,7 @@ use crate::{
             DatastoreCommand, DatastoreRequest, LibraryItemsResponse, SuccessResponse,
         },
         content_settings::ContentSettingsBucket,
+        downloads::DownloadsIndex,
         events::{DismissedEventsBucket, Events},
         library::LibraryBucket,
         notifications::NotificationsBucket,
@@ -52,6 +53,8 @@ pub enum CtxStatus {
 #[cfg_attr(test, derivative(Default))]
 pub struct Ctx {
     pub profile: Profile,
+    #[serde(skip)]
+    pub(crate) addons_generation: u64,
     // TODO SubtitlesBucket
     // TODO SearchesBucket
     #[serde(skip)]
@@ -85,6 +88,8 @@ pub struct Ctx {
     pub remote_config: RemoteConfig,
     #[serde(skip)]
     pub remote_config_bucket: RemoteConfigBucket,
+    #[serde(skip)]
+    pub downloads: DownloadsIndex,
 }
 
 impl Ctx {
@@ -102,6 +107,7 @@ impl Ctx {
     ) -> Self {
         Self {
             profile,
+            addons_generation: 0,
             library,
             streams,
             content_settings,
@@ -119,6 +125,7 @@ impl Ctx {
             },
             remote_config: RemoteConfig::default(),
             remote_config_bucket: RemoteConfigBucket::default(),
+            downloads: DownloadsIndex::default(),
         }
     }
 
@@ -154,8 +161,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     }
                     _ => Effects::none().unchanged(),
                 };
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let profile_effects = update_profile::<E>(
+                    &mut self.profile,
+                    &mut self.streams,
+                    &mut self.addons_generation,
+                    &self.status,
+                    msg,
+                );
                 let remote_config_effects = update_remote_config::<E>(
                     &mut self.remote_config,
                     &mut self.remote_config_bucket,
@@ -221,8 +233,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(stream_presets_effects)
             }
             Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => {
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let profile_effects = update_profile::<E>(
+                    &mut self.profile,
+                    &mut self.streams,
+                    &mut self.addons_generation,
+                    &self.status,
+                    msg,
+                );
                 let remote_config_effects = update_remote_config::<E>(
                     &mut self.remote_config,
                     &mut self.remote_config_bucket,
@@ -346,8 +363,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(ctx_effects)
             }
             _ => {
-                let profile_effects =
-                    update_profile::<E>(&mut self.profile, &mut self.streams, &self.status, msg);
+                let profile_effects = update_profile::<E>(
+                    &mut self.profile,
+                    &mut self.streams,
+                    &mut self.addons_generation,
+                    &self.status,
+                    msg,
+                );
                 let remote_config_effects = update_remote_config::<E>(
                     &mut self.remote_config,
                     &mut self.remote_config_bucket,
@@ -396,6 +418,8 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.status,
                     msg,
                 );
+                let downloads_effects =
+                    update_downloads::<E>(&mut self.downloads, &self.profile, &self.library, msg);
                 profile_effects
                     .join(library_effects)
                     .join(streams_effects)
@@ -407,6 +431,7 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     .join(events_effects)
                     .join(stream_presets_effects)
                     .join(remote_config_effects)
+                    .join(downloads_effects)
             }
         }
     }

@@ -16,6 +16,7 @@ use crate::{
             SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
             SupporterTokenResponse,
         },
+        downloads::Download,
         library::{LibraryBucket, LibraryItem, LibraryItemId},
         profile::{Auth, AuthKey, Profile, Settings, User},
         rating::{RatingGetStatusResponse, RatingSendResponse},
@@ -53,7 +54,12 @@ pub enum Internal {
     /// Result for authenticate to API.
     CtxAuthResult(AuthRequest, Result<CtxAuthResponse, CtxError>),
     /// Result for pull addons from API.
-    AddonsAPIResult(APIRequest, Result<Vec<Descriptor>, CtxError>),
+    AddonsAPIResult {
+        auth_key: AuthKey,
+        /// Addon generation at the time the pull was sent.
+        generation: u64,
+        result: Result<Vec<Descriptor>, CtxError>,
+    },
     /// Result for pull user from API.
     UserAPIResult {
         request: APIRequest,
@@ -95,12 +101,14 @@ pub enum Internal {
         stream: Stream,
         stream_request: Option<ResourceRequest>,
         meta_item: ResourceLoadable<MetaItem>,
+        state_saved_before_meta: bool,
     },
     /// Dispatched when stream item's state has changed
     StreamStateChanged {
         state: StreamItemState,
-        stream_request: Option<ResourceRequest>,
-        meta_request: Option<ResourceRequest>,
+        stream: Stream,
+        stream_request: ResourceRequest,
+        meta_item: ResourceLoadable<MetaItem>,
     },
     /// Dispatched when requesting search on catalogs.
     CatalogsWithExtraSearch {
@@ -178,6 +186,14 @@ pub enum Internal {
     StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
     /// Result for removing download by id.
     StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
+    DownloadsListResult(Url, String, Result<Vec<Download>, EnvError>),
+    DownloadsMetaItemResult(String, Result<MetaItem, EnvError>),
+    DownloadsAddResult(String, Result<(), EnvError>),
+    DownloadsSeasonAddResult(Result<(Vec<String>, usize), EnvError>),
+    DownloadsUpdateResult(String, Result<(), EnvError>),
+    DownloadsRemoveResult(String, Result<(), EnvError>),
+    /// Dispatched when downloads change with a flag if the finished downloads changed.
+    DownloadsChanged(bool),
     /// Result for fetching resource from addons.
     ResourceRequestResult(ResourceRequest, Box<Result<ResourceResponse, EnvError>>),
     /// Result for fetching manifest from addon.

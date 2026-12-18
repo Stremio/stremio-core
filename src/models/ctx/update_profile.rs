@@ -2,25 +2,33 @@ use std::collections::HashSet;
 
 use enclose::enclose;
 use futures::{future, FutureExt, TryFutureExt};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
-use crate::constants::{OFFICIAL_ADDONS, PROFILE_STORAGE_KEY, STREAMING_SERVER_URL};
-use crate::models::ctx::{CtxError, CtxStatus, OtherError};
-use crate::runtime::msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg};
-use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
-
-use crate::types::{
-    addon::Descriptor,
-    api::{
-        fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
-        CollectionResponse, SuccessResponse,
+use crate::{
+    constants::{
+        OFFICIAL_ADDONS, PROFILE_PIN_STORAGE_KEY, PROFILE_STORAGE_KEY, STREAMING_SERVER_URL,
     },
-    profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
-    streams::StreamsBucket,
+    models::ctx::{CtxError, CtxStatus, OtherError},
+    runtime::{
+        msg::{Action, ActionCtx, CtxAuthResponse, Event, Internal, Msg},
+        Effect, EffectFuture, Effects, Env, EnvError, EnvFuture, EnvFutureExt, TryEnvFuture,
+    },
+    types::{
+        addon::Descriptor,
+        api::{
+            fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
+            CollectionResponse, SuccessResponse,
+        },
+        profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
+        streams::StreamsBucket,
+    },
 };
 
 pub fn update_profile<E: Env + 'static>(
     profile: &mut Profile,
     streams: &mut StreamsBucket,
+    addons_generation: &mut u64,
     status: &CtxStatus,
     msg: &Msg,
 ) -> Effects {
@@ -40,6 +48,7 @@ pub fn update_profile<E: Env + 'static>(
             };
             if *profile != next_profile {
                 *profile = next_profile;
+                *addons_generation += 1;
                 Effects::msg(Msg::Internal(Internal::ProfileChanged))
             } else {
                 Effects::none().unchanged()
@@ -82,6 +91,7 @@ pub fn update_profile<E: Env + 'static>(
         }
         Msg::Action(Action::Ctx(ActionCtx::PushAddonsToAPI)) => match profile.auth_key() {
             Some(auth_key) => {
+                *addons_generation += 1;
                 Effects::one(push_addons_to_api::<E>(profile.addons.to_owned(), auth_key))
                     .unchanged()
             }
@@ -99,7 +109,10 @@ pub fn update_profile<E: Env + 'static>(
             .unchanged(),
         },
         Msg::Action(Action::Ctx(ActionCtx::PullAddonsFromAPI)) => match profile.auth_key() {
-            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            Some(auth_key) => {
+                *addons_generation += 1;
+                Effects::one(pull_addons_from_api::<E>(auth_key, *addons_generation)).unchanged()
+            }
             _ => {
                 let next_addons = profile
                     .addons
@@ -138,6 +151,7 @@ pub fn update_profile<E: Env + 'static>(
                     .collect();
                 if profile.addons != next_addons {
                     profile.addons = next_addons;
+                    *addons_generation += 1;
                     Effects::msg(Msg::Event(Event::AddonsPulledFromAPI { transport_urls }))
                         .join(Effects::msg(Msg::Internal(Internal::ProfileChanged)))
                 } else {
@@ -199,6 +213,7 @@ pub fn update_profile<E: Env + 'static>(
                 return addon_upgrade_error_effects(addon, OtherError::AddonIsProtected);
             }
             addon.clone_into(&mut profile.addons[addon_position]);
+            *addons_generation += 1;
             let push_to_api_effects = match profile.auth_key() {
                 Some(auth_key) => {
                     Effects::one(push_addons_to_api::<E>(profile.addons.to_owned(), auth_key))
@@ -240,6 +255,7 @@ pub fn update_profile<E: Env + 'static>(
             if let Some(addon_position) = addon_position {
                 if !profile.addons[addon_position].flags.protected && !addon.flags.protected {
                     profile.addons.remove(addon_position);
+                    *addons_generation += 1;
 
                     // Remove stream related to this addon from the streams bucket
                     streams
@@ -275,6 +291,7 @@ pub fn update_profile<E: Env + 'static>(
             } else if *update_all_profiles {
                 let push_to_api_effects = match profile.auth_key() {
                     Some(auth_key) => {
+                        *addons_generation += 1;
                         Effects::one(uninstall_addon_all_profiles::<E>(addon.clone(), auth_key))
                     }
                     _ => Effects::none(),
@@ -368,6 +385,7 @@ pub fn update_profile<E: Env + 'static>(
                         pid.to_owned(),
                         pin.to_owned().unwrap_or_default(),
                         Some(master_key.to_owned()),
+                        profile.uid().as_ref() == Some(pid),
                     ))
                     .unchanged()
                 }
@@ -410,8 +428,10 @@ pub fn update_profile<E: Env + 'static>(
 
             if *profile != next_profile {
                 *profile = next_profile;
+                *addons_generation += 1;
                 let save_effect = Effects::msg(Msg::Internal(Internal::ProfileChanged));
-                let addons_effect = Effects::one(pull_addons_from_api::<E>(&auth.key));
+                let addons_effect =
+                    Effects::one(pull_addons_from_api::<E>(&auth.key, *addons_generation));
                 let profile_switched_event = Effects::msg(Msg::Event(Event::ProfileSwitched {
                     uid: Some(auth.user.id.clone()),
                 }));
@@ -424,7 +444,10 @@ pub fn update_profile<E: Env + 'static>(
             }
         }
         Msg::Internal(Internal::ActiveProfileDataImported) => match profile.auth_key() {
-            Some(auth_key) => Effects::one(pull_addons_from_api::<E>(auth_key)).unchanged(),
+            Some(auth_key) => {
+                *addons_generation += 1;
+                Effects::one(pull_addons_from_api::<E>(auth_key, *addons_generation)).unchanged()
+            }
             _ => Effects::none().unchanged(),
         },
         Msg::Internal(Internal::InstallAddon {
@@ -458,6 +481,7 @@ pub fn update_profile<E: Env + 'static>(
                     } else {
                         profile.addons.push(addon.to_owned());
                     };
+                    *addons_generation += 1;
                     let push_to_api_effects = match profile.auth_key() {
                         Some(auth_key) => {
                             if *update_all_profiles {
@@ -487,6 +511,7 @@ pub fn update_profile<E: Env + 'static>(
             } else if *update_all_profiles {
                 let push_to_api_effects = match profile.auth_key() {
                     Some(auth_key) => {
+                        *addons_generation += 1;
                         Effects::one(install_addon_all_profiles::<E>(addon.clone(), auth_key))
                     }
                     _ => Effects::none(),
@@ -510,6 +535,7 @@ pub fn update_profile<E: Env + 'static>(
                     ..
                 }),
             ) if loading_auth_request == auth_request => {
+                *addons_generation += 1;
                 let (mut settings, inactive_settings) =
                     profile.settings_for(Some(&auth.user.id), Settings::default());
                 // The saved streaming server URLs are reset on login as well
@@ -531,10 +557,11 @@ pub fn update_profile<E: Env + 'static>(
             }
             _ => Effects::none().unchanged(),
         },
-        Msg::Internal(Internal::AddonsAPIResult(
-            APIRequest::AddonCollectionGet { auth_key, .. },
+        Msg::Internal(Internal::AddonsAPIResult {
+            auth_key,
+            generation,
             result,
-        )) if profile.auth_key() == Some(auth_key) => {
+        }) if profile.auth_key() == Some(auth_key) && *addons_generation == *generation => {
             let profile_effects = match result {
                 Ok(addons) => {
                     let prev_transport_urls = profile
@@ -584,6 +611,14 @@ pub fn update_profile<E: Env + 'static>(
 
             addons_locked_effects.join(profile_effects)
         }
+        Msg::Internal(Internal::AddonsAPIResult { auth_key, .. })
+            if profile.auth_key() == Some(auth_key) =>
+        {
+            Effects::msg(Msg::Event(Event::AddonsPulledFromAPI {
+                transport_urls: vec![],
+            }))
+            .unchanged()
+        }
         Msg::Internal(Internal::UserAPIResult {
             request: APIRequest::GetUser { auth_key },
             result,
@@ -593,6 +628,7 @@ pub fn update_profile<E: Env + 'static>(
                 // Keep the current settings when there is no slot, tvOS restores them before the token login
                 (profile.settings, profile.inactive_settings) =
                     profile.settings_for(Some(&user.id), profile.settings.clone());
+                *addons_generation += 1;
                 profile.auth = Some(Auth {
                     key: auth_key.to_owned(),
                     user: user.to_owned(),
@@ -622,6 +658,9 @@ pub fn update_profile<E: Env + 'static>(
                     let effects =
                         Effects::msg(Msg::Event(Event::UserPulledFromAPI { uid: profile.uid() }));
                     if *overwritten {
+                        if profile.auth_key() != Some(auth_key) {
+                            *addons_generation += 1;
+                        }
                         profile.auth = Some(Auth {
                             key: auth_key.clone(),
                             user: user.clone(),
@@ -753,9 +792,10 @@ fn push_user_to_api<E: Env + 'static>(user: User, auth_key: &AuthKey) -> Effect 
     .into()
 }
 
-fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
+fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey, generation: u64) -> Effect {
+    let auth_key = auth_key.to_owned();
     let request = APIRequest::AddonCollectionGet {
-        auth_key: auth_key.to_owned(),
+        auth_key: auth_key.clone(),
         update: true,
     };
     EffectFuture::Concurrent(
@@ -766,15 +806,29 @@ fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey) -> Effect {
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
             .map_ok(|CollectionResponse { addons, .. }| addons)
-            .map(move |result| Msg::Internal(Internal::AddonsAPIResult(request, result)))
+            .map(move |result| {
+                Msg::Internal(Internal::AddonsAPIResult {
+                    auth_key,
+                    generation,
+                    result,
+                })
+            })
             .boxed_env(),
     )
     .into()
 }
 
 fn push_profile_to_storage<E: Env + 'static>(profile: &Profile) -> Effect {
+    let logged_out = profile.auth.is_none();
     EffectFuture::Sequential(
         E::set_storage(PROFILE_STORAGE_KEY, Some(profile))
+            .and_then(move |_| {
+                if logged_out {
+                    E::set_storage::<()>(PROFILE_PIN_STORAGE_KEY, None)
+                } else {
+                    future::ok(()).boxed_env()
+                }
+            })
             .map(enclose!((profile.uid() => uid) move |result| match result {
                 Ok(_) => Msg::Event(Event::ProfilePushedToStorage { uid }),
                 Err(error) => Msg::Event(Event::Error {
@@ -848,11 +902,12 @@ fn authenticate_profile<E: Env + 'static>(
     profile_id: UserId,
     pin: String,
     master_key: Option<AuthKey>,
+    is_loaded: bool,
 ) -> Effect {
     let request = APIRequest::AuthenticateProfile {
         auth_key: auth_key.to_owned(),
-        profile_id,
-        pin,
+        profile_id: profile_id.to_owned(),
+        pin: pin.to_owned(),
     };
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, AuthenticateProfileResponse>(&request)
@@ -861,21 +916,27 @@ fn authenticate_profile<E: Env + 'static>(
                 APIResult::Ok(result) => future::ok(result),
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
-            .map(
-                move |result: Result<AuthenticateProfileResponse, CtxError>| match result {
-                    Ok(response) => Msg::Internal(Internal::ProfileSwitched {
-                        auth: Auth {
-                            key: response.auth_key,
-                            user: response.user,
-                        },
-                        master_key,
-                    }),
-                    Err(error) => Msg::Event(Event::Error {
-                        error,
-                        source: Box::new(Event::ProfileSwitched { uid: None }),
-                    }),
-                },
-            )
+            .then(move |result| match result {
+                Ok(response) => push_profile_pin_to_storage::<E>(&response.user.id, &pin)
+                    .map(move |_| {
+                        Msg::Internal(Internal::ProfileSwitched {
+                            auth: Auth {
+                                key: response.auth_key,
+                                user: response.user,
+                            },
+                            master_key,
+                        })
+                    })
+                    .boxed_env(),
+                Err(error @ CtxError::Env(EnvError::Fetch(_))) if is_loaded => {
+                    unlock_profile_offline::<E>(profile_id, pin, error)
+                }
+                Err(error) => future::ready(Msg::Event(Event::Error {
+                    error,
+                    source: Box::new(Event::ProfileSwitched { uid: None }),
+                }))
+                .boxed_env(),
+            })
             .boxed_env(),
     )
     .into()
@@ -894,7 +955,7 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
                 APIResult::Ok(user) => future::ok(user),
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
-            .and_then(move |user| {
+            .and_then(enclose!((pin) move |user| {
                 // Get the master profile ID from the user
                 let master_id = user.parent_id.clone().unwrap_or_else(|| user.id.clone());
 
@@ -911,23 +972,73 @@ fn switch_to_master_account<E: Env + 'static>(master_key: &AuthKey, pin: String)
                         APIResult::Ok(response) => future::ok(response),
                         APIResult::Err(error) => future::err(CtxError::from(error)),
                     })
-            })
-            .map(move |result| match result {
-                Ok(response) => Msg::Internal(Internal::ProfileSwitched {
-                    auth: Auth {
-                        key: response.auth_key,
-                        user: response.user,
-                    },
-                    master_key: None, // Clear master_key when switching back to master
-                }),
-                Err(error) => Msg::Event(Event::Error {
+            }))
+            .then(move |result| match result {
+                Ok(response) => push_profile_pin_to_storage::<E>(&response.user.id, &pin)
+                    .map(move |_| {
+                        Msg::Internal(Internal::ProfileSwitched {
+                            auth: Auth {
+                                key: response.auth_key,
+                                user: response.user,
+                            },
+                            master_key: None, // Clear master_key when switching back to master
+                        })
+                    })
+                    .boxed_env(),
+                Err(error) => future::ready(Msg::Event(Event::Error {
                     error,
                     source: Box::new(Event::ProfileSwitched { uid: None }),
-                }),
+                }))
+                .boxed_env(),
             })
             .boxed_env(),
     )
     .into()
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProfilePin {
+    uid: UserId,
+    hash: String,
+}
+
+fn hash_pin(uid: &UserId, pin: &str) -> String {
+    hex::encode(Sha256::digest(format!("{}:{pin}", uid.0)))
+}
+
+fn push_profile_pin_to_storage<E: Env + 'static>(uid: &UserId, pin: &str) -> TryEnvFuture<()> {
+    let profile_pin = (!pin.is_empty()).then(|| ProfilePin {
+        uid: uid.to_owned(),
+        hash: hash_pin(uid, pin),
+    });
+    E::set_storage(PROFILE_PIN_STORAGE_KEY, profile_pin.as_ref())
+}
+
+fn unlock_profile_offline<E: Env + 'static>(
+    uid: UserId,
+    pin: String,
+    error: CtxError,
+) -> EnvFuture<'static, Msg> {
+    E::get_storage::<ProfilePin>(PROFILE_PIN_STORAGE_KEY)
+        .map(move |result| {
+            let error = match result {
+                Ok(Some(profile_pin)) if profile_pin.uid == uid => {
+                    if profile_pin.hash == hash_pin(&uid, &pin) {
+                        return Msg::Event(Event::ProfileSwitched { uid: Some(uid) });
+                    }
+                    CtxError::from(APIError {
+                        message: "Incorrect PIN.".to_owned(),
+                        code: 54,
+                    })
+                }
+                _ => error,
+            };
+            Msg::Event(Event::Error {
+                error,
+                source: Box::new(Event::ProfileSwitched { uid: None }),
+            })
+        })
+        .boxed_env()
 }
 
 fn install_addon_all_profiles<E: Env + 'static>(addon: Descriptor, auth_key: &AuthKey) -> Effect {

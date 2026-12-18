@@ -3,6 +3,7 @@ use crate::types::profile::{
 };
 use chrono::{TimeZone, Utc};
 use serde_test::{assert_de_tokens, assert_tokens, Token};
+use std::collections::BTreeMap;
 use url::Url;
 
 #[test]
@@ -73,16 +74,18 @@ fn settings() {
             discord_rpc_enabled: false,
             profile_lock_timeout: Some(1),
             profile_lock_last_activity: None,
+            player_landscape_lock: true,
             show_clock_in_player: true,
             subtitles_hide_other_langs: true,
             subtitles_show_release_details: true,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: true,
+            audio_device_delays: BTreeMap::from([("Headphones".to_owned(), -300)]),
         },
         &[
             Token::Struct {
                 name: "Settings",
-                len: 48,
+                len: 50,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -190,6 +193,8 @@ fn settings() {
             Token::U32(1),
             Token::Str("profileLockLastActivity"),
             Token::None,
+            Token::Str("playerLandscapeLock"),
+            Token::Bool(true),
             Token::Str("showClockInPlayer"),
             Token::Bool(true),
             Token::Str("subtitlesHideOtherLangs"),
@@ -211,6 +216,11 @@ fn settings() {
             Token::StructEnd,
             Token::Str("playerLoadingStatistics"),
             Token::Bool(true),
+            Token::Str("audioDeviceDelays"),
+            Token::Map { len: Some(1) },
+            Token::Str("Headphones"),
+            Token::I64(-300),
+            Token::MapEnd,
             Token::StructEnd,
         ],
     );

@@ -9,6 +9,7 @@ use crate::types::addon::{Descriptor, ExtraProp, OptionsLimit};
 
 pub const SCHEMA_VERSION_STORAGE_KEY: &str = "schema_version";
 pub const PROFILE_STORAGE_KEY: &str = "profile";
+pub const PROFILE_PIN_STORAGE_KEY: &str = "profile_pin";
 pub const LIBRARY_STORAGE_KEY: &str = "library";
 pub const LIBRARY_RECENT_STORAGE_KEY: &str = "library_recent";
 pub const STREAMS_STORAGE_KEY: &str = "streams";
@@ -71,6 +72,7 @@ pub const SUPPORTER_TOKEN_RENEW_BEFORE_SECONDS: i64 = 60;
 ///
 /// `LibraryItem.state.time_watched` > `LibraryItem.state.duration` * [`WATCHED_THRESHOLD_COEF`]
 pub const WATCHED_THRESHOLD_COEF: f64 = 0.7;
+pub const DOWNLOAD_SUBTITLES_PER_LANGUAGE: usize = 2;
 pub const CREDITS_THRESHOLD_COEF: f64 = 0.9;
 /// The latest migration scheme version
 pub const SCHEMA_VERSION: u32 = 31;

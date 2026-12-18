@@ -116,6 +116,9 @@ impl<E: Env + 'static, F: LibraryFilter> UpdateWithCtx<E> for LibraryByType<F> {
                 &ctx.library,
                 &ctx.notifications,
             ),
+            Msg::Internal(Internal::DownloadsChanged(true)) if self.selected.is_some() => {
+                Effects::none()
+            }
             _ => Effects::none().unchanged(),
         }
     }
