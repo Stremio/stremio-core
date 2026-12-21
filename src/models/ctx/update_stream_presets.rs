@@ -24,32 +24,14 @@ pub fn update_stream_presets<E: Env + 'static>(
             *stream_presets = next_stream_presets;
             Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
         }
-        Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
-            let new_uid = Some(auth.user.id.to_owned());
-            if stream_presets.uid == new_uid {
-                // Reauth to same profile — preserve current state (including selected preset)
-                Effects::none().unchanged()
-            } else {
-                let next_stream_presets = StreamPresetsBucket::default();
-                *stream_presets = next_stream_presets;
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
-            }
+        Msg::Internal(Internal::ProfileSwitched { auth, .. })
+            if stream_presets.uid.as_ref() != Some(&auth.user.id) =>
+        {
+            sync_profile_presets::<E>(stream_presets, profile)
         }
-        Msg::Internal(Internal::CtxAuthResult(auth_request, result)) => match (status, result) {
-            (CtxStatus::Loading(loading_auth_request), Ok(auth_response))
-                if loading_auth_request == auth_request =>
-            {
-                let mut new_bucket =
-                    StreamPresetsBucket::new(Some(auth_response.auth.user.id.clone()));
-
-                if let Some(prefs) = auth_response.auth.user.premium_prefs.as_ref() {
-                    if let Some(api_presets) = prefs.stream_presets.as_ref() {
-                        new_bucket.update_from_api(api_presets.clone());
-                    }
-                }
-
-                *stream_presets = new_bucket;
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
+        Msg::Internal(Internal::CtxAuthResult(request, Ok(_))) => match status {
+            CtxStatus::Loading(pending) if pending == request => {
+                sync_profile_presets::<E>(stream_presets, profile)
             }
             _ => Effects::none().unchanged(),
         },
@@ -72,30 +54,28 @@ pub fn update_stream_presets<E: Env + 'static>(
         Msg::Internal(Internal::StreamPresetsChanged) => {
             Effects::one(push_stream_presets_to_storage::<E>(stream_presets)).unchanged()
         }
-        Msg::Internal(Internal::ProfileChanged) => profile
-            .has_feature::<E>(|features| features.stream_presets)
-            .then(|| {
-                if stream_presets.uid.is_none() {
-                    stream_presets.uid = profile.uid();
-                }
-                if let Some(prefs) = profile
-                    .auth
-                    .as_ref()
-                    .and_then(|auth| auth.user.premium_prefs.as_ref())
-                    .and_then(|prefs| prefs.stream_presets.as_ref())
-                {
-                    stream_presets.update_from_api(prefs.clone());
-                }
-
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
-            })
-            .unwrap_or_else(|| {
-                let next_stream_presets = StreamPresetsBucket::default();
-                *stream_presets = next_stream_presets;
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
-            }),
+        Msg::Internal(Internal::ProfileChanged) => {
+            sync_profile_presets::<E>(stream_presets, profile)
+        }
         _ => Effects::none().unchanged(),
     }
+}
+
+fn sync_profile_presets<E: Env>(
+    stream_presets: &mut StreamPresetsBucket,
+    profile: &Profile,
+) -> Effects {
+    let user = profile
+        .auth
+        .as_ref()
+        .filter(|_| profile.has_feature::<E>(|features| features.stream_presets))
+        .map(|auth| &auth.user);
+    stream_presets.update_for_profile(
+        user.map(|user| user.id.clone()),
+        user.and_then(|user| user.premium_prefs.as_ref())
+            .and_then(|prefs| prefs.stream_presets.as_ref()),
+    );
+    Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
 }
 
 fn stream_presets_mutated_effects<E: Env + 'static>(
