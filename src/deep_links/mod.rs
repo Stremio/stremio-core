@@ -16,7 +16,7 @@ use crate::{
         query_params_encode,
         resource::{
             build_magnet_uri, get_download_url, get_m3u_data_uri, get_magnet_url,
-            get_streaming_url, MetaItem, MetaItemPreview, Stream, StreamSource, Video,
+            get_streaming_url, MetaItem, MetaItemPreview, SeriesInfo, Stream, StreamSource, Video,
         },
         streams::{ConvertedStreamSource, StreamsItem},
     },
@@ -120,6 +120,48 @@ fn x_callback_open_player(
         tvos: Some(url),
         ..Default::default()
     }
+}
+
+/// Build a filename that Infuse can match, e.g. `Title (2008) S01E02`, for streams without one.
+/// Otherwise Infuse matches the last url segment, which is often only the index of the file.
+fn infuse_filename(meta_item: &MetaItem, video_id: &str) -> Option<String> {
+    let preview = &meta_item.preview;
+    // Characters which Infuse advises against using in filenames
+    let title = preview.name.replace(
+        |character: char| {
+            character.is_control()
+                || matches!(
+                    character,
+                    '"' | '\\' | '/' | ':' | '|' | '<' | '>' | '*' | '?'
+                )
+        },
+        " ",
+    );
+    let mut filename = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if filename.is_empty() {
+        return None;
+    }
+
+    // `release_info` is either a year or a range of years, e.g. `2008-2013`
+    let year = preview
+        .release_info
+        .as_deref()
+        .and_then(|release_info| release_info.trim().get(..4))
+        .filter(|year| year.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(|year| format!("({year})"));
+    if let Some(year) = year.filter(|year| !filename.ends_with(year.as_str())) {
+        filename.push_str(&format!(" {year}"));
+    }
+
+    let series_info = meta_item
+        .videos
+        .iter()
+        .find(|video| video.id == video_id)
+        .and_then(|video| video.series_info.as_ref());
+    if let Some(SeriesInfo { season, episode }) = series_info {
+        filename.push_str(&format!(" S{season:02}E{episode:02}"));
+    }
+    Some(filename)
 }
 
 impl From<(&Stream, Option<&Url>, &Settings)> for ExternalPlayerLink {
@@ -677,6 +719,49 @@ impl
             Option<&LibraryItem>,
         ),
     ) -> Self {
+        StreamDeepLinks::from((
+            stream,
+            stream_request,
+            meta_request,
+            streaming_server_url,
+            settings,
+            library_item,
+            None,
+        ))
+    }
+}
+
+impl
+    From<(
+        &Stream,
+        &ResourceRequest,
+        &ResourceRequest,
+        Option<&Url>,
+        &Settings,
+        Option<&LibraryItem>,
+        Option<&MetaItem>,
+    )> for StreamDeepLinks
+{
+    /// The [`MetaItem`] is used to name streams without a filename when they are opened in Infuse.
+    fn from(
+        (
+            stream,
+            stream_request,
+            meta_request,
+            streaming_server_url,
+            settings,
+            library_item,
+            meta_item,
+        ): (
+            &Stream,
+            &ResourceRequest,
+            &ResourceRequest,
+            Option<&Url>,
+            &Settings,
+            Option<&LibraryItem>,
+            Option<&MetaItem>,
+        ),
+    ) -> Self {
         let mut external_player =
             ExternalPlayerLink::from((stream, streaming_server_url, settings));
         if let Some(player_type @ ("infuse" | "nativeplayer")) = settings.player_type.as_deref() {
@@ -691,13 +776,21 @@ impl
                     utf8_percent_encode(&meta_request.path.id, URI_COMPONENT_ENCODE_SET),
                     utf8_percent_encode(&stream_request.path.id, URI_COMPONENT_ENCODE_SET)
                 );
+                let filename = stream
+                    .behavior_hints
+                    .filename
+                    .as_deref()
+                    .filter(|filename| !filename.trim().is_empty());
+                let meta_filename = meta_item
+                    .filter(|_| player_type == "infuse" && filename.is_none())
+                    .and_then(|meta_item| infuse_filename(meta_item, &stream_request.path.id));
                 external_player.open_player = Some(x_callback_open_player(
                     player_type,
                     streaming,
                     &callback_url,
                     &callback_url,
                     position,
-                    stream.behavior_hints.filename.as_deref(),
+                    filename.or(meta_filename.as_deref()),
                 ));
             }
         }

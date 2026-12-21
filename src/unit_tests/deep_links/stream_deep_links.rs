@@ -3,7 +3,9 @@ use crate::deep_links::StreamDeepLinks;
 use crate::types::addon::{ResourcePath, ResourceRequest};
 use crate::types::library::{LibraryItem, LibraryItemState};
 use crate::types::profile::Settings;
-use crate::types::resource::{Stream, StreamBehaviorHints, StreamProxyHeaders, StreamSource};
+use crate::types::resource::{
+    MetaItem, Stream, StreamBehaviorHints, StreamProxyHeaders, StreamSource,
+};
 use base64::Engine;
 use percent_encoding::utf8_percent_encode;
 use std::collections::HashMap;
@@ -264,6 +266,136 @@ fn stream_deep_links_infuse_resumes_library_item_position() {
 
     assert_eq!(query_param(&infuse_link("tt123:1:2"), "position"), "125");
     assert!(!infuse_link("tt123:1:3").contains("position="));
+}
+
+fn infuse_link_filename(
+    meta_item: serde_json::Value,
+    video_id: &str,
+    stream_filename: Option<&str>,
+    player_type: &str,
+) -> Option<String> {
+    let meta_item = serde_json::from_value::<MetaItem>(meta_item).unwrap();
+    let stream = Stream {
+        source: StreamSource::Torrent {
+            info_hash: [1; 20],
+            file_idx: Some(2),
+            announce: vec![],
+            file_must_include: vec![],
+        },
+        name: Some("1080p".to_owned()),
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: StreamBehaviorHints {
+            filename: stream_filename.map(str::to_owned),
+            ..Default::default()
+        },
+    };
+    let r#type = meta_item.preview.r#type.as_str();
+    let stream_request = ResourceRequest {
+        base: Url::from_str("http://stream.addon").unwrap(),
+        path: ResourcePath::without_extra("stream", r#type, video_id),
+    };
+    let meta_request = ResourceRequest {
+        base: Url::from_str("http://meta.addon").unwrap(),
+        path: ResourcePath::without_extra("meta", r#type, &meta_item.preview.id),
+    };
+    let streaming_server_url = Url::parse(STREAMING_SERVER_URL).unwrap();
+    let settings = Settings {
+        player_type: Some(player_type.to_owned()),
+        streaming_server_url: streaming_server_url.clone(),
+        ..Default::default()
+    };
+    let link = StreamDeepLinks::from((
+        &stream,
+        &stream_request,
+        &meta_request,
+        Some(&streaming_server_url),
+        &settings,
+        None,
+        Some(&meta_item),
+    ))
+    .external_player
+    .open_player
+    .unwrap()
+    .tvos
+    .unwrap();
+    let filename = Url::parse(&link)
+        .unwrap()
+        .query_pairs()
+        .find(|(key, _)| key == "filename")
+        .map(|(_, value)| value.into_owned());
+    filename
+}
+
+#[test]
+fn stream_deep_links_infuse_names_series_streams_without_filename() {
+    let series = serde_json::json!({
+        "id": "tt123",
+        "type": "series",
+        "name": "Example: Series",
+        "releaseInfo": "2008-2013",
+        "videos": [
+            { "id": "tt123:1:2", "title": "Second", "season": 1, "episode": 2 },
+            { "id": "custom", "title": "Custom", "season": 10, "episode": 101 },
+            { "id": "unnumbered", "title": "Unnumbered" },
+        ],
+    });
+    let filename = |video_id: &str, stream_filename: Option<&str>| {
+        infuse_link_filename(series.clone(), video_id, stream_filename, "infuse")
+    };
+
+    for missing in [None, Some(""), Some(" ")] {
+        assert_eq!(
+            filename("tt123:1:2", missing).as_deref(),
+            Some("Example Series (2008) S01E02")
+        );
+    }
+    assert_eq!(
+        filename("custom", None).as_deref(),
+        Some("Example Series (2008) S10E101")
+    );
+    assert_eq!(
+        filename("unnumbered", None).as_deref(),
+        Some("Example Series (2008)")
+    );
+    assert_eq!(
+        filename("tt123:1:2", Some("Release.S01E02.mkv")).as_deref(),
+        Some("Release.S01E02.mkv")
+    );
+    assert_eq!(
+        infuse_link_filename(series.clone(), "tt123:1:2", None, "nativeplayer"),
+        None
+    );
+}
+
+#[test]
+fn stream_deep_links_infuse_names_movie_streams_without_filename() {
+    let filename = |name: &str, release_info: Option<&str>| {
+        let movie = serde_json::json!({
+            "id": "tt123",
+            "type": "movie",
+            "name": name,
+            "releaseInfo": release_info,
+        });
+        infuse_link_filename(movie, "tt123", None, "infuse")
+    };
+
+    assert_eq!(
+        filename("Am\u{e9}lie & Friends", Some("2001")).as_deref(),
+        Some("Am\u{e9}lie & Friends (2001)")
+    );
+    assert_eq!(
+        filename("Example (2001)", Some("2001")).as_deref(),
+        Some("Example (2001)")
+    );
+    for release_info in [None, Some("TBA"), Some("Soon")] {
+        assert_eq!(
+            filename("Example", release_info).as_deref(),
+            Some("Example")
+        );
+    }
+    assert_eq!(filename(" ?/ ", Some("2001")), None);
 }
 
 #[test]
