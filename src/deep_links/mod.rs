@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use chrono::NaiveDate;
 use percent_encoding::utf8_percent_encode;
 use serde::Serialize;
@@ -108,11 +110,20 @@ fn x_callback_open_player(
         "{player_type}://x-callback-url/play?x-success={success_url}&x-error={error_url}&url={url_encoded}{position}"
     );
 
+    let is_infuse = player_type == "infuse";
+    let filename = filename.map(|filename| {
+        if is_infuse {
+            // The macOS shell encodes spaces as `+`, which Infuse doesn't decode, so it ignores the
+            // filename and matches the url instead. Infuse treats dots and spaces as equivalent.
+            Cow::Owned(filename.split_whitespace().collect::<Vec<_>>().join("."))
+        } else {
+            Cow::Borrowed(filename)
+        }
+    });
     if let Some(filename) = filename.filter(|filename| !filename.is_empty()) {
-        let filename_encoded = utf8_percent_encode(filename, URI_COMPONENT_ENCODE_SET);
+        let filename_encoded = utf8_percent_encode(&filename, URI_COMPONENT_ENCODE_SET);
         url.push_str(&format!("&filename={filename_encoded}"));
     }
-    let is_infuse = player_type == "infuse";
     OpenPlayerLink {
         ios: is_infuse.then(|| url.clone()),
         macos: is_infuse.then(|| url.clone()),

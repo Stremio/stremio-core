@@ -348,20 +348,30 @@ fn stream_deep_links_infuse_names_series_streams_without_filename() {
     for missing in [None, Some(""), Some(" ")] {
         assert_eq!(
             filename("tt123:1:2", missing).as_deref(),
-            Some("Example Series (2008) S01E02")
+            Some("Example.Series.(2008).S01E02")
         );
     }
     assert_eq!(
         filename("custom", None).as_deref(),
-        Some("Example Series (2008) S10E101")
+        Some("Example.Series.(2008).S10E101")
     );
     assert_eq!(
         filename("unnumbered", None).as_deref(),
-        Some("Example Series (2008)")
+        Some("Example.Series.(2008)")
     );
     assert_eq!(
         filename("tt123:1:2", Some("Release.S01E02.mkv")).as_deref(),
         Some("Release.S01E02.mkv")
+    );
+    // Spaces don't survive the macOS shell
+    let spaced = "Example's Series (2008) - S01E02 - Second (1080p).mkv";
+    assert_eq!(
+        filename("tt123:1:2", Some(spaced)).as_deref(),
+        Some("Example's.Series.(2008).-.S01E02.-.Second.(1080p).mkv")
+    );
+    assert_eq!(
+        infuse_link_filename(series.clone(), "tt123:1:2", Some(spaced), "nativeplayer").as_deref(),
+        Some(spaced)
     );
     assert_eq!(
         infuse_link_filename(series.clone(), "tt123:1:2", None, "nativeplayer"),
@@ -383,11 +393,11 @@ fn stream_deep_links_infuse_names_movie_streams_without_filename() {
 
     assert_eq!(
         filename("Am\u{e9}lie & Friends", Some("2001")).as_deref(),
-        Some("Am\u{e9}lie & Friends (2001)")
+        Some("Am\u{e9}lie.&.Friends.(2001)")
     );
     assert_eq!(
         filename("Example (2001)", Some("2001")).as_deref(),
-        Some("Example (2001)")
+        Some("Example.(2001)")
     );
     for release_info in [None, Some("TBA"), Some("Soon")] {
         assert_eq!(
