@@ -83,6 +83,9 @@ impl DownloadsIndex {
             name: original.map_or_else(|| download.file_name.clone(), |stream| stream.name.clone()),
             description: original.and_then(|stream| stream.description.clone()),
             thumbnail: None,
+            badges: original
+                .map(|stream| stream.badges.clone())
+                .unwrap_or_default(),
             subtitles,
             behavior_hints: original
                 .map(|stream| StreamBehaviorHints {

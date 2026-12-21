@@ -465,6 +465,7 @@ fn test_pull_notifications_and_play_in_player() {
                     name: None,
                     description: None,
                     thumbnail: None,
+                    badges: vec![],
                     subtitles: vec![],
                     behavior_hints: Default::default(),
                 },

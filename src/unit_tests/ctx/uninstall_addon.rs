@@ -33,6 +33,7 @@ fn create_addon_streams_item(addon: &Descriptor) -> StreamsItem {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: StreamBehaviorHints::default(),
     };

@@ -125,6 +125,7 @@ fn live_stream() -> Stream {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     }

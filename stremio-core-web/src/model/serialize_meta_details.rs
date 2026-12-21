@@ -269,7 +269,8 @@ pub fn serialize_meta_details<E: Env + 'static>(
                                                 .collect::<Vec<_>>()
                                         });
                                         candidates
-                                            .contains(&stream)
+                                            .iter()
+                                            .any(|candidate| candidate.is_playback_match(stream))
                                             .then(|| library_item.progress())
                                     },
                                 ),

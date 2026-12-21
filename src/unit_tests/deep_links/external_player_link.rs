@@ -24,6 +24,7 @@ fn external_player_link_magnet() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -44,6 +45,7 @@ fn external_player_link_http() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -72,6 +74,7 @@ fn external_player_link_torrent() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -113,6 +116,7 @@ fn external_player_link_external() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -133,6 +137,7 @@ fn external_player_link_youtube() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -161,6 +166,7 @@ fn external_player_link_player_frame() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -180,6 +186,7 @@ fn external_player_link_with_vlc_player() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -222,6 +229,7 @@ fn external_player_link_with_mxplayer() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -251,6 +259,7 @@ fn external_player_link_with_justplayer() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -280,6 +289,7 @@ fn external_player_link_with_outplayer() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -309,6 +319,7 @@ fn external_player_link_with_infuse() {
         name: Some("1080p".to_string()),
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: StreamBehaviorHints {
             filename: Some("Amélie & Friends + 100%.mp4".to_string()),
@@ -359,6 +370,7 @@ fn external_player_link_with_infuse_without_filename() {
             name: Some("1080p".to_string()),
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints {
                 filename,
@@ -383,6 +395,7 @@ fn external_player_link_and_callback_with_vidhub() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -417,6 +430,7 @@ fn external_player_link_and_callback_with_cineultra() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
     };
@@ -473,6 +487,7 @@ fn external_player_link_torrent_magnet_matches_magnet_serialization() {
             name: name.clone(),
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: Default::default(),
         };
@@ -519,6 +534,7 @@ fn external_player_link_replaces_first_http_scheme() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: Default::default(),
         };

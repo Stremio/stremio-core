@@ -9,9 +9,9 @@ use crate::{
         EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
     },
     types::{
-        addon::{ResourcePath, ResourceResponse},
+        addon::{Descriptor, Manifest, ResourcePath, ResourceResponse},
         profile::Profile,
-        resource::{MetaItem, MetaItemPreview, Stream, StreamSource, Video},
+        resource::{MetaItem, MetaItemPreview, Stream, StreamBadge, StreamSource, Video},
         streams::{StreamsBucket, StreamsItem, StreamsItemKey},
     },
     unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER},
@@ -37,8 +37,18 @@ fn create_stream(url: &str) -> Stream {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: Default::default(),
+    }
+}
+
+fn badged_stream(label: &str) -> Stream {
+    Stream {
+        badges: vec![StreamBadge::Label {
+            label: label.to_owned(),
+        }],
+        ..create_stream("https://example.com/new.mkv")
     }
 }
 
@@ -56,11 +66,19 @@ fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
                         id: "tt123456:1:1".to_owned(),
                         streams: vec![
                             create_stream("https://example.com/old.mkv"),
-                            create_stream("https://example.com/new.mkv"),
+                            badged_stream("HD"),
                         ],
                         ..Default::default()
                     }],
                 },
+            }) as Box<dyn Any + Send>)
+            .boxed_env()
+        }
+        Request { url, .. }
+            if url == "https://addon.example/stream/series/tt123456%3A1%3A1.json" =>
+        {
+            future::ok(Box::new(ResourceResponse::Streams {
+                streams: vec![badged_stream("4K")],
             }) as Box<dyn Any + Send>)
             .boxed_env()
         }
@@ -95,6 +113,16 @@ fn external_player_stream_opened_replaces_last_used_stream() {
                         .iter()
                         .filter(|addon| addon.transport_url == *CINEMETA_URL)
                         .cloned()
+                        .chain([Descriptor {
+                            transport_url: "https://addon.example/manifest.json".parse().unwrap(),
+                            manifest: Manifest {
+                                id: "addon".to_owned(),
+                                types: vec!["series".to_owned()],
+                                resources: vec!["stream".into()],
+                                ..Default::default()
+                            },
+                            flags: Default::default(),
+                        }])
                         .collect(),
                     ..Default::default()
                 },
@@ -132,19 +160,25 @@ fn external_player_stream_opened_replaces_last_used_stream() {
             })),
         });
     });
-    TestEnv::run(|| {
-        runtime.dispatch(RuntimeAction {
-            field: None,
-            action: Action::MetaDetails(ActionMetaDetails::ExternalPlayerStreamOpened(
-                create_stream("https://example.com/new.mkv"),
-            )),
+    for (stream, expected_addon) in [
+        (
+            create_stream("https://example.com/new.mkv"),
+            CINEMETA_URL.as_str(),
+        ),
+        (badged_stream("4K"), "https://addon.example/manifest.json"),
+    ] {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::MetaDetails(ActionMetaDetails::ExternalPlayerStreamOpened(
+                    stream.clone(),
+                )),
+            });
         });
-    });
 
-    let model = runtime.model().unwrap();
-    assert_eq!(
-        model.ctx.streams.items.get(&key).unwrap().stream,
-        create_stream("https://example.com/new.mkv"),
-        "the externally opened stream should replace the last used stream",
-    );
+        let model = runtime.model().unwrap();
+        let item = &model.ctx.streams.items[&key];
+        assert_eq!(item.stream, stream);
+        assert_eq!(item.stream_transport_url.as_str(), expected_addon);
+    }
 }

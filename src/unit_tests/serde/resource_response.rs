@@ -91,6 +91,7 @@ fn resource_response_streaming_de() {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: StreamBehaviorHints::default(),
     };

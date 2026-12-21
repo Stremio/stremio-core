@@ -41,6 +41,7 @@ fn selected(episode: u32) -> Selected {
             name: Some("stream".to_owned()),
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints::default(),
         },

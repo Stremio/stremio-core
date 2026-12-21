@@ -95,6 +95,7 @@ fn changing_addons_refreshes_subtitles_for_the_current_video() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints {
                 filename: Some("film.mp4".to_owned()),

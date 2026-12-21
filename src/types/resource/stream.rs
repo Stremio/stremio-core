@@ -8,7 +8,7 @@ use flate2::write::ZlibDecoder;
 use magnet_url::{Magnet, MagnetBuilder};
 use percent_encoding::utf8_percent_encode;
 use serde::{de::Error, Deserialize, Deserializer, Serialize};
-use serde_with::{serde_as, DefaultOnNull, VecSkipError};
+use serde_with::{serde_as, DefaultOnError, DefaultOnNull, VecSkipError};
 use url::{form_urlencoded, Url};
 
 use stremio_serde_hex::{SerHex, Strict};
@@ -37,6 +37,7 @@ use crate::{
 ///     name: None,
 ///     description: None,
 ///     thumbnail: None,
+///     badges: vec![],
 ///     subtitles: vec![],
 ///     behavior_hints: StreamBehaviorHints::default(),
 /// };
@@ -75,6 +76,9 @@ pub struct Stream<S: StreamSourceTrait = StreamSource> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde_as(deserialize_as = "DefaultOnError<VecSkipError<_>>")]
+    pub badges: Vec<StreamBadge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde_as(as = "DefaultOnNull<VecSkipError<_>>")]
     pub subtitles: Vec<Subtitles>,
     #[serde(default, skip_serializing_if = "is_default_value")]
@@ -82,14 +86,39 @@ pub struct Stream<S: StreamSourceTrait = StreamSource> {
     pub behavior_hints: StreamBehaviorHints,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum StreamBadge {
+    Image {
+        image: Url,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    Icon {
+        icon: Url,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    Label {
+        label: String,
+    },
+}
+
 const STORED_BLOCK_LEN: usize = 31_745;
 
 impl<S> Stream<S>
 where
-    S: StreamSourceTrait + Serialize,
+    S: StreamSourceTrait + Serialize + Clone,
 {
     pub fn encode(&self) -> Result<String, anyhow::Error> {
-        let stream = serde_json::to_string(&self)?;
+        let stream = if self.badges.is_empty() {
+            serde_json::to_string(self)?
+        } else {
+            serde_json::to_string(&Self {
+                badges: Vec::new(),
+                ..self.clone()
+            })?
+        };
         let stream = stream.as_bytes();
         let mut zlib = vec![0x78, 0x01];
         let mut blocks = stream.chunks_exact(STORED_BLOCK_LEN);
@@ -144,6 +173,7 @@ impl Stream {
                 name: None,
                 description: None,
                 thumbnail: None,
+                badges: vec![],
                 subtitles: vec![],
                 behavior_hints: Default::default(),
             })
@@ -213,6 +243,15 @@ impl Stream {
         self.source == other_stream.source
     }
 
+    pub fn is_playback_match(&self, other: &Stream) -> bool {
+        self.source == other.source
+            && self.name == other.name
+            && self.description == other.description
+            && self.thumbnail == other.thumbnail
+            && self.subtitles == other.subtitles
+            && self.behavior_hints == other.behavior_hints
+    }
+
     #[inline]
     pub fn is_binge_match(&self, other_stream: &Stream) -> bool {
         match (
@@ -230,6 +269,7 @@ impl Stream {
             name: self.name.clone(),
             description: self.description.clone(),
             thumbnail: self.thumbnail.clone(),
+            badges: self.badges.clone(),
             subtitles: self.subtitles.clone(),
             behavior_hints: self.behavior_hints.clone(),
         }
@@ -708,6 +748,7 @@ impl Default for Stream {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints::default(),
         }
@@ -1348,6 +1389,7 @@ mod tests {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints::default(),
         }
