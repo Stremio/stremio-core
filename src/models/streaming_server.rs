@@ -12,17 +12,15 @@ use crate::models::ctx::{Ctx, CtxError};
 use crate::runtime::msg::{
     Action, ActionStreamingServer, CreateTorrentArgs, Event, Internal, Msg, PlayOnDeviceArgs,
 };
-use crate::runtime::{
-    ConditionalSend, Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx,
-};
+use crate::runtime::{Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt, UpdateWithCtx};
 use crate::types::addon::ResourcePath;
 use crate::types::api::SuccessResponse;
 use crate::types::empty_string_as_null;
 use crate::types::profile::{AuthKey, Profile};
 use crate::types::streaming_server::{
     join_path, join_path_with_query, CreateMagnetRequest, CreateTorrentBlobRequest, DeviceInfo,
-    DownloadInfo, GetHTTPSResponse, NetworkInfo, Settings, SettingsOption, SettingsResponse,
-    Statistics, StatisticsRequest, TorrentStatisticsRequest,
+    GetHTTPSResponse, NetworkInfo, Settings, SettingsOption, SettingsResponse, Statistics,
+    StatisticsRequest, TorrentStatisticsRequest,
 };
 use crate::types::torrent::InfoHash;
 
@@ -51,7 +49,6 @@ pub struct StreamingServer {
     pub selected: Selected,
     pub settings: Loadable<Settings, EnvError>,
     pub settings_options: Vec<SettingsOption>,
-    pub ipc_key: Option<String>,
     #[serde(skip)]
     settings_update_generation: u64,
     pub cache_root_update: Option<Loadable<String, EnvError>>,
@@ -72,7 +69,6 @@ pub struct StreamingServer {
     pub torrent: Option<(InfoHash, Loadable<ResourcePath, EnvError>)>,
     /// [`Loadable::Loading`] is used on the first fetch for each statistics selection.
     pub statistics: Option<Loadable<Statistics, EnvError>>,
-    pub downloads: Option<Loadable<Vec<DownloadInfo>, EnvError>>,
 }
 
 impl StreamingServer {
@@ -89,7 +85,6 @@ impl StreamingServer {
                     transport_url: profile.settings.streaming_server_url.to_owned(),
                     statistics: None,
                 },
-                ipc_key: None,
                 settings: Loadable::Loading,
                 settings_options: vec![],
                 settings_update_generation: 0,
@@ -106,7 +101,6 @@ impl StreamingServer {
                 device_info: Loadable::Loading,
                 torrent: None,
                 statistics: None,
-                downloads: None,
             },
             effects.unchanged(),
         )
@@ -127,7 +121,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 let base_url_effects = eq_update(&mut self.base_url, None);
                 let remote_url_effects = eq_update(&mut self.remote_url, None);
                 self.playback_devices_generation += 1;
-                let mut effects_vec = vec![
+                let effects_vec = vec![
                     get_settings::<E>(&self.selected.transport_url),
                     get_playback_devices::<E>(
                         &self.selected.transport_url,
@@ -136,9 +130,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     get_network_info::<E>(&self.selected.transport_url),
                     get_device_info::<E>(&self.selected.transport_url),
                 ];
-                if let Some(ref key) = self.ipc_key {
-                    effects_vec.push(get_all_downloads::<E>(&self.selected.transport_url, key));
-                }
                 Effects::many(effects_vec)
                     .unchanged()
                     .join(settings_effects)
@@ -147,11 +138,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     .join(device_info_effects)
                     .join(base_url_effects)
                     .join(remote_url_effects)
-            }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::SetIpcKey(key))) => {
-                let key_effects = eq_update(&mut self.ipc_key, Some(key.clone()));
-                Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
-                    .join(key_effects)
             }
             Msg::Action(Action::StreamingServer(ActionStreamingServer::RefreshPlaybackDevices)) => {
                 self.playback_devices_generation += 1;
@@ -300,139 +286,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     _ => Effects::none().unchanged(),
                 }
             }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::AddDownload(args)))
-                if ctx.profile.has_feature::<E>(|features| features.downloads)
-                    && self.ipc_key.is_some() =>
-            {
-                let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(add_download::<E>(
-                    &self.selected.transport_url,
-                    args.url(),
-                    args.player_url(),
-                    key,
-                ))
-            }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloads))
-                if ctx.profile.has_feature::<E>(|features| features.downloads)
-                    && self.ipc_key.is_some() =>
-            {
-                let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
-            }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::GetDownloadById(id)))
-                if ctx.profile.has_feature::<E>(|features| features.downloads)
-                    && self.ipc_key.is_some() =>
-            {
-                let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(get_download_by_id::<E>(
-                    &self.selected.transport_url,
-                    id,
-                    key,
-                ))
-            }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::PauseDownload(id)))
-                if ctx.profile.has_feature::<E>(|features| features.downloads)
-                    && self.ipc_key.is_some() =>
-            {
-                let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(pause_download::<E>(&self.selected.transport_url, id, key))
-            }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::ResumeDownload(id)))
-                if ctx.profile.has_feature::<E>(|features| features.downloads)
-                    && self.ipc_key.is_some() =>
-            {
-                let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(resume_download::<E>(&self.selected.transport_url, id, key))
-            }
-            Msg::Action(Action::StreamingServer(ActionStreamingServer::RemoveDownload(id)))
-                if ctx.profile.has_feature::<E>(|features| features.downloads)
-                    && self.ipc_key.is_some() =>
-            {
-                let key = self.ipc_key.as_ref().unwrap();
-                Effects::one(remove_download::<E>(&self.selected.transport_url, id, key))
-            }
-            Msg::Internal(Internal::StreamingServerAddDownloadResult(download_url, result)) => {
-                match result {
-                    Ok(_) => {
-                        if let Some(ref key) = self.ipc_key {
-                            let downloads_effect =
-                                get_all_downloads::<E>(&self.selected.transport_url, key);
-                            let download_added_event = Msg::Event(Event::DownloadAdded {
-                                download_url: download_url.clone(),
-                            });
-                            Effects::one(downloads_effect).join(Effects::msg(download_added_event))
-                        } else {
-                            Effects::msg(Msg::Event(Event::DownloadAdded {
-                                download_url: download_url.clone(),
-                            }))
-                        }
-                    }
-                    Err(error) => {
-                        let downloads_effects =
-                            eq_update(&mut self.downloads, Some(Loadable::Err(error.clone())));
-                        Effects::msg(Msg::Event(Event::Error {
-                            error: CtxError::Env(EnvError::Other(format!(
-                                "Failed to add download: {error}",
-                            ))),
-                            source: Box::new(Event::DownloadAdded {
-                                download_url: download_url.to_owned(),
-                            }),
-                        }))
-                        .unchanged()
-                        .join(downloads_effects)
-                    }
-                }
-            }
-            Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result)) => match result {
-                Ok(downloads) => eq_update(
-                    &mut self.downloads,
-                    Some(Loadable::Ready(downloads.clone())),
-                ),
-                Err(error) => eq_update(&mut self.downloads, Some(Loadable::Err(error.clone()))),
-            },
-            Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(id, result)) => {
-                match result {
-                    Ok(download_info) => {
-                        if let Some(Loadable::Ready(downloads)) = &mut self.downloads {
-                            if let Some(existing_download) =
-                                downloads.iter_mut().find(|d| d.id == *id)
-                            {
-                                *existing_download = download_info.clone();
-                            }
-                        }
-                        Effects::none()
-                    }
-                    Err(_error) => Effects::none(),
-                }
-            }
-            Msg::Internal(Internal::StreamingServerPauseDownloadResult(id, result))
-            | Msg::Internal(Internal::StreamingServerResumeDownloadResult(id, result)) => {
-                match result {
-                    Ok(_) => {
-                        if let Some(ref key) = self.ipc_key {
-                            Effects::one(get_download_by_id::<E>(
-                                &self.selected.transport_url,
-                                id,
-                                key,
-                            ))
-                        } else {
-                            Effects::none()
-                        }
-                    }
-                    Err(_error) => Effects::none(),
-                }
-            }
-            Msg::Internal(Internal::StreamingServerRemoveDownloadResult(_, result)) => match result
-            {
-                Ok(_) => {
-                    if let Some(ref key) = self.ipc_key {
-                        Effects::one(get_all_downloads::<E>(&self.selected.transport_url, key))
-                    } else {
-                        Effects::none()
-                    }
-                }
-                Err(_error) => Effects::none(),
-            },
             Msg::Action(Action::StreamingServer(ActionStreamingServer::CastToDevice(args))) => {
                 self.start_casting::<E>(args)
             }
@@ -464,9 +317,8 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                 self.remote_url = None;
                 self.torrent = None;
                 self.statistics = None;
-                self.downloads = None;
                 self.playback_devices_generation += 1;
-                let mut effects_vec = vec![
+                let effects_vec = vec![
                     get_settings::<E>(&self.selected.transport_url),
                     get_playback_devices::<E>(
                         &self.selected.transport_url,
@@ -475,9 +327,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for StreamingServer {
                     get_network_info::<E>(&self.selected.transport_url),
                     get_device_info::<E>(&self.selected.transport_url),
                 ];
-                if let Some(ref key) = self.ipc_key {
-                    effects_vec.push(get_all_downloads::<E>(&self.selected.transport_url, key));
-                }
                 Effects::many(effects_vec)
             }
             Msg::Internal(Internal::StreamingServerSettingsResult(url, result))
@@ -1051,104 +900,6 @@ fn update_remote_url<E: Env + 'static>(
         .unchanged(),
         _ => eq_update(remote_url, None),
     }
-}
-
-fn download_request<E: Env + 'static, OUT, F>(
-    url: &Url,
-    ipc_key: &str,
-    action: &str,
-    query: &[(&str, &str)],
-    map: F,
-) -> Effect
-where
-    OUT: for<'de> Deserialize<'de> + ConditionalSend + 'static,
-    F: FnOnce(Result<OUT, EnvError>) -> Msg + ConditionalSend + 'static,
-{
-    let endpoint =
-        join_path_with_query(url, [ipc_key, "downloader", action], query.iter().copied())
-            .expect("URL construction failed");
-
-    let request = Request::get(endpoint.as_str())
-        .body(())
-        .expect("Request construction failed");
-
-    EffectFuture::Concurrent(E::fetch::<_, OUT>(request).map(map).boxed_env()).into()
-}
-
-fn add_download<E: Env + 'static>(
-    url: &Url,
-    download_url: &str,
-    player_url: Option<&str>,
-    ipc_key: &str,
-) -> Effect {
-    let mut query = vec![("url", download_url)];
-    if let Some(player_url) = player_url {
-        query.push(("playerUrl", player_url));
-    }
-    let download_url_owned = download_url.to_owned();
-    download_request::<E, DownloadInfo, _>(url, ipc_key, "add", &query, move |result| {
-        Msg::Internal(Internal::StreamingServerAddDownloadResult(
-            download_url_owned,
-            result,
-        ))
-    })
-}
-
-fn get_all_downloads<E: Env + 'static>(url: &Url, ipc_key: &str) -> Effect {
-    download_request::<E, Vec<DownloadInfo>, _>(url, ipc_key, "getAll", &[], move |result| {
-        Msg::Internal(Internal::StreamingServerGetAllDownloadsResult(result))
-    })
-}
-
-fn get_download_by_id<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let id_owned = id.to_owned();
-    download_request::<E, DownloadInfo, _>(url, ipc_key, "get", &[("id", id)], move |result| {
-        Msg::Internal(Internal::StreamingServerGetDownloadByIdResult(
-            id_owned, result,
-        ))
-    })
-}
-
-fn pause_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let id_owned = id.to_owned();
-    download_request::<E, serde_json::Value, _>(
-        url,
-        ipc_key,
-        "pause",
-        &[("id", id)],
-        move |result| {
-            let res = result.map(|_| ());
-            Msg::Internal(Internal::StreamingServerPauseDownloadResult(id_owned, res))
-        },
-    )
-}
-
-fn resume_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let id_owned = id.to_owned();
-    download_request::<E, serde_json::Value, _>(
-        url,
-        ipc_key,
-        "resume",
-        &[("id", id)],
-        move |result| {
-            let res = result.map(|_| ());
-            Msg::Internal(Internal::StreamingServerResumeDownloadResult(id_owned, res))
-        },
-    )
-}
-
-fn remove_download<E: Env + 'static>(url: &Url, id: &str, ipc_key: &str) -> Effect {
-    let id_owned = id.to_owned();
-    download_request::<E, serde_json::Value, _>(
-        url,
-        ipc_key,
-        "remove",
-        &[("id", id)],
-        move |result| {
-            let res = result.map(|_| ());
-            Msg::Internal(Internal::StreamingServerRemoveDownloadResult(id_owned, res))
-        },
-    )
 }
 
 #[cfg(test)]

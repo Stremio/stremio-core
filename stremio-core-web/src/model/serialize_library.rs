@@ -97,12 +97,8 @@ pub fn serialize_library<F>(
                 // Try to get the stream from the StreamBucket
                 // given that we have a video_id in the LibraryItemState!
                 let downloaded_stream = library_item.state.video_id.as_ref().and_then(|video_id| {
-                    ctx.downloads.streams_item(
-                        &ctx.profile.settings.streaming_server_url,
-                        &ctx.profile.uid(),
-                        &library_item.id,
-                        video_id,
-                    )
+                    ctx.downloads
+                        .streams_item(&ctx.profile.uid(), &library_item.id, video_id)
                 });
                 let streams_item = library_item.state.video_id.as_ref().and_then(|video_id| {
                     ctx.streams.items.get(&StreamsItemKey {

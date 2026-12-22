@@ -87,17 +87,14 @@ mod model {
                     .items
                     .iter()
                     .map(|core_cw_item| {
-                        let downloaded_stream =
-                            core_cw_item.library_item.state.video_id.as_ref().and_then(
-                                |video_id| {
-                                    downloads.streams_item(
-                                        &settings.streaming_server_url,
-                                        uid,
-                                        &core_cw_item.library_item.id,
-                                        video_id,
-                                    )
-                                },
-                            );
+                        let downloaded_stream = core_cw_item
+                            .library_item
+                            .state
+                            .video_id
+                            .as_ref()
+                            .and_then(|video_id| {
+                                downloads.streams_item(uid, &core_cw_item.library_item.id, video_id)
+                            });
                         let library_item_stream = core_cw_item
                             .library_item
                             .state

@@ -10,15 +10,33 @@ use enclose::enclose;
 use futures::{channel::mpsc::Receiver, future, Future, StreamExt, TryFutureExt};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     models::{ctx::Ctx, streaming_server::StreamingServer},
-    runtime::{Env, EnvFuture, EnvFutureExt, Model, Runtime, RuntimeEvent, TryEnvFuture},
+    runtime::{Env, EnvError, EnvFuture, EnvFutureExt, Model, Runtime, RuntimeEvent, TryEnvFuture},
     types::remote_config::ClientInfo,
 };
 
 pub static FETCH_HANDLER: Lazy<RwLock<FetchHandler>> =
     Lazy::new(|| RwLock::new(Box::new(default_fetch_handler)));
+pub static DOWNLOAD_COMMANDS: RwLock<Vec<(&'static str, Value)>> = RwLock::new(Vec::new());
+pub static DOWNLOAD_HANDLER: RwLock<fn(&str, &Value) -> Result<Value, EnvError>> =
+    RwLock::new(default_download_handler);
+
+pub fn default_download_handler(method: &str, args: &Value) -> Result<Value, EnvError> {
+    match method {
+        "submit" => {
+            let video_id = args["package"]["streamRequest"]["path"]["id"]
+                .as_str()
+                .unwrap();
+            Ok(Value::String(format!("id-{video_id}")))
+        }
+        "pause" | "resume" | "remove" | "refresh" => Ok(Value::Null),
+        _ => panic!("unexpected download command: {method}"),
+    }
+}
+
 pub static REQUESTS: Lazy<RwLock<Vec<Request>>> = Lazy::new(Default::default);
 pub static STORAGE: Lazy<RwLock<BTreeMap<String, String>>> = Lazy::new(Default::default);
 pub static EVENTS: Lazy<RwLock<Vec<Box<dyn Any + Send + Sync + 'static>>>> =
@@ -65,6 +83,8 @@ impl TestEnv {
     pub fn reset() -> LockResult<MutexGuard<'static, ()>> {
         let env_mutex = ENV_MUTEX.lock();
         *FETCH_HANDLER.write().unwrap() = Box::new(default_fetch_handler);
+        *DOWNLOAD_HANDLER.write().unwrap() = default_download_handler;
+        DOWNLOAD_COMMANDS.write().unwrap().clear();
         *REQUESTS.write().unwrap() = vec![];
         *STORAGE.write().unwrap() = BTreeMap::new();
         *EVENTS.write().unwrap() = vec![];
@@ -111,7 +131,27 @@ impl TestEnv {
     }
 }
 
+impl crate::runtime::PlatformDownloaders for TestEnv {
+    const PROVIDERS: &'static [&'static str] = &["server", "nsurlsession"];
+
+    fn downloader(url: &url::Url) -> &'static str {
+        if url.scheme() == "https" {
+            "nsurlsession"
+        } else {
+            "server"
+        }
+    }
+}
+
 impl Env for TestEnv {
+    fn download_command(method: &'static str, args: Value) -> TryEnvFuture<Value> {
+        let result = DOWNLOAD_HANDLER.read().unwrap()(method, &args);
+        if result.is_ok() {
+            DOWNLOAD_COMMANDS.write().unwrap().push((method, args));
+        }
+        future::ready(result).boxed_env()
+    }
+
     fn fetch<IN: Serialize + 'static, OUT: for<'de> Deserialize<'de> + 'static>(
         request: http::Request<IN>,
     ) -> TryEnvFuture<OUT> {

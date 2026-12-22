@@ -1,4 +1,3 @@
-mod add_download_action;
 mod base_path;
 mod cache_root;
 mod casting;

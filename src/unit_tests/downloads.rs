@@ -12,28 +12,29 @@ use stremio_derive::Model;
 use crate::{
     constants::SUBTITLES_RESOURCE_NAME,
     models::{
-        common::Loadable,
         ctx::{Ctx, CtxError},
         downloads::Downloads,
     },
     runtime::{
-        msg::{Action, ActionCtx, ActionDownloads, ActionStreamingServer, Event},
+        msg::{Action, ActionCtx, ActionDownloads, Event},
         EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
     },
     types::{
         addon::{Descriptor, Manifest, ManifestResource, ResourceRequest, ResourceResponse},
         api::{
             APIResult, AuthRequest, AuthResponse, AuthenticateProfileResponse, LibraryItemModified,
-            LibraryItemsResponse, SuccessResponse,
+            LibraryItemsResponse,
         },
-        downloads::{Download, DownloadStatus, DownloadsResponse},
+        downloads::{Download, DownloadFile, DownloadLocation, DownloadStatus},
         library::{LibraryBucket, LibraryItem, LibraryItemState},
         profile::{Auth, AuthKey, Profile, User, UserFeatures},
         resource::{MetaItem, Stream, StreamSource},
         watched_bitfield::WatchedBitField,
-        True,
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, REQUESTS},
+    unit_tests::{
+        default_download_handler, default_fetch_handler, Request, TestEnv, DOWNLOAD_COMMANDS,
+        DOWNLOAD_HANDLER, EVENTS, FETCH_HANDLER, REQUESTS,
+    },
 };
 
 #[derive(Model, Default, Clone, Debug)]
@@ -43,7 +44,31 @@ struct TestModel {
     downloads: Downloads,
 }
 
-const GET_ALL_URL: &str = "http://127.0.0.1:11470/ipc/downloader/getAll";
+fn restore(runtime: &Runtime<TestEnv, TestModel>, items: Vec<Download>) {
+    let send = |action| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::Downloads(action)),
+        })
+    };
+    send(ActionDownloads::NativeLocation(DownloadLocation {
+        folder_url: "file:///offline/".parse().unwrap(),
+        server_url: "http://127.0.0.1:11470/".parse().unwrap(),
+    }));
+    for mut download in items {
+        if download.status == DownloadStatus::Finished {
+            download.local_file = Some(DownloadFile {
+                relative: format!("{}/video/movie.mkv", download.id),
+            });
+        }
+        let meta = (download.meta_id() == Some("tt2")).then(|| Box::new(series_meta_item()));
+        send(ActionDownloads::NativeItem {
+            download: Box::new(download),
+            meta,
+        });
+    }
+    send(ActionDownloads::NativeReady(true));
+}
 
 fn package(meta_id: &str, r#type: &str, video: Option<Value>) -> Value {
     let video_id = video
@@ -77,25 +102,21 @@ fn series_meta_item() -> MetaItem {
     .unwrap()
 }
 
-fn records() -> DownloadsResponse {
+fn records() -> Vec<Download> {
     serde_json::from_value(json!([
         {
             "id": "ep1", "status": "paused", "total": 100, "downloaded": 10, "progress": 10, "speed": 0, "fileName": "ep1.mkv",
-            "createdAt": 1000, "package": package("tt2", "series", Some(episode(1))),
-            "assets": [{ "key": "meta", "status": "finished" }]
+            "createdAt": 1000, "package": package("tt2", "series", Some(episode(1)))
         },
         {
             "id": "movie", "status": "finished", "total": 300, "downloaded": 300, "progress": 100, "speed": 0, "fileName": "movie.mkv",
             "createdAt": 3000, "package": package("tt1", "movie", None), "unknown": { "field": true },
-            "assets": [{ "key": "poster", "status": "finished", "url": "https://images.example/poster.jpg" }, { "key": "subtitles-0", "status": "unknown" }]
+            "assets": [{ "key": "poster", "status": "finished", "localFile": { "relative": "movie/.assets/poster" } }, { "key": "subtitles-0", "status": "unknown" }]
         },
         {
             "id": "ep2", "status": "running", "total": 200, "downloaded": 100, "progress": 50, "speed": 5, "fileName": "ep2.mkv",
-            "createdAt": 2000, "package": package("tt2", "series", Some(episode(2))),
-            "assets": [{ "key": "meta", "status": "finished" }]
+            "createdAt": 2000, "package": package("tt2", "series", Some(episode(2)))
         },
-        { "id": "legacy", "status": "finished", "total": null, "downloaded": 1, "progress": 100, "speed": 0, "fileName": "legacy.mkv" },
-        { "id": "malformed", "status": "running", "total": 1, "downloaded": null, "progress": 0, "speed": 0 },
         { "id": "broken", "status": "unexpected", "total": 1, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null, "package": "not a package" }
     ]))
     .unwrap()
@@ -138,17 +159,6 @@ fn requested_urls() -> Vec<String> {
 #[test]
 fn downloads_list_is_normalized_grouped_and_joined_with_library() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => future::ok(Box::new(records()) as Box<dyn Any + Send>).boxed_env(),
-            "http://127.0.0.1:11470/ipc/downloader/asset?id=ep2&key=meta" => {
-                future::ok(Box::new(series_meta_item()) as Box<dyn Any + Send>).boxed_env()
-            }
-            _ => default_fetch_handler(request),
-        }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-
     let watched = WatchedBitField::construct_from_array(
         vec![true, false],
         vec!["tt2:1:1".to_owned(), "tt2:1:2".to_owned()],
@@ -196,10 +206,7 @@ fn downloads_list_is_normalized_grouped_and_joined_with_library() {
         rx,
         runtime.clone(),
         enclose!((runtime) move || {
-            runtime.read().unwrap().dispatch(RuntimeAction {
-                field: None,
-                action: Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-            });
+            restore(&runtime.read().unwrap(), records());
         }),
     );
 
@@ -215,7 +222,6 @@ fn downloads_list_is_normalized_grouped_and_joined_with_library() {
             ("ep1", DownloadStatus::Paused, 10.0),
             ("movie", DownloadStatus::Finished, 100.0),
             ("ep2", DownloadStatus::Running, 50.0),
-            ("legacy", DownloadStatus::Finished, 100.0),
             ("broken", DownloadStatus::Error, 0.0),
         ]
     );
@@ -225,15 +231,14 @@ fn downloads_list_is_normalized_grouped_and_joined_with_library() {
         1,
         "an unknown asset status is skipped"
     );
-    assert!(items[3].package.is_none());
     assert!(
-        items[4].package.is_none(),
+        items[3].package.is_none(),
         "an unparsable package is absent"
     );
     assert_eq!(
         model.ctx.downloads.meta_items.get("tt2"),
-        Some(&Loadable::Ready(series_meta_item())),
-        "the snapshot is fetched once from the newest download of the title"
+        Some(&series_meta_item()),
+        "the title keeps a shared snapshot"
     );
     assert_eq!(model.ctx.downloads.meta_items.len(), 1);
 
@@ -263,11 +268,7 @@ fn downloads_list_is_normalized_grouped_and_joined_with_library() {
                 300,
                 vec![("ep1", true, 0.0, 0), ("ep2", false, 50.0, 50)]
             ),
-            (
-                None,
-                1,
-                vec![("legacy", false, 0.0, 0), ("broken", false, 0.0, 0)]
-            ),
+            (None, 1, vec![("broken", false, 0.0, 0)]),
         ]
     );
 
@@ -290,9 +291,6 @@ fn add_download_sends_package_and_assets_in_one_request() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request.url.as_str() {
-            GET_ALL_URL => {
-                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
-            }
             "https://meta.example/meta/series/tt2.json" => {
                 future::ok(Box::new(ResourceResponse::Meta {
                     meta: series_meta_item(),
@@ -307,15 +305,6 @@ fn add_download_sends_package_and_assets_in_one_request() {
                         { "id": "c", "lang": "fre", "url": "https://subtitles.example/c.srt" },
                         { "id": "d", "lang": "bul", "url": "https://subtitles.example/d.srt" }
                     ] }))
-                    .unwrap(),
-                ) as Box<dyn Any + Send>)
-                .boxed_env()
-            }
-            "http://127.0.0.1:11470/ipc/downloader/add" if request.method == "POST" => {
-                future::ok(Box::new(
-                    serde_json::from_value::<Download>(json!({
-                        "id": "ep2", "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null
-                    }))
                     .unwrap(),
                 ) as Box<dyn Any + Send>)
                 .boxed_env()
@@ -358,10 +347,7 @@ fn add_download_sends_package_and_assets_in_one_request() {
         vec![],
         1000,
     );
-    dispatch(
-        &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-    );
+    TestEnv::run(|| restore(&runtime, vec![]));
 
     let package = package("tt2", "series", Some(episode(2)));
     let stream: Stream = serde_json::from_value(json!({
@@ -387,13 +373,14 @@ fn add_download_sends_package_and_assets_in_one_request() {
     );
 
     let urls = requested_urls();
-    assert_eq!(urls[0], GET_ALL_URL);
-    assert_eq!(urls[1], "https://meta.example/meta/series/tt2.json");
-    assert!(urls[2].starts_with("https://subtitles.example/subtitles/series/"));
-    assert_eq!(urls[3], "http://127.0.0.1:11470/ipc/downloader/add");
-    assert_eq!(urls[4], GET_ALL_URL, "the list reloads after the add");
-
-    let body: Value = serde_json::from_str(&REQUESTS.read().unwrap()[3].body).unwrap();
+    assert_eq!(urls.len(), 2);
+    assert_eq!(urls[0], "https://meta.example/meta/series/tt2.json");
+    assert!(urls[1].starts_with("https://subtitles.example/subtitles/series/"));
+    let commands = DOWNLOAD_COMMANDS.read().unwrap();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].0, "submit");
+    let body = &commands[0].1;
+    assert_eq!(body["provider"], "nsurlsession");
     assert_eq!(body["url"], "https://media.example/video.mkv");
     assert_eq!(body["package"]["metaRequest"], package["metaRequest"]);
     assert_eq!(body["package"]["streamRequest"], package["streamRequest"]);
@@ -405,41 +392,28 @@ fn add_download_sends_package_and_assets_in_one_request() {
     assert_eq!(body["package"]["video"]["id"], "tt2:1:2");
     assert_eq!(body["package"]["video"]["streams"], json!([]));
     let assets = body["assets"].as_array().unwrap();
-    assert_eq!(assets[0]["key"], "meta");
-    assert_eq!(assets[0]["content"]["videos"][0]["streams"], json!([]));
+    assert_eq!(body["meta"]["videos"][0]["streams"], json!([]));
     assert_eq!(
-        assets[1..].to_vec(),
+        assets.to_vec(),
         vec![
-            json!({ "key": "thumbnail", "url": "https://images.example/2.jpg" }),
-            json!({ "key": "subtitles-0", "url": "https://media.example/embedded.srt", "lang": "eng", "label": "Embedded", "id": "embedded" }),
-            json!({ "key": "subtitles-1", "url": "https://subtitles.example/a.srt", "lang": "eng", "id": "a" }),
-            json!({ "key": "subtitles-2", "url": "https://subtitles.example/d.srt", "lang": "bul", "id": "d" }),
+            json!({ "provider": "nsurlsession", "key": "thumbnail", "url": "https://images.example/2.jpg" }),
+            json!({ "provider": "nsurlsession", "key": "subtitles-0", "url": "https://media.example/embedded.srt", "lang": "eng", "label": "Embedded", "id": "embedded" }),
+            json!({ "provider": "nsurlsession", "key": "subtitles-1", "url": "https://subtitles.example/a.srt", "lang": "eng", "id": "a" }),
+            json!({ "provider": "nsurlsession", "key": "subtitles-2", "url": "https://subtitles.example/d.srt", "lang": "bul", "id": "d" }),
         ],
-        "assets with a url the server refuses are left out"
+        "only HTTP(S) assets are downloaded"
     );
 }
 
 #[test]
-fn add_download_posts_server_urls_and_refuses_non_files() {
+fn add_download_submits_magnets_and_refuses_non_files() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request.url.as_str() {
-            GET_ALL_URL => {
-                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
-            }
             "https://meta.example/meta/series/tt2.json" => {
                 future::ok(Box::new(ResourceResponse::Meta {
                     meta: series_meta_item(),
                 }) as Box<dyn Any + Send>)
-                .boxed_env()
-            }
-            "http://127.0.0.1:11470/ipc/downloader/add" if request.method == "POST" => {
-                future::ok(Box::new(
-                    serde_json::from_value::<Download>(json!({
-                        "id": "ep2", "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null
-                    }))
-                    .unwrap(),
-                ) as Box<dyn Any + Send>)
                 .boxed_env()
             }
             _ => default_fetch_handler(request),
@@ -483,9 +457,9 @@ fn add_download_posts_server_urls_and_refuses_non_files() {
         runtime.clone(),
         enclose!((runtime) move || {
             let runtime = runtime.read().unwrap();
+            restore(&runtime, vec![]);
             for action in [
-                Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-                add(json!({ "infoHash": "0123456789abcdef0123456789abcdef01234567", "fileIdx": 2, "sources": ["tracker:udp://tracker.example:80"] })),
+                add(json!({ "infoHash": "0123456789abcdef0123456789abcdef01234567", "fileIdx": 2, "sources": ["tracker:udp://tracker.example:80","dht:0123456789abcdef0123456789abcdef01234567"] })),
                 add(json!({ "ytId": "dQw4w9WgXcQ" })),
             ] {
                 runtime.dispatch(RuntimeAction { field: None, action });
@@ -493,20 +467,19 @@ fn add_download_posts_server_urls_and_refuses_non_files() {
         }),
     );
 
-    let torrent_url =
-        "http://127.0.0.1:11470/0123456789abcdef0123456789abcdef01234567/2?external=1&download=1";
+    let torrent_url = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=tracker%3Audp%3A%2F%2Ftracker.example%3A80&tr=dht%3A0123456789abcdef0123456789abcdef01234567&so=2";
     assert_eq!(
         requested_urls(),
-        vec![
-            GET_ALL_URL,
-            "https://meta.example/meta/series/tt2.json",
-            "http://127.0.0.1:11470/ipc/downloader/add",
-            GET_ALL_URL,
-            GET_ALL_URL
-        ],
-        "a stream without a file is never posted"
+        vec!["https://meta.example/meta/series/tt2.json"]
     );
-    let body: Value = serde_json::from_str(&REQUESTS.read().unwrap()[2].body).unwrap();
+    let commands = DOWNLOAD_COMMANDS.read().unwrap();
+    assert_eq!(
+        commands.len(),
+        1,
+        "a stream without a file is never submitted"
+    );
+    let body = &commands[0].1;
+    assert_eq!(body["provider"], "server");
     assert_eq!(body["url"], torrent_url);
     let events = EVENTS.read().unwrap();
     assert!(events.iter().any(|event| matches!(
@@ -523,61 +496,33 @@ fn add_download_posts_server_urls_and_refuses_non_files() {
 #[test]
 fn failed_downloads_list_is_reported() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    fn available(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => {
-                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
-            }
-            _ => default_fetch_handler(request),
-        }
-    }
-    fn unavailable(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
-            _ => default_fetch_handler(request),
-        }
-    }
-    let refresh = || Action::Ctx(ActionCtx::Downloads(ActionDownloads::Refresh));
-    *FETCH_HANDLER.write().unwrap() = Box::new(available);
-
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel::default(), vec![], 1000);
-    dispatch(
-        &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-    );
+    TestEnv::run(|| restore(&runtime, vec![]));
     assert!(!runtime.model().unwrap().downloads.failed);
 
-    *FETCH_HANDLER.write().unwrap() = Box::new(unavailable);
-    dispatch(&runtime, refresh());
+    *DOWNLOAD_HANDLER.write().unwrap() = |method, _| {
+        assert_eq!(method, "refresh");
+        Err(EnvError::Other("unavailable".to_owned()))
+    };
+    dispatch(
+        &runtime,
+        Action::Ctx(ActionCtx::Downloads(ActionDownloads::Refresh)),
+    );
     assert!(
         runtime.model().unwrap().downloads.failed,
         "an empty list after a failed request is not an empty device"
     );
 
-    *FETCH_HANDLER.write().unwrap() = Box::new(available);
-    dispatch(&runtime, refresh());
+    dispatch(
+        &runtime,
+        Action::Ctx(ActionCtx::Downloads(ActionDownloads::NativeReady(true))),
+    );
     assert!(!runtime.model().unwrap().downloads.failed);
 }
 
 #[test]
 fn first_downloads_answer_marks_the_list_as_loaded() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    fn available(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => {
-                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
-            }
-            _ => default_fetch_handler(request),
-        }
-    }
-    fn unavailable(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env(),
-            _ => default_fetch_handler(request),
-        }
-    }
-
-    *FETCH_HANDLER.write().unwrap() = Box::new(available);
     let (runtime, rx) = Runtime::<TestEnv, _>::new(TestModel::default(), vec![], 1000);
     assert!(!runtime.model().unwrap().downloads.loaded);
     let runtime = Arc::new(RwLock::new(runtime));
@@ -587,7 +532,7 @@ fn first_downloads_answer_marks_the_list_as_loaded() {
         enclose!((runtime) move || {
             runtime.read().unwrap().dispatch(RuntimeAction {
                 field: None,
-                action: Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+                action: Action::Ctx(ActionCtx::Downloads(ActionDownloads::NativeReady(true))),
             });
         }),
     );
@@ -602,11 +547,10 @@ fn first_downloads_answer_marks_the_list_as_loaded() {
         "an empty first answer notifies the model"
     );
 
-    *FETCH_HANDLER.write().unwrap() = Box::new(unavailable);
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel::default(), vec![], 1000);
     dispatch(
         &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+        Action::Ctx(ActionCtx::Downloads(ActionDownloads::NativeReady(false))),
     );
     let downloads = &runtime.model().unwrap().downloads;
     assert!(downloads.loaded && downloads.failed);
@@ -615,29 +559,8 @@ fn first_downloads_answer_marks_the_list_as_loaded() {
 #[test]
 fn only_add_requires_the_downloads_feature() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => future::ok(Box::new(
-                serde_json::from_value::<DownloadsResponse>(json!([
-                    { "id": "movie", "status": "finished", "total": 1, "downloaded": 1, "progress": 100, "speed": 0, "fileName": "movie.mkv" }
-                ]))
-                .unwrap(),
-            ) as Box<dyn Any + Send>)
-            .boxed_env(),
-            "http://127.0.0.1:11470/ipc/downloader/remove?id=movie" => {
-                future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
-                    .boxed_env()
-            }
-            _ => default_fetch_handler(request),
-        }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel::default(), vec![], 1000);
-    dispatch(
-        &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-    );
+    TestEnv::run(|| restore(&runtime, records()));
     let package = package("tt1", "movie", None);
     dispatch(
         &runtime,
@@ -654,13 +577,10 @@ fn only_add_requires_the_downloads_feature() {
         ))),
     );
 
+    assert!(requested_urls().is_empty());
     assert_eq!(
-        requested_urls(),
-        vec![
-            GET_ALL_URL,
-            "http://127.0.0.1:11470/ipc/downloader/remove?id=movie",
-            GET_ALL_URL
-        ]
+        &*DOWNLOAD_COMMANDS.read().unwrap(),
+        &[("remove", json!("movie"))]
     );
 }
 
@@ -669,10 +589,6 @@ fn downloads_model_follows_the_signed_in_library() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         let response: Box<dyn Any + Send> = match request.url.as_str() {
-            GET_ALL_URL => Box::new(records()),
-            "http://127.0.0.1:11470/ipc/downloader/asset?id=ep2&key=meta" => {
-                Box::new(series_meta_item())
-            }
             "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
                 Box::new(APIResult::Ok(AuthenticateProfileResponse {
                     auth_key: AuthKey("key_b".to_owned()),
@@ -794,10 +710,7 @@ fn downloads_model_follows_the_signed_in_library() {
         )
     };
 
-    dispatch(
-        &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-    );
+    TestEnv::run(|| restore(&runtime, records()));
     assert_eq!(
         states(&runtime),
         state(Some("user_a"), (true, 0.0), (false, 50.0), true)
@@ -842,7 +755,7 @@ fn owned(mut package: Value, profile_id: &str, account_id: &str) -> Value {
     package
 }
 
-fn owned_records() -> DownloadsResponse {
+fn owned_records() -> Vec<Download> {
     serde_json::from_value(json!([
         {
             "id": "own", "status": "finished", "total": 100, "downloaded": 100, "progress": 100, "speed": 0, "fileName": "own.mkv",
@@ -862,17 +775,6 @@ fn owned_records() -> DownloadsResponse {
         }
     ]))
     .unwrap()
-}
-
-fn owned_records_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-    match request.url.as_str() {
-        GET_ALL_URL => future::ok(Box::new(owned_records()) as Box<dyn Any + Send>).boxed_env(),
-        url if url.starts_with("http://127.0.0.1:11470/ipc/downloader/") => {
-            future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
-                .boxed_env()
-        }
-        _ => default_fetch_handler(request),
-    }
 }
 
 fn auth(id: &str, parent_id: Option<&str>) -> Auth {
@@ -913,10 +815,7 @@ fn runtime_with_auth(
         vec![],
         1000,
     );
-    dispatch(
-        &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-    );
+    TestEnv::run(|| restore(&runtime, owned_records()));
     (runtime, rx)
 }
 
@@ -943,12 +842,7 @@ fn downloaded_stream_url(model: &TestModel) -> Option<String> {
     model
         .ctx
         .downloads
-        .streams_item(
-            &model.ctx.profile.settings.streaming_server_url,
-            &model.ctx.profile.uid(),
-            "tt1",
-            "tt1",
-        )
+        .streams_item(&model.ctx.profile.uid(), "tt1", "tt1")
         .map(|streams_item| match streams_item.stream.source {
             StreamSource::Url { url } => url.to_string(),
             source => panic!("unexpected source {source:?}"),
@@ -969,7 +863,7 @@ fn title(
 
 fn stream_url(id: &str) -> Option<String> {
     Some(format!(
-        "http://127.0.0.1:11470/ipc/downloader/stream?id={id}&external=1"
+        "http://127.0.0.1:11470/downloads/{id}/video/movie.mkv"
     ))
 }
 
@@ -978,9 +872,6 @@ fn add_download_records_the_profile_that_added_it() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match request.url.as_str() {
-            GET_ALL_URL => {
-                future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>).boxed_env()
-            }
             "https://meta.example/meta/movie/tt1.json" => {
                 future::ok(Box::new(ResourceResponse::Meta {
                     meta: serde_json::from_value(
@@ -988,15 +879,6 @@ fn add_download_records_the_profile_that_added_it() {
                     )
                     .unwrap(),
                 }) as Box<dyn Any + Send>)
-                .boxed_env()
-            }
-            "http://127.0.0.1:11470/ipc/downloader/add" if request.method == "POST" => {
-                future::ok(Box::new(
-                    serde_json::from_value::<Download>(json!({
-                        "id": "movie", "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null
-                    }))
-                    .unwrap(),
-                ) as Box<dyn Any + Send>)
                 .boxed_env()
             }
             _ => default_fetch_handler(request),
@@ -1008,7 +890,6 @@ fn add_download_records_the_profile_that_added_it() {
     let owners = [auth("user_a", None), auth("profile_b", Some("user_a"))]
         .into_iter()
         .map(|auth| {
-            REQUESTS.write().unwrap().clear();
             let (runtime, _rx) = runtime_with_auth(Some(auth));
             dispatch(
                 &runtime,
@@ -1019,12 +900,7 @@ fn add_download_records_the_profile_that_added_it() {
                     meta_request: serde_json::from_value(package["metaRequest"].clone()).unwrap(),
                 })),
             );
-            let requests = REQUESTS.read().unwrap();
-            let add = requests
-                .iter()
-                .find(|request| request.method == "POST")
-                .unwrap();
-            serde_json::from_str::<Value>(&add.body).unwrap()["package"]["owner"].clone()
+            DOWNLOAD_COMMANDS.write().unwrap().pop().unwrap().1["package"]["owner"].clone()
         })
         .collect::<Vec<_>>();
 
@@ -1040,7 +916,6 @@ fn add_download_records_the_profile_that_added_it() {
 #[test]
 fn downloads_are_visible_to_their_profile_and_account_owner() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    *FETCH_HANDLER.write().unwrap() = Box::new(owned_records_fetch_handler);
 
     let cases = [
         (
@@ -1079,10 +954,8 @@ fn downloads_are_visible_to_their_profile_and_account_owner() {
 #[test]
 fn downloads_of_other_profiles_cannot_be_controlled() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    *FETCH_HANDLER.write().unwrap() = Box::new(owned_records_fetch_handler);
 
     let (runtime, _rx) = runtime_with_auth(Some(auth("profile_b", Some("user_a"))));
-    REQUESTS.write().unwrap().clear();
     for action in [
         ActionDownloads::Pause("own".to_owned()),
         ActionDownloads::Remove("own".to_owned()),
@@ -1093,14 +966,10 @@ fn downloads_of_other_profiles_cannot_be_controlled() {
         dispatch(&runtime, Action::Ctx(ActionCtx::Downloads(action)));
     }
 
+    assert!(requested_urls().is_empty());
     assert_eq!(
-        requested_urls(),
-        vec![
-            "http://127.0.0.1:11470/ipc/downloader/pause?id=kid",
-            GET_ALL_URL,
-            "http://127.0.0.1:11470/ipc/downloader/remove?id=shared",
-            GET_ALL_URL,
-        ]
+        &*DOWNLOAD_COMMANDS.read().unwrap(),
+        &[("pause", json!("kid")), ("remove", json!("shared"))]
     );
 }
 
@@ -1139,7 +1008,7 @@ fn downloads_follow_the_loaded_profile() {
             url if url.starts_with("https://") => {
                 return future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env()
             }
-            _ => return owned_records_fetch_handler(request),
+            _ => return default_fetch_handler(request),
         };
         future::ok(response).boxed_env()
     }
@@ -1292,60 +1161,11 @@ fn season_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         ]));
     }
     match url {
-        GET_ALL_URL => {
-            let added = REQUESTS
-                .read()
-                .unwrap()
-                .iter()
-                .filter(|request| request.method == "POST")
-                .map(|request| {
-                    let body = serde_json::from_str::<Value>(&request.body).unwrap();
-                    let video_id = body["package"]["streamRequest"]["path"]["id"].as_str().unwrap().to_owned();
-                    json!({
-                        "id": format!("id-{video_id}"), "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0,
-                        "fileName": null, "package": body["package"]
-                    })
-                })
-                .collect::<Vec<_>>();
-            let downloaded = json!({
-                "id": "downloaded", "status": "error", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null,
-                "package": owned(package("tt3", "series", Some(json!({ "id": "tt3:1:6", "title": "Downloaded", "season": 1, "episode": 6 }))), "user_a", "user_a")
-            });
-            let kid = json!({
-                "id": "kid", "status": "finished", "total": 1, "downloaded": 1, "progress": 100, "speed": 0, "fileName": "kid.mkv",
-                "package": owned(package("tt3", "series", Some(json!({ "id": "tt3:1:3", "title": "Same torrent", "season": 1, "episode": 3 }))), "profile_b", "user_a")
-            });
-            future::ok(Box::new(
-                serde_json::from_value::<DownloadsResponse>(json!([downloaded, kid]
-                    .into_iter()
-                    .chain(added)
-                    .collect::<Vec<_>>()))
-                .unwrap(),
-            ) as Box<dyn Any + Send>)
-            .boxed_env()
-        }
         "https://meta.example/meta/series/tt3.json" => {
             future::ok(Box::new(ResourceResponse::Meta {
                 meta: season_meta_item(),
             }) as Box<dyn Any + Send>)
             .boxed_env()
-        }
-        "http://127.0.0.1:11470/ipc/downloader/add" if request.method == "POST" => {
-            let body = serde_json::from_str::<Value>(&request.body).unwrap();
-            let video_id = body["package"]["streamRequest"]["path"]["id"]
-                .as_str()
-                .unwrap();
-            future::ok(Box::new(
-                serde_json::from_value::<Download>(json!({
-                    "id": format!("id-{video_id}"), "status": "running", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null
-                }))
-                .unwrap(),
-            ) as Box<dyn Any + Send>)
-            .boxed_env()
-        }
-        url if url.starts_with("http://127.0.0.1:11470/ipc/downloader/remove?id=") => {
-            future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
-                .boxed_env()
         }
         _ => default_fetch_handler(request),
     }
@@ -1363,7 +1183,7 @@ fn add_season(stream: Value) -> Action {
 fn season_runtime(
     auth: Option<Auth>,
     library: LibraryBucket,
-    ipc_key: bool,
+    ready: bool,
     action: Action,
 ) -> Arc<RwLock<Runtime<TestEnv, TestModel>>> {
     let (runtime, rx) = Runtime::<TestEnv, _>::new(
@@ -1382,18 +1202,41 @@ fn season_runtime(
         vec![],
         1000,
     );
-    if ipc_key {
-        dispatch(
-            &runtime,
-            Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
-        );
+    if ready {
+        let downloaded = json!({
+            "id": "downloaded", "status": "error", "total": 0, "downloaded": 0, "progress": 0, "speed": 0, "fileName": null,
+            "package": owned(package("tt3", "series", Some(json!({ "id": "tt3:1:6", "title": "Downloaded", "season": 1, "episode": 6 }))), "user_a", "user_a")
+        });
+        let kid = json!({
+            "id": "kid", "status": "finished", "total": 1, "downloaded": 1, "progress": 100, "speed": 0, "fileName": "kid.mkv",
+            "package": owned(package("tt3", "series", Some(json!({ "id": "tt3:1:3", "title": "Same torrent", "season": 1, "episode": 3 }))), "profile_b", "user_a")
+        });
+        TestEnv::run(|| {
+            restore(
+                &runtime,
+                serde_json::from_value(json!([downloaded, kid])).unwrap(),
+            )
+        });
     }
+    dispatch(&runtime, action);
     let runtime = Arc::new(RwLock::new(runtime));
     TestEnv::run_with_runtime(
         rx,
         runtime.clone(),
         enclose!((runtime) move || {
-            runtime.read().unwrap().dispatch(RuntimeAction { field: None, action });
+            for (video_id, body) in submitted() {
+                let download = serde_json::from_value(json!({
+                    "id": format!("id-{video_id}"), "status": "running", "total": 0,
+                    "downloaded": 0, "progress": 0, "speed": 0, "package": body["package"]
+                })).unwrap();
+                runtime.read().unwrap().dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(ActionCtx::Downloads(ActionDownloads::NativeItem {
+                        download: Box::new(download),
+                        meta: None,
+                    })),
+                });
+            }
         }),
     );
     runtime
@@ -1418,20 +1261,19 @@ fn season_events() -> Vec<Event> {
         .collect()
 }
 
-fn posted() -> Vec<(String, Value)> {
-    REQUESTS
+fn submitted() -> Vec<(String, Value)> {
+    DOWNLOAD_COMMANDS
         .read()
         .unwrap()
         .iter()
-        .filter(|request| request.method == "POST")
-        .map(|request| {
-            let body = serde_json::from_str::<Value>(&request.body).unwrap();
+        .filter(|(method, _)| *method == "submit")
+        .map(|(_, body)| {
             (
                 body["package"]["streamRequest"]["path"]["id"]
                     .as_str()
                     .unwrap()
                     .to_owned(),
-                body,
+                body.clone(),
             )
         })
         .sorted_by(|(a, _), (b, _)| a.cmp(b))
@@ -1491,35 +1333,35 @@ fn add_season_downloads_the_binge_matches_of_the_season() {
             .collect::<Vec<_>>(),
         "only the picked addon is asked, and only for episodes still missing"
     );
-    let posted = posted();
+    let submitted = submitted();
     assert_eq!(
-        posted
+        submitted
             .iter()
             .map(|(video_id, body)| (video_id.as_str(), body["url"].as_str().unwrap()))
             .collect::<Vec<_>>(),
         vec![
             (
                 "tt3:1:2",
-                "http://127.0.0.1:11470/0123456789abcdef0123456789abcdef01234567/2?external=1&download=1"
+                "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&so=2"
             ),
             (
                 "tt3:1:3",
-                "http://127.0.0.1:11470/0123456789abcdef0123456789abcdef01234567/3?external=1&download=1"
+                "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&so=3"
             ),
             ("tt3:1:8", "https://media.example/8a.mkv"),
         ]
     );
     assert_eq!(
-        serde_json::from_value::<Stream>(posted[0].1["package"]["stream"].clone()).unwrap(),
+        serde_json::from_value::<Stream>(submitted[0].1["package"]["stream"].clone()).unwrap(),
         serde_json::from_value::<Stream>(picked).unwrap()
     );
     assert_eq!(
-        posted[1].1["package"]["streamRequest"]["base"],
+        submitted[1].1["package"]["streamRequest"]["base"],
         "https://streams.example/manifest.json"
     );
-    assert_eq!(posted[1].1["package"]["video"]["title"], "Same torrent");
+    assert_eq!(submitted[1].1["package"]["video"]["title"], "Same torrent");
     assert_eq!(
-        posted[2].1["package"]["owner"],
+        submitted[2].1["package"]["owner"],
         json!({ "profileId": "user_a", "accountId": "user_a" })
     );
     assert_eq!(
@@ -1534,7 +1376,6 @@ fn add_season_downloads_the_binge_matches_of_the_season() {
         }],
         "one result event and no DownloadAdded per episode"
     );
-    assert_eq!(urls.last().unwrap(), GET_ALL_URL, "the list reloads once");
 
     let runtime = runtime.read().unwrap();
     let model = runtime.model().unwrap();
@@ -1568,7 +1409,7 @@ fn add_season_without_a_binge_group_adds_only_the_picked_episode() {
         .iter()
         .any(|url| url.starts_with("https://streams.example/")));
     assert_eq!(
-        posted()
+        submitted()
             .iter()
             .map(|(video_id, body)| (video_id.as_str(), body["url"].as_str().unwrap()))
             .collect::<Vec<_>>(),
@@ -1605,7 +1446,7 @@ fn add_season_reports_a_failed_meta_as_one_error() {
         ),
     );
 
-    assert!(posted().is_empty());
+    assert!(submitted().is_empty());
     assert_eq!(
         season_events(),
         vec![Event::Error {
@@ -1622,17 +1463,12 @@ fn add_season_reports_a_failed_meta_as_one_error() {
 fn add_season_fails_only_when_every_add_failed() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        if request.method == "POST" || request.url == season_stream_url("tt3:1:1") {
+        if request.url == season_stream_url("tt3:1:1") {
             return future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env();
         }
         season_fetch_handler(request)
     }
-    fn partial_fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        if request.method == "POST" && !request.body.contains("8a.mkv") {
-            return season_fetch_handler(request);
-        }
-        fetch_handler(request)
-    }
+    *DOWNLOAD_HANDLER.write().unwrap() = |_, _| Err(EnvError::Fetch("unavailable".to_owned()));
     let action = add_season(
         json!({ "infoHash": SEASON_HASH, "fileIdx": 2, "behaviorHints": { "bingeGroup": "addon-1080p" } }),
     );
@@ -1657,7 +1493,14 @@ fn add_season_fails_only_when_every_add_failed() {
 
     REQUESTS.write().unwrap().clear();
     EVENTS.write().unwrap().clear();
-    *FETCH_HANDLER.write().unwrap() = Box::new(partial_fetch_handler);
+    DOWNLOAD_COMMANDS.write().unwrap().clear();
+    *DOWNLOAD_HANDLER.write().unwrap() = |method, args| {
+        if args["url"] == "https://media.example/8a.mkv" {
+            Err(EnvError::Fetch("unavailable".to_owned()))
+        } else {
+            default_download_handler(method, args)
+        }
+    };
     season_runtime(
         Some(auth("user_a", None)),
         LibraryBucket::default(),
@@ -1674,7 +1517,7 @@ fn add_season_fails_only_when_every_add_failed() {
 }
 
 #[test]
-fn add_season_requires_the_downloads_feature_and_the_ipc_key() {
+fn add_season_requires_the_downloads_feature_and_a_ready_downloader() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(season_fetch_handler);
     let stream = json!({ "url": "https://media.example/2.mkv", "behaviorHints": { "bingeGroup": "addon-1080p" } });
@@ -1687,33 +1530,22 @@ fn add_season_requires_the_downloads_feature_and_the_ipc_key() {
     );
     season_runtime(None, LibraryBucket::default(), true, add_season(stream));
 
-    assert_eq!(requested_urls(), vec![GET_ALL_URL]);
+    assert!(requested_urls().is_empty());
+    assert!(submitted().is_empty());
     assert!(season_events().is_empty());
 }
 
 #[test]
 fn remove_download_reports_success_and_error_events() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    assert!(serde_json::from_value::<SuccessResponse>(json!({
-        "error": { "message": "EBUSY: resource busy or locked" }
-    }))
-    .is_err());
-
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            GET_ALL_URL => future::ok(Box::new(owned_records()) as Box<dyn Any + Send>).boxed_env(),
-            "http://127.0.0.1:11470/ipc/downloader/remove?id=shared" => future::err(
-                EnvError::Fetch("Unexpected HTTP status code 500".to_owned()),
-            )
-            .boxed_env(),
-            "http://127.0.0.1:11470/ipc/downloader/remove?id=kid" => {
-                future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
-                    .boxed_env()
-            }
-            _ => default_fetch_handler(request),
+    *DOWNLOAD_HANDLER.write().unwrap() = |method, id| {
+        assert_eq!(method, "remove");
+        if id == "shared" {
+            Err(EnvError::Other("File busy".to_owned()))
+        } else {
+            Ok(Value::Null)
         }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    };
 
     let (runtime, rx) = runtime_with_auth(Some(auth("profile_b", Some("user_a"))));
     let runtime = Arc::new(RwLock::new(runtime));
@@ -1736,9 +1568,7 @@ fn remove_download_reports_success_and_error_events() {
         season_events(),
         vec![
             Event::Error {
-                error: CtxError::Env(EnvError::Fetch(
-                    "Unexpected HTTP status code 500".to_owned()
-                )),
+                error: CtxError::Env(EnvError::Other("File busy".to_owned())),
                 source: Box::new(Event::DownloadRemoved {
                     id: "shared".to_owned(),
                 }),

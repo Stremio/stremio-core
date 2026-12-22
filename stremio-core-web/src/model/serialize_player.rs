@@ -450,10 +450,7 @@ fn local_asset(ctx: &Ctx, meta_id: &str, video_id: Option<&str>, key: &str) -> O
         .iter()
         .filter(|download| download.meta_id() == Some(meta_id))
         .filter(|download| video_id.is_none() || download.video_id() == video_id)
-        .find_map(|download| {
-            ctx.downloads
-                .asset_url(&ctx.profile.settings.streaming_server_url, download, key)
-        })
+        .find_map(|download| ctx.downloads.asset_url(download, key))
 }
 
 #[cfg(feature = "wasm")]

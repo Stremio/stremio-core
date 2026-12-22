@@ -1,13 +1,15 @@
+#[cfg(feature = "native-downloads")]
+mod packages;
+#[cfg(feature = "native-downloads")]
+pub use packages::{DownloadPackages, TransferCommand, TransferEvent};
+
 use std::cmp::Reverse;
 
 use itertools::Itertools;
 use serde::Serialize;
 
 use crate::{
-    models::{
-        common::{eq_update, Loadable},
-        ctx::Ctx,
-    },
+    models::{common::eq_update, ctx::Ctx},
     runtime::{
         msg::{Internal, Msg},
         Effects, Env, UpdateWithCtx,
@@ -80,9 +82,7 @@ fn titles(downloads: &DownloadsIndex, library: &LibraryBucket, uid: &UID) -> Vec
                 .max_by_key(|download| download.created_at)
                 .copied();
             let library_item = meta_id.and_then(|meta_id| library.items.get(meta_id));
-            let meta_item = meta_id
-                .and_then(|meta_id| downloads.meta_items.get(meta_id))
-                .and_then(Loadable::ready);
+            let meta_item = meta_id.and_then(|id| downloads.meta_item(id));
             let watched = library_item
                 .zip(meta_item)
                 .map(|(library_item, meta_item)| {

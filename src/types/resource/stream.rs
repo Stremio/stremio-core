@@ -18,8 +18,7 @@ use crate::{
     types::{
         resource::Subtitles,
         streaming_server::{
-            join_path, join_path_with_query, ArchiveStreamBody, ArchiveStreamOptions, DownloadInfo,
-            FtpStreamBody,
+            join_path, join_path_with_query, ArchiveStreamBody, ArchiveStreamOptions, FtpStreamBody,
         },
         streams::{ConvertedStreamSource, StreamSourceTrait},
         torrent::InfoHash,
@@ -654,29 +653,6 @@ impl Stream {
             }
         }
     }
-
-    pub fn downloaded_stream_url(&self, streaming_server_base_url: &Url) -> Option<Url> {
-        match &self.source {
-            StreamSource::Url { url } => {
-                let mut joined = join_path(streaming_server_base_url, std::iter::empty::<&str>())?;
-                let base_path = joined.path().trim_end_matches('/');
-                let relative_path = url.path().trim_start_matches('/');
-                let path = if relative_path.is_empty() {
-                    if base_path.is_empty() {
-                        "/".to_owned()
-                    } else {
-                        base_path.to_owned()
-                    }
-                } else {
-                    format!("{base_path}/{relative_path}")
-                };
-                joined.set_path(&path);
-                joined.set_query(url.query());
-                Some(joined)
-            }
-            _ => None,
-        }
-    }
 }
 
 impl Default for Stream {
@@ -688,40 +664,6 @@ impl Default for Stream {
             thumbnail: None,
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints::default(),
-        }
-    }
-}
-
-impl From<(&DownloadInfo, &Url, &str)> for Stream {
-    fn from((download_info, base_url, ipc_key): (&DownloadInfo, &Url, &str)) -> Self {
-        let url = join_path_with_query(
-            base_url,
-            [ipc_key, "downloader", "stream"],
-            [("id", download_info.id.as_str()), ("external", "1")],
-        )
-        .expect("Failed to construct URL");
-
-        let source = StreamSource::Url { url };
-
-        let subtitles: Vec<Subtitles> = download_info
-            .subtitles
-            .iter()
-            .map(|external_sub| Subtitles {
-                id: external_sub.id.clone(),
-                lang: external_sub.lang.clone(),
-                url: external_sub.url.clone(),
-                label: Some(external_sub.label.clone()),
-                sub_group: None,
-                sub_group_offset: None,
-                fonts: vec![],
-            })
-            .collect();
-
-        Stream {
-            source,
-            name: download_info.file_name.clone(),
-            subtitles,
-            ..Default::default()
         }
     }
 }

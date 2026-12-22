@@ -17,9 +17,15 @@ self.init = async ({ appVersion, shellVersion, platform, os, notificationTemplat
     self.local_storage_set_item = async (key, value) => bridge.call(['localStorage', 'setItem'], [key, value]);
     self.local_storage_remove_item = async (key) => bridge.call(['localStorage', 'removeItem'], [key]);
     const { default: initialize_api, initialize_runtime, get_state, get_debug_state, dispatch, analytics, decode_stream, encode_stream } = require('./stremio_core_web.js');
-    self.getState = get_state;
     self.getDebugState = get_debug_state;
     self.dispatch = dispatch;
+    const downloads = require('./downloads')(
+        (method, arg) => bridge.call(['shellDownloadCall'], [method, arg]), dispatch
+    );
+    self.getState = get_state;
+    self.openNativeDownloads = downloads.open;
+    self.nativeDownloadEvent = downloads.event;
+    self.download_command = downloads.command;
     self.analytics = analytics;
     self.decodeStream = decode_stream;
     self.encodeStream = encode_stream;

@@ -16,14 +16,13 @@ use crate::{
             SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
             SupporterTokenResponse,
         },
-        downloads::Download,
         library::{LibraryBucket, LibraryItem, LibraryItemId},
         profile::{Auth, AuthKey, Profile, Settings, User},
         rating::{RatingGetStatusResponse, RatingSendResponse},
         remote_config::RemoteConfigResponse,
         resource::{MetaItem, MetaItemId, Stream},
         streaming_server::{
-            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
+            DeviceInfo, GetHTTPSResponse, NetworkInfo, SettingsResponse, Statistics,
             StatisticsRequest,
         },
         streams::StreamItemState,
@@ -174,22 +173,9 @@ pub enum Internal {
         (Url, StatisticsRequest),
         Result<Option<Statistics>, EnvError>,
     ),
-    /// Result for adding a download.
-    StreamingServerAddDownloadResult(String, Result<DownloadInfo, EnvError>),
-    /// Result for getting all downloads.
-    StreamingServerGetAllDownloadsResult(Result<Vec<DownloadInfo>, EnvError>),
-    /// Result for getting download by id.
-    StreamingServerGetDownloadByIdResult(String, Result<DownloadInfo, EnvError>),
-    /// Result for pausing download by id.
-    StreamingServerPauseDownloadResult(String, Result<(), EnvError>),
-    /// Result for resuming download by id.
-    StreamingServerResumeDownloadResult(String, Result<(), EnvError>),
-    /// Result for removing download by id.
-    StreamingServerRemoveDownloadResult(String, Result<(), EnvError>),
-    DownloadsListResult(Url, String, Result<Vec<Download>, EnvError>),
-    DownloadsMetaItemResult(String, Result<MetaItem, EnvError>),
     DownloadsAddResult(String, Result<(), EnvError>),
     DownloadsSeasonAddResult(Result<(Vec<String>, usize), EnvError>),
+    DownloadsRefreshResult(Result<(), EnvError>),
     DownloadsUpdateResult(String, Result<(), EnvError>),
     DownloadsRemoveResult(String, Result<(), EnvError>),
     /// Dispatched when downloads change with a flag if the finished downloads changed.

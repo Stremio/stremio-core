@@ -2,25 +2,22 @@ use std::collections::HashMap;
 
 use url::Url;
 
-use crate::{
-    models::common::Loadable,
-    runtime::EnvError,
-    types::{
-        downloads::{Download, DownloadAssetStatus, DownloadStatus},
-        profile::UID,
-        resource::{MetaItem, Stream, StreamBehaviorHints, StreamSource, Subtitles},
-        streaming_server::join_path_with_query,
-        streams::StreamsItem,
-    },
+use crate::types::{
+    downloads::{Download, DownloadAssetStatus, DownloadLocation, DownloadStatus},
+    profile::UID,
+    resource::{MetaItem, Stream, StreamBehaviorHints, StreamSource, Subtitles},
+    streams::StreamsItem,
 };
 
 #[derive(Default, Clone, PartialEq, Debug)]
 pub struct DownloadsIndex {
-    pub ipc_key: Option<String>,
+    pub location: Option<DownloadLocation>,
     pub items: Vec<Download>,
     pub loaded: bool,
     pub failed: bool,
-    pub meta_items: HashMap<String, Loadable<MetaItem, EnvError>>,
+    pub meta_items: HashMap<String, MetaItem>,
+    // Per-package sampling time for running transfers only, in milliseconds.
+    pub(crate) progress_at: HashMap<String, i64>,
 }
 
 impl DownloadsIndex {
@@ -33,27 +30,24 @@ impl DownloadsIndex {
         })
     }
 
-    pub fn asset_url(&self, server_url: &Url, download: &Download, key: &str) -> Option<Url> {
-        download.finished_asset(key)?;
-        Some(downloader_url(
-            server_url,
-            self.ipc_key.as_ref()?,
-            "asset",
-            &[("id", &download.id), ("key", key)],
-        ))
+    pub fn asset_url(&self, download: &Download, key: &str) -> Option<Url> {
+        let file = download.finished_asset(key)?.local_file.as_ref()?;
+        let location = self.location.as_ref()?;
+        if cfg!(target_arch = "wasm32") {
+            file.playback_url(location)
+        } else {
+            file.file_url(location)
+        }
     }
 
-    pub fn local_stream(&self, server_url: &Url, download: &Download) -> Option<Stream> {
+    pub fn local_stream(&self, download: &Download) -> Option<Stream> {
         if download.status != DownloadStatus::Finished {
             return None;
         }
-        let ipc_key = self.ipc_key.as_ref()?;
-        let url = downloader_url(
-            server_url,
-            ipc_key,
-            "stream",
-            &[("id", &download.id), ("external", "1")],
-        );
+        let url = download
+            .local_file
+            .as_ref()?
+            .playback_url(self.location.as_ref()?)?;
         let subtitles = download
             .assets
             .iter()
@@ -64,12 +58,7 @@ impl DownloadsIndex {
                 Some(Subtitles {
                     id: asset.id.clone()?,
                     lang: asset.lang.clone()?,
-                    url: downloader_url(
-                        server_url,
-                        ipc_key,
-                        "asset",
-                        &[("id", &download.id), ("key", &asset.key)],
-                    ),
+                    url: self.asset_url(download, &asset.key)?,
                     label: asset.label.clone(),
                     sub_group: None,
                     sub_group_offset: None,
@@ -94,16 +83,10 @@ impl DownloadsIndex {
     }
 
     pub fn meta_item(&self, meta_id: &str) -> Option<&MetaItem> {
-        self.meta_items.get(meta_id).and_then(Loadable::ready)
+        self.meta_items.get(meta_id)
     }
 
-    pub fn streams_item(
-        &self,
-        server_url: &Url,
-        uid: &UID,
-        meta_id: &str,
-        video_id: &str,
-    ) -> Option<StreamsItem> {
+    pub fn streams_item(&self, uid: &UID, meta_id: &str, video_id: &str) -> Option<StreamsItem> {
         let download = self
             .visible(uid)
             .filter(|download| {
@@ -121,7 +104,7 @@ impl DownloadsIndex {
             })?;
         let package = download.package.as_ref()?;
         Some(StreamsItem {
-            stream: self.local_stream(server_url, download)?,
+            stream: self.local_stream(download)?,
             r#type: package.meta_request.path.r#type.to_owned(),
             meta_id: meta_id.to_owned(),
             video_id: video_id.to_owned(),
@@ -132,19 +115,25 @@ impl DownloadsIndex {
         })
     }
 
-    pub fn is_local_stream(stream: &Stream) -> bool {
-        matches!(
-            &stream.source,
-            StreamSource::Url { url } if url.path().ends_with("/downloader/stream")
-        )
+    pub fn is_local_stream(&self, stream: &Stream) -> bool {
+        let (Some(location), StreamSource::Url { url }) = (&self.location, &stream.source) else {
+            return false;
+        };
+        self.items
+            .iter()
+            .filter_map(|item| item.local_file.as_ref())
+            .any(|file| {
+                let local = if url.scheme() == "file" {
+                    file.file_url(location)
+                } else {
+                    file.playback_url(location)
+                };
+                local.is_some_and(|local| {
+                    // Local playback links can outlive the server port used at launch.
+                    local.scheme() == url.scheme()
+                        && local.host() == url.host()
+                        && local.path() == url.path()
+                })
+            })
     }
-}
-
-pub fn downloader_url(server_url: &Url, ipc_key: &str, route: &str, query: &[(&str, &str)]) -> Url {
-    join_path_with_query(
-        server_url,
-        [ipc_key, "downloader", route],
-        query.iter().copied(),
-    )
-    .expect("url builder failed")
 }

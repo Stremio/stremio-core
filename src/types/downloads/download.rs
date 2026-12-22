@@ -11,11 +11,13 @@ use crate::types::{
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum DownloadStatus {
-    #[serde(rename(deserialize = "running"))]
+    #[serde(rename(deserialize = "running"), alias = "Running")]
     Running,
-    #[serde(rename(deserialize = "paused"))]
+    #[serde(rename(deserialize = "paused"), alias = "Paused")]
     Paused,
-    #[serde(rename(deserialize = "finished"))]
+    #[serde(rename(deserialize = "canceled"), alias = "Canceled")]
+    Canceled,
+    #[serde(rename(deserialize = "finished"), alias = "Finished")]
     Finished,
     #[serde(other)]
     Error,
@@ -55,7 +57,7 @@ pub struct DownloadAsset {
     pub key: String,
     pub status: DownloadAssetStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<Url>,
+    pub local_file: Option<DownloadFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +71,10 @@ pub struct DownloadAsset {
 #[serde(rename_all = "camelCase")]
 pub struct Download {
     pub id: String,
+    #[serde(default = "server_provider")]
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_file: Option<DownloadFile>,
     pub status: DownloadStatus,
     pub progress: f64,
     #[serde_as(deserialize_as = "DefaultOnNull")]
@@ -86,6 +92,49 @@ pub struct Download {
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull<VecSkipError<_>>")]
     pub assets: Vec<DownloadAsset>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadFile {
+    pub relative: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadLocation {
+    pub folder_url: Url,
+    pub server_url: Url,
+}
+
+impl DownloadFile {
+    fn append_to(&self, mut base: Url) -> Option<Url> {
+        let mut path = base.path_segments_mut().ok()?;
+        path.pop_if_empty();
+        for segment in self.relative.split('/') {
+            if matches!(segment, "" | "." | "..") {
+                return None;
+            }
+            path.push(segment);
+        }
+        drop(path);
+        Some(base)
+    }
+
+    pub fn file_url(&self, location: &DownloadLocation) -> Option<Url> {
+        self.append_to(location.folder_url.clone())
+    }
+
+    pub fn playback_url(&self, location: &DownloadLocation) -> Option<Url> {
+        self.append_to(crate::types::streaming_server::join_path(
+            &location.server_url,
+            ["downloads"],
+        )?)
+    }
+}
+
+fn server_provider() -> String {
+    "server".to_owned()
 }
 
 impl Download {
@@ -114,25 +163,20 @@ impl Download {
     }
 }
 
-#[serde_as]
-#[derive(Deserialize, Debug)]
-#[serde(transparent)]
-pub struct DownloadsResponse(#[serde_as(deserialize_as = "VecSkipError<_>")] pub Vec<Download>);
-
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct AddDownloadRequest {
+    pub provider: String,
     pub url: Url,
     pub package: DownloadPackage,
+    pub meta: MetaItem,
     pub assets: Vec<AddDownloadAsset>,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct AddDownloadAsset {
+    pub provider: String,
     pub key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub url: Option<Url>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub content: Option<MetaItem>,
+    pub url: Url,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

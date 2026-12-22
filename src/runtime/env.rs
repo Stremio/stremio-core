@@ -138,7 +138,25 @@ impl<T: ?Sized> EnvFutureExt for T where T: Future {}
 
 pub type TryEnvFuture<T> = EnvFuture<'static, Result<T, EnvError>>;
 
-pub trait Env {
+/// Choose the transfer provider for each resolved video, artwork or subtitle URL.
+/// The host must keep using the chosen provider for that transfer's lifetime.
+pub trait PlatformDownloaders {
+    const PROVIDERS: &'static [&'static str] = &["server"];
+
+    fn downloader(_url: &Url) -> &'static str {
+        "server"
+    }
+}
+
+pub trait Env: PlatformDownloaders {
+    /// Submit a command to the host that owns local transfers and package files.
+    fn download_command(
+        _method: &'static str,
+        _args: serde_json::Value,
+    ) -> TryEnvFuture<serde_json::Value> {
+        future::err(EnvError::Other("Downloads unavailable".into())).boxed_env()
+    }
+
     fn fetch<
         IN: Serialize + ConditionalSend + 'static,
         OUT: for<'de> Deserialize<'de> + ConditionalSend + 'static,

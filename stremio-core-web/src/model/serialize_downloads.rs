@@ -21,7 +21,7 @@ mod model {
         types::{
             downloads::{DownloadAssetStatus, DownloadStatus},
             profile::UserId,
-            resource::MetaItemPreview,
+            resource::{MetaItemPreview, Stream, StreamSource},
         },
     };
 
@@ -78,6 +78,8 @@ mod model {
         pub speed: u64,
         pub error: Option<&'a str>,
         pub file_name: Option<&'a str>,
+        pub local_file: Option<LocalFile<'a>>,
+        pub file_deep_links: Option<StreamDeepLinks>,
         pub created_at: Option<&'a DateTime<Utc>>,
         pub subtitles_languages: Vec<&'a str>,
         pub watched: bool,
@@ -114,13 +116,7 @@ mod model {
                 title
                     .items
                     .iter()
-                    .find_map(|item| {
-                        ctx.downloads.asset_url(
-                            &ctx.profile.settings.streaming_server_url,
-                            &item.download,
-                            key,
-                        )
-                    })
+                    .find_map(|item| ctx.downloads.asset_url(&item.download, key))
                     .or_else(|| remote.cloned())
             };
             let package = title
@@ -151,12 +147,42 @@ mod model {
         }
     }
 
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct LocalFile<'a> {
+        pub relative: &'a str,
+        pub file_url: Url,
+        pub playback_url: Url,
+    }
+
     impl<'a> Item<'a> {
         fn new(item: &'a DownloadsItem, ctx: &'a Ctx, streaming_server_url: Option<&Url>) -> Self {
             let download = &item.download;
-            let server_url = &ctx.profile.settings.streaming_server_url;
             let package = download.package.as_ref();
-            let stream = ctx.downloads.local_stream(server_url, download);
+            let stream = ctx.downloads.local_stream(download);
+            let local_file = download.local_file.as_ref().and_then(|file| {
+                let location = ctx.downloads.location.as_ref()?;
+                Some(LocalFile {
+                    relative: &file.relative,
+                    file_url: file.file_url(location)?,
+                    playback_url: file.playback_url(location)?,
+                })
+            });
+            let links = |stream: &Stream| {
+                match package {
+                    Some(package) => StreamDeepLinks::from((
+                        stream,
+                        &package.stream_request,
+                        &package.meta_request,
+                        streaming_server_url,
+                        &ctx.profile.settings,
+                    )),
+                    None => {
+                        StreamDeepLinks::from((stream, streaming_server_url, &ctx.profile.settings))
+                    }
+                }
+                .into_web_deep_links()
+            };
             Self {
                 id: &download.id,
                 video_id: download.video_id(),
@@ -168,15 +194,12 @@ mod model {
                         released: video.released.as_ref(),
                         season: video.series_info.as_ref().map(|info| info.season),
                         episode: video.series_info.as_ref().map(|info| info.episode),
-                        thumbnail: ctx
-                            .downloads
-                            .asset_url(server_url, download, "thumbnail")
-                            .or_else(|| {
-                                video
-                                    .thumbnail
-                                    .as_deref()
-                                    .and_then(|thumbnail| Url::parse(thumbnail).ok())
-                            }),
+                        thumbnail: ctx.downloads.asset_url(download, "thumbnail").or_else(|| {
+                            video
+                                .thumbnail
+                                .as_deref()
+                                .and_then(|thumbnail| Url::parse(thumbnail).ok())
+                        }),
                     }),
                 status: download.status,
                 progress: download.progress,
@@ -185,6 +208,18 @@ mod model {
                 speed: download.speed,
                 error: download.error.as_deref(),
                 file_name: download.file_name.as_deref(),
+                file_deep_links: stream
+                    .as_ref()
+                    .zip(local_file.as_ref())
+                    .map(|(stream, file)| {
+                        links(&Stream {
+                            source: StreamSource::Url {
+                                url: file.file_url.clone(),
+                            },
+                            ..stream.clone()
+                        })
+                    }),
+                local_file,
                 created_at: download.created_at.as_ref(),
                 subtitles_languages: download
                     .assets
@@ -199,23 +234,7 @@ mod model {
                 watched: item.watched,
                 playback_progress: item.playback_progress,
                 playback_time_left: item.playback_time_left,
-                deep_links: stream.map(|stream| {
-                    match package {
-                        Some(package) => StreamDeepLinks::from((
-                            &stream,
-                            &package.stream_request,
-                            &package.meta_request,
-                            streaming_server_url,
-                            &ctx.profile.settings,
-                        )),
-                        None => StreamDeepLinks::from((
-                            &stream,
-                            streaming_server_url,
-                            &ctx.profile.settings,
-                        )),
-                    }
-                    .into_web_deep_links()
-                }),
+                deep_links: stream.as_ref().map(links),
             }
         }
     }

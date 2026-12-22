@@ -62,6 +62,9 @@ workspace = true
 # default = ["env-future-send"]
 default = []
 
+# Native package storage and provider callbacks.
+native-downloads = ["dep:uuid"]
+
 # Adds `Send` marker trait to the `Env` trait methods and `EnvFuture`.
 # It's required for environments that do not support `Send`.
 # If enabled for `wasm` it will cause a compile error!
@@ -78,6 +81,7 @@ analytics = []
 deflate = ["stremio-official-addons/deflate"]
 
 [dependencies]
+uuid = { version = "=1.20.0", features = ["v4", "serde"], optional = true }
 stremio-derive = { path = "stremio-derive" }
 stremio-watched-bitfield = { path = "stremio-watched-bitfield" }
 stremio-official-addons = "=2.1.2"

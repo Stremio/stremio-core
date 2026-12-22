@@ -1,9 +1,4 @@
-use std::{
-    any::Any,
-    collections::HashMap,
-    str::FromStr,
-    sync::atomic::{AtomicUsize, Ordering},
-};
+use std::{any::Any, collections::HashMap, str::FromStr};
 
 use futures::future;
 use http::Request as HttpRequest;
@@ -19,19 +14,18 @@ use crate::{
         streaming_server::{PlaybackDevice, StreamingServer},
     },
     runtime::{
-        msg::{Action, ActionStreamingServer, AddDownloadArgs, PlayOnDeviceArgs},
+        msg::{Action, ActionStreamingServer, PlayOnDeviceArgs},
         EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
     },
     types::{
         api::SuccessResponse,
-        downloads::DownloadsResponse,
-        profile::{Auth, AuthKey, Profile, Settings, User, UserFeatures},
+        downloads::{DownloadFile, DownloadLocation},
+        profile::{Auth, AuthKey, Profile, Settings, User},
         resource::{ArchiveUrl, Stream, StreamBehaviorHints, StreamProxyHeaders, StreamSource},
         streaming_server::{
             join_path, join_path_with_query, CreateMagnetRequest, CreateTorrentBlobRequest,
-            DeviceInfo, DownloadInfo, GetHTTPSResponse, NetworkInfo,
-            Settings as StreamingServerSettings, SettingsResponse, StatisticsRequest,
-            TorrentStatisticsRequest,
+            DeviceInfo, GetHTTPSResponse, NetworkInfo, Settings as StreamingServerSettings,
+            SettingsResponse, StatisticsRequest, TorrentStatisticsRequest,
         },
         streams::ConvertedStreamSource,
         torrent::InfoHash,
@@ -75,22 +69,6 @@ fn streaming_server_settings() -> StreamingServerSettings {
         proxy_streams_enabled: false,
         remote_https: Some("192.168.0.10".to_owned()),
         transcode_profile: None,
-    }
-}
-
-fn sample_download_info() -> DownloadInfo {
-    DownloadInfo {
-        total: 1024,
-        file_name: Some("movie.mp4".to_owned()),
-        downloaded: 512,
-        progress: 50.0,
-        speed: 100,
-        id: "dl-1".to_owned(),
-        url: "https://example.com/movie.mp4".to_owned(),
-        player_url: None,
-        status: "running".to_owned(),
-        error: None,
-        subtitles: vec![],
     }
 }
 
@@ -209,16 +187,14 @@ fn streaming_server_model_requests_keep_base_path() {
         streaming_server: StreamingServer,
     }
 
-    fn fetch_handler(
-        request: Request,
-        get_all_calls: &AtomicUsize,
-    ) -> TryEnvFuture<Box<dyn Any + Send>> {
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
         match (request.method.as_str(), request.url.as_str()) {
             ("GET", "https://host/stremio/settings") => future::ok(Box::new(SettingsResponse {
                 base_url: Url::parse("https://host/stremio").unwrap(),
                 values: streaming_server_settings(),
                 options: vec![],
-            }) as Box<dyn Any + Send>)
+            })
+                as Box<dyn Any + Send>)
             .boxed_env(),
             ("POST", "https://host/stremio/settings") => {
                 future::ok(Box::new(SuccessResponse { success: True }) as Box<dyn Any + Send>)
@@ -228,15 +204,18 @@ fn streaming_server_model_requests_keep_base_path() {
                 id: "living room".to_owned(),
                 name: "Living Room".to_owned(),
                 r#type: "chromecast".to_owned(),
-            }]) as Box<dyn Any + Send>)
+            }])
+                as Box<dyn Any + Send>)
             .boxed_env(),
             ("GET", "https://host/stremio/network-info") => future::ok(Box::new(NetworkInfo {
                 available_interfaces: vec!["192.168.0.10".to_owned()],
-            }) as Box<dyn Any + Send>)
+            })
+                as Box<dyn Any + Send>)
             .boxed_env(),
             ("GET", "https://host/stremio/device-info") => future::ok(Box::new(DeviceInfo {
                 available_hardware_accelerations: vec![],
-            }) as Box<dyn Any + Send>)
+            })
+                as Box<dyn Any + Send>)
             .boxed_env(),
             ("GET", "https://host/stremio/get-https?authKey=auth_key&ipAddress=192.168.0.10") => {
                 future::ok(Box::new(GetHTTPSResponse {
@@ -249,27 +228,6 @@ fn streaming_server_model_requests_keep_base_path() {
             ("POST", "https://host/stremio/casting/living%20room/player") => {
                 future::ok(Box::new(json!({})) as Box<dyn Any + Send>).boxed_env()
             }
-            ("GET", "https://host/stremio/ipc-key/downloader/getAll") => {
-                if get_all_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    future::ok(Box::new(DownloadsResponse(vec![])) as Box<dyn Any + Send>)
-                        .boxed_env()
-                } else {
-                    future::ok(Box::new(vec![sample_download_info()]) as Box<dyn Any + Send>)
-                        .boxed_env()
-                }
-            }
-            (
-                "GET",
-                "https://host/stremio/ipc-key/downloader/add?url=https%3A%2F%2Fexample.com%2Fmovie.mp4%3Fa%3D1%26b%3D2",
-            )
-            | ("GET", "https://host/stremio/ipc-key/downloader/get?id=dl-1") => {
-                future::ok(Box::new(sample_download_info()) as Box<dyn Any + Send>).boxed_env()
-            }
-            ("GET", "https://host/stremio/ipc-key/downloader/pause?id=dl-1")
-            | ("GET", "https://host/stremio/ipc-key/downloader/resume?id=dl-1")
-            | ("GET", "https://host/stremio/ipc-key/downloader/remove?id=dl-1") => {
-                future::ok(Box::new(json!({ "success": true })) as Box<dyn Any + Send>).boxed_env()
-            }
             _ => default_fetch_handler(request),
         }
     }
@@ -277,23 +235,13 @@ fn streaming_server_model_requests_keep_base_path() {
     let _env_mutex = TestEnv::reset().unwrap();
 
     for raw in BASE_URLS {
-        let get_all_calls = AtomicUsize::new(0);
-        *FETCH_HANDLER.write().unwrap() =
-            Box::new(move |request| fetch_handler(request, &get_all_calls));
+        *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
         REQUESTS.write().unwrap().clear();
 
         let mut profile = Profile {
             auth: Some(Auth {
                 key: AuthKey("auth_key".to_owned()),
-                user: User {
-                    features: Some(UserFeatures {
-                        profiles: 1,
-                        catalog_weights: false,
-                        stream_presets: false,
-                        downloads: true,
-                    }),
-                    ..Default::default()
-                },
+                user: User::default(),
             }),
             ..Default::default()
         };
@@ -346,15 +294,6 @@ fn streaming_server_model_requests_keep_base_path() {
                 time: Some(0),
                 subtitles: None,
             }));
-            dispatch(ActionStreamingServer::SetIpcKey("ipc-key".to_owned()));
-            dispatch(ActionStreamingServer::AddDownload(AddDownloadArgs::Url(
-                "https://example.com/movie.mp4?a=1&b=2".to_owned(),
-            )));
-            dispatch(ActionStreamingServer::GetDownloads);
-            dispatch(ActionStreamingServer::GetDownloadById("dl-1".to_owned()));
-            dispatch(ActionStreamingServer::PauseDownload("dl-1".to_owned()));
-            dispatch(ActionStreamingServer::ResumeDownload("dl-1".to_owned()));
-            dispatch(ActionStreamingServer::RemoveDownload("dl-1".to_owned()));
         });
         let is_settings_ready = matches!(
             runtime.model().unwrap().streaming_server.settings,
@@ -385,28 +324,7 @@ fn streaming_server_model_requests_keep_base_path() {
                 "GET",
                 "https://host/stremio/get-https?authKey=auth_key&ipAddress=192.168.0.10",
             ),
-            (
-                "POST",
-                "https://host/stremio/casting/living%20room/player",
-            ),
-            ("GET", "https://host/stremio/ipc-key/downloader/getAll"),
-            (
-                "GET",
-                "https://host/stremio/ipc-key/downloader/add?url=https%3A%2F%2Fexample.com%2Fmovie.mp4%3Fa%3D1%26b%3D2",
-            ),
-            ("GET", "https://host/stremio/ipc-key/downloader/get?id=dl-1"),
-            (
-                "GET",
-                "https://host/stremio/ipc-key/downloader/pause?id=dl-1",
-            ),
-            (
-                "GET",
-                "https://host/stremio/ipc-key/downloader/resume?id=dl-1",
-            ),
-            (
-                "GET",
-                "https://host/stremio/ipc-key/downloader/remove?id=dl-1",
-            ),
+            ("POST", "https://host/stremio/casting/living%20room/player"),
         ] {
             assert!(
                 requests
@@ -428,7 +346,9 @@ fn stream_convert_and_download_urls_keep_base_path() {
         url: Url::parse("https://example.com/archive.bin").unwrap(),
         bytes: None,
     };
-    let download_info = sample_download_info();
+    let file = DownloadFile {
+        relative: "pkg/video/my stream.mkv".to_owned(),
+    };
 
     for raw in BASE_URLS {
         let base = Url::parse(raw).unwrap();
@@ -572,41 +492,21 @@ fn stream_convert_and_download_urls_keep_base_path() {
             "https://host/stremio/proxy/d=http%3A%2F%2Fdomain.root&h=Authorization%3Amy%2Btoken&r=Content-Type%3Aapplication%2Fxml/some/path?param=some&foo=bar",
         );
 
-        let downloaded = Stream {
-            source: StreamSource::Url {
-                url: Url::parse(
-                    "http://127.0.0.1:11470/ipc-key/downloader/my%20stream?id=dl-1&external=1",
-                )
-                .unwrap(),
-            },
-            ..Default::default()
-        }
-        .downloaded_stream_url(&base)
-        .unwrap();
-        assert_stremio_url(
-            downloaded.as_str(),
-            "https://host/stremio/ipc-key/downloader/my%20stream?id=dl-1&external=1",
-        );
-
-        let from_download = Stream::from((&download_info, &base, "ipc-key"));
-        let StreamSource::Url { url } = from_download.source else {
-            panic!("expected download url stream");
+        let location = DownloadLocation {
+            server_url: base,
+            folder_url: Url::parse("file:///downloads/").unwrap(),
         };
         assert_stremio_url(
-            url.as_str(),
-            "https://host/stremio/ipc-key/downloader/stream?id=dl-1&external=1",
+            file.playback_url(&location).unwrap().as_str(),
+            "https://host/stremio/downloads/pkg/video/my%20stream.mkv",
         );
     }
 
-    let opaque = Url::parse("data:text/plain,server").unwrap();
-    let downloaded_opaque = Stream {
-        source: StreamSource::Url {
-            url: Url::parse("http://127.0.0.1:11470/movie.mp4").unwrap(),
-        },
-        ..Default::default()
-    }
-    .downloaded_stream_url(&opaque);
-    assert_eq!(downloaded_opaque, None);
+    let opaque = DownloadLocation {
+        server_url: Url::parse("data:text/plain,server").unwrap(),
+        folder_url: Url::parse("file:///downloads/").unwrap(),
+    };
+    assert_eq!(file.playback_url(&opaque), None);
 }
 
 #[test]

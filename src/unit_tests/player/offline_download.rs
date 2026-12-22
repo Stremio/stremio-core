@@ -1,7 +1,7 @@
 use std::{
     any::Any,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc, RwLock,
     },
 };
@@ -10,7 +10,6 @@ use chrono::Duration;
 use enclose::enclose;
 use futures::future;
 use percent_encoding::utf8_percent_encode;
-use serde_json::json;
 use stremio_derive::Model;
 use url::Url;
 
@@ -28,17 +27,15 @@ use crate::{
         player::{Player, Selected},
     },
     runtime::{
-        msg::{
-            Action, ActionCtx, ActionDownloads, ActionLoad, ActionPlayer, ActionStreamingServer,
-        },
+        msg::{Action, ActionCtx, ActionDownloads, ActionLoad, ActionPlayer, DownloadProgress},
         EnvError, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
     },
     types::{
         addon::{ResourcePath, ResourceRequest},
         api::{APIResult, AuthenticateProfileResponse, LibraryItemModified, SuccessResponse},
         downloads::{
-            Download, DownloadAsset, DownloadAssetStatus, DownloadOwner, DownloadPackage,
-            DownloadStatus, DownloadsIndex, DownloadsResponse,
+            Download, DownloadAsset, DownloadAssetStatus, DownloadFile, DownloadLocation,
+            DownloadOwner, DownloadPackage, DownloadStatus, DownloadsIndex,
         },
         library::{LibraryBucket, LibraryItem, LibraryItemState},
         profile::{Auth, AuthKey, Profile, Settings, User},
@@ -104,6 +101,10 @@ fn request(resource: &str, id: &str) -> ResourceRequest {
 fn download(episode: u32) -> Download {
     Download {
         id: format!("ep{episode}"),
+        provider: "server".into(),
+        local_file: Some(DownloadFile {
+            relative: format!("ep{episode}/video/ep{episode}.mkv"),
+        }),
         status: DownloadStatus::Finished,
         progress: 100.0,
         total: 100,
@@ -130,9 +131,9 @@ fn download(episode: u32) -> Download {
             owner: None,
         }),
         assets: vec![DownloadAsset {
-            key: "meta".to_owned(),
+            key: "poster".to_owned(),
             status: DownloadAssetStatus::Finished,
-            url: None,
+            local_file: None,
             lang: None,
             label: None,
             id: None,
@@ -142,10 +143,13 @@ fn download(episode: u32) -> Download {
 
 fn downloads(meta_item: Option<MetaItem>) -> DownloadsIndex {
     DownloadsIndex {
-        ipc_key: Some("ipc".to_owned()),
+        location: Some(DownloadLocation {
+            folder_url: Url::parse("file:///offline/").unwrap(),
+            server_url: SERVER_URL.parse().unwrap(),
+        }),
         items: vec![download(1), download(2)],
         meta_items: meta_item
-            .map(|meta_item| ("tt123456".to_owned(), Loadable::Ready(meta_item)))
+            .map(|meta_item| ("tt123456".to_owned(), meta_item))
             .into_iter()
             .collect(),
         ..Default::default()
@@ -153,9 +157,37 @@ fn downloads(meta_item: Option<MetaItem>) -> DownloadsIndex {
 }
 
 fn local_stream(downloads: &DownloadsIndex, episode: u32) -> Stream {
-    downloads
-        .local_stream(&SERVER_URL.parse().unwrap(), &download(episode))
-        .unwrap()
+    downloads.local_stream(&download(episode)).unwrap()
+}
+
+#[test]
+fn native_download_artwork_uses_the_local_file() {
+    let mut index = downloads(None);
+    let location = DownloadLocation {
+        folder_url: Url::parse("file:///offline/My%20Downloads/").unwrap(),
+        server_url: Url::parse("http://127.0.0.1:23456/").unwrap(),
+    };
+    let file = DownloadFile {
+        relative: "package/.assets/postér #%2F?.png".to_owned(),
+    };
+    let suffix = "package/.assets/post%C3%A9r%20%23%252F%3F.png";
+    let local = Url::parse(&format!("file:///offline/My%20Downloads/{suffix}")).unwrap();
+    assert_eq!(file.file_url(&location), Some(local.clone()));
+    assert_eq!(
+        file.playback_url(&location).unwrap().as_str(),
+        format!("http://127.0.0.1:23456/downloads/{suffix}")
+    );
+    for relative in ["", "/file", "../outside", "dir/./file", "dir//file"] {
+        let invalid = DownloadFile {
+            relative: relative.to_owned(),
+        };
+        assert!(invalid.file_url(&location).is_none());
+        assert!(invalid.playback_url(&location).is_none());
+    }
+    index.location = Some(location);
+    let mut item = download(1);
+    item.assets[0].local_file = Some(file);
+    assert_eq!(index.asset_url(&item, "poster"), Some(local));
 }
 
 fn account_watched() -> WatchedBitField {
@@ -290,26 +322,13 @@ fn failed_meta_request_uses_the_download_snapshot() {
 #[test]
 fn snapshot_arriving_after_a_failed_meta_request_is_used() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            "http://127.0.0.1:11470/ipc/downloader/getAll" => {
-                let records: DownloadsResponse = serde_json::from_value(json!([{
-                    "id": "ep1", "status": "finished", "total": 100, "downloaded": 100, "progress": 100, "speed": 0, "fileName": null,
-                    "package": download(1).package,
-                    "assets": [{ "key": "meta", "status": "finished" }]
-                }]))
-                .unwrap();
-                future::ok(Box::new(records) as Box<dyn Any + Send>).boxed_env()
-            }
-            "http://127.0.0.1:11470/ipc/downloader/asset?id=ep1&key=meta" => {
-                future::ok(Box::new(snapshot()) as Box<dyn Any + Send>).boxed_env()
-            }
-            _ => offline_fetch_handler(request),
-        }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let stream = local_stream(&downloads(None), 1);
-    let (runtime, _rx) = runtime(DownloadsIndex::default(), library_item(None));
+    *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
+    let downloads = DownloadsIndex {
+        items: vec![],
+        ..downloads(None)
+    };
+    let stream = local_stream(&downloads, 1);
+    let (runtime, _rx) = runtime(downloads, library_item(None));
 
     load_episode_1(&runtime, stream);
     assert!(matches!(
@@ -325,7 +344,10 @@ fn snapshot_arriving_after_a_failed_meta_request_is_used() {
 
     dispatch(
         &runtime,
-        Action::StreamingServer(ActionStreamingServer::SetIpcKey("ipc".to_owned())),
+        Action::Ctx(ActionCtx::Downloads(ActionDownloads::NativeItem {
+            download: Box::new(download(1)),
+            meta: Some(Box::new(snapshot())),
+        })),
     );
 
     let model = runtime.model().unwrap();
@@ -337,14 +359,7 @@ fn snapshot_arriving_after_a_failed_meta_request_is_used() {
             .and_then(|meta_item| meta_item.content.as_ref()),
         Some(&Loadable::Ready(snapshot()))
     );
-    assert_eq!(
-        model
-            .player
-            .next_video
-            .as_ref()
-            .map(|video| video.id.as_str()),
-        Some("tt123456:1:2")
-    );
+    assert!(model.player.next_video.is_none());
 }
 
 #[test]
@@ -369,24 +384,20 @@ fn stale_snapshot_does_not_write_the_watched_bitfield() {
 #[test]
 fn snapshot_dropped_from_downloads_does_not_write_the_watched_bitfield() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            "http://127.0.0.1:11470/ipc/downloader/getAll" => {
-                future::err(EnvError::Fetch("unavailable".to_owned())).boxed_env()
-            }
-            _ => offline_fetch_handler(request),
-        }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
     let downloads = downloads(Some(snapshot()));
     let stream = local_stream(&downloads, 1);
     let (runtime, _rx) = runtime(downloads, library_item(Some(account_watched())));
 
     load_episode_1(&runtime, stream);
-    dispatch(
-        &runtime,
-        Action::Ctx(ActionCtx::Downloads(ActionDownloads::Refresh)),
-    );
+    for id in ["ep1", "ep2"] {
+        dispatch(
+            &runtime,
+            Action::Ctx(ActionCtx::Downloads(ActionDownloads::NativeRemove(
+                id.to_owned(),
+            ))),
+        );
+    }
     assert!(runtime.model().unwrap().ctx.downloads.meta_items.is_empty());
     dispatch(
         &runtime,
@@ -408,32 +419,8 @@ fn snapshot_dropped_from_downloads_does_not_write_the_watched_bitfield() {
 #[test]
 fn download_progress_does_not_update_library_models() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    static GET_ALL_REQUESTS: AtomicU64 = AtomicU64::new(0);
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            "http://127.0.0.1:11470/ipc/downloader/getAll" => {
-                let mut running = download(2);
-                running.status = DownloadStatus::Running;
-                running.progress = GET_ALL_REQUESTS.fetch_add(1, Ordering::SeqCst) as f64;
-                future::ok(
-                    Box::new(DownloadsResponse(vec![download(1), running])) as Box<dyn Any + Send>
-                )
-                .boxed_env()
-            }
-            "http://127.0.0.1:11470/ipc/downloader/asset?id=ep2&key=meta" => {
-                future::ok(Box::new(snapshot()) as Box<dyn Any + Send>).boxed_env()
-            }
-            _ => default_fetch_handler(request),
-        }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let (runtime, rx) = runtime(
-        DownloadsIndex {
-            ipc_key: Some("ipc".to_owned()),
-            ..Default::default()
-        },
-        library_item(None),
-    );
+    *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
+    let (runtime, rx) = runtime(DownloadsIndex::default(), library_item(None));
     let runtime = Arc::new(RwLock::new(runtime));
     TestEnv::run_with_runtime(
         rx,
@@ -456,16 +443,38 @@ fn download_progress_does_not_update_library_models() {
                     sort: Default::default(),
                 })),
             });
-            for _ in 0..2 {
-                runtime.dispatch(RuntimeAction {
-                    field: None,
-                    action: Action::Ctx(ActionCtx::Downloads(ActionDownloads::Refresh)),
-                });
+            let mut running = download(2);
+            running.status = DownloadStatus::Running;
+            running.local_file = None;
+            running.downloaded = 0;
+            running.progress = 0.0;
+            for action in [
+                ActionDownloads::NativeItem {
+                    download: Box::new(download(1)),
+                    meta: Some(Box::new(snapshot())),
+                },
+                ActionDownloads::NativeItem {
+                    download: Box::new(running),
+                    meta: None,
+                },
+                ActionDownloads::NativeProgress([
+                    ("ep1".to_owned(), DownloadProgress { received: 0, total: None }),
+                    ("ep2".to_owned(), DownloadProgress { received: 25, total: Some(100) }),
+                ].into()),
+            ] {
+                if matches!(action, ActionDownloads::NativeProgress(_)) {
+                    *NOW.write().unwrap() += Duration::milliseconds(500);
+                }
+                runtime.dispatch(RuntimeAction { field: None, action: Action::Ctx(ActionCtx::Downloads(action)) });
             }
         }),
     );
 
-    assert_eq!(GET_ALL_REQUESTS.load(Ordering::SeqCst), 2);
+    let runtime = runtime.read().unwrap();
+    let model = runtime.model().unwrap();
+    assert_eq!(model.ctx.downloads.items[1].speed, 50);
+    assert_eq!(model.ctx.downloads.items[0].progress, 100.0);
+    assert_eq!(model.ctx.downloads.items[1].progress, 25.0);
     let events = EVENTS.read().unwrap();
     let updates = |field: TestModelField| {
         events
@@ -500,13 +509,9 @@ fn download_stream_is_not_recorded_as_last_used() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
     let downloads = downloads(Some(snapshot()));
-    let stream = local_stream(
-        &DownloadsIndex {
-            ipc_key: Some("previous_launch".to_owned()),
-            ..downloads.clone()
-        },
-        1,
-    );
+    let mut previous = downloads.clone();
+    previous.location.as_mut().unwrap().server_url = "http://127.0.0.1:11471/".parse().unwrap();
+    let stream = local_stream(&previous, 1);
     let (runtime, _rx) = runtime(downloads, library_item(None));
 
     load_episode_1(&runtime, stream);
@@ -526,6 +531,7 @@ fn next_stream_comes_from_the_finished_download_of_the_next_video() {
     load_episode_1(&runtime, stream);
 
     let model = runtime.model().unwrap();
+    assert!(model.player.next_streams.is_none());
     assert_eq!(model.player.next_stream, Some(next_stream.clone()));
     assert_eq!(
         model.player.next_video.as_ref().map(|video| &video.streams),
@@ -534,26 +540,77 @@ fn next_stream_comes_from_the_finished_download_of_the_next_video() {
 }
 
 #[test]
+fn missing_local_episode_hides_next_but_still_advances_continue_watching() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
+    let mut meta = snapshot();
+    meta.videos.push(video(3));
+    let downloads = DownloadsIndex {
+        items: vec![download(1), download(3)],
+        ..downloads(Some(meta))
+    };
+    let stream = local_stream(&downloads, 1);
+    let (runtime, _rx) = runtime(downloads, library_item(None));
+    load_episode_1(&runtime, stream);
+    {
+        let model = runtime.model().unwrap();
+        assert!(model.player.next_video.is_none());
+        assert!(model.player.next_stream.is_none());
+        assert!(model.player.next_streams.is_none());
+    }
+    assert!(!REQUESTS
+        .read()
+        .unwrap()
+        .iter()
+        .any(|request| request.url.starts_with("https://stream.example/")));
+
+    dispatch(
+        &runtime,
+        Action::Player(ActionPlayer::PausedChanged { paused: false }),
+    );
+    dispatch(
+        &runtime,
+        Action::Player(ActionPlayer::TimeChanged {
+            time: 95_000,
+            duration: 100_000,
+            device: "test_device".to_owned(),
+        }),
+    );
+    dispatch(&runtime, Action::Unload);
+    let model = runtime.model().unwrap();
+    let state = &model.ctx.library.items["tt123456"].state;
+    assert_eq!(state.video_id.as_deref(), Some("tt123456:1:2"));
+    assert_eq!(state.time_offset, 1);
+}
+
+#[test]
+fn next_video_follows_the_playing_source_when_switching_the_same_episode() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
+    let downloads = DownloadsIndex {
+        items: vec![download(1)],
+        ..downloads(Some(snapshot()))
+    };
+    let local = local_stream(&downloads, 1);
+    let original = downloads.items[0].package.as_ref().unwrap().stream.clone();
+    let (runtime, _rx) = runtime(downloads, library_item(None));
+
+    load_episode_1(&runtime, original.clone());
+    assert_eq!(runtime.model().unwrap().player.next_video, Some(video(2)));
+    load_episode_1(&runtime, local);
+    {
+        let model = runtime.model().unwrap();
+        assert!(model.player.next_video.is_none());
+        assert!(model.player.next_streams.is_none());
+    }
+    load_episode_1(&runtime, original);
+    assert_eq!(runtime.model().unwrap().player.next_video, Some(video(2)));
+}
+
+#[test]
 fn next_stream_follows_the_finished_downloads_during_playback() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    static GET_ALL_REQUESTS: AtomicU64 = AtomicU64::new(0);
-    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
-        match request.url.as_str() {
-            "http://127.0.0.1:11470/ipc/downloader/getAll" => {
-                let mut running = download(2);
-                running.status = DownloadStatus::Running;
-                let next = match GET_ALL_REQUESTS.fetch_add(1, Ordering::SeqCst) {
-                    0 => Some(running),
-                    1 => Some(download(2)),
-                    _ => None,
-                };
-                let items = std::iter::once(download(1)).chain(next).collect();
-                future::ok(Box::new(DownloadsResponse(items)) as Box<dyn Any + Send>).boxed_env()
-            }
-            _ => offline_fetch_handler(request),
-        }
-    }
-    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    *FETCH_HANDLER.write().unwrap() = Box::new(offline_fetch_handler);
     let downloads = DownloadsIndex {
         items: vec![download(1)],
         ..downloads(Some(snapshot()))
@@ -563,26 +620,41 @@ fn next_stream_follows_the_finished_downloads_during_playback() {
     let (runtime, _rx) = runtime(downloads, library_item(None));
 
     load_episode_1(&runtime, stream);
-    let next_streams = (0..3)
-        .map(|_| {
-            dispatch(
-                &runtime,
-                Action::Ctx(ActionCtx::Downloads(ActionDownloads::Refresh)),
-            );
-            let model = runtime.model().unwrap();
-            (
-                model.player.next_stream.to_owned(),
-                model.player.next_video.as_ref().unwrap().streams.to_owned(),
-            )
-        })
-        .collect::<Vec<_>>();
+    let mut running = download(2);
+    running.status = DownloadStatus::Running;
+    running.local_file = None;
+    let next_streams = [
+        ActionDownloads::NativeItem {
+            download: Box::new(running),
+            meta: None,
+        },
+        ActionDownloads::NativeItem {
+            download: Box::new(download(2)),
+            meta: None,
+        },
+        ActionDownloads::NativeRemove("ep2".to_owned()),
+    ]
+    .into_iter()
+    .map(|action| {
+        dispatch(&runtime, Action::Ctx(ActionCtx::Downloads(action)));
+        let model = runtime.model().unwrap();
+        (
+            model.player.next_stream.to_owned(),
+            model
+                .player
+                .next_video
+                .as_ref()
+                .map(|video| video.streams.clone()),
+        )
+    })
+    .collect::<Vec<_>>();
 
     assert_eq!(
         next_streams,
         vec![
-            (None, vec![]),
-            (Some(next_stream.clone()), vec![next_stream]),
-            (None, vec![]),
+            (None, None),
+            (Some(next_stream.clone()), Some(vec![next_stream])),
+            (None, None),
         ],
         "a running download is not used and a removed one is dropped"
     );
@@ -594,7 +666,7 @@ fn continue_watching_player_link_uses_the_finished_download() {
     let server_url: Url = SERVER_URL.parse().unwrap();
     let mut library_item = library_item(None);
     library_item.state.time_offset = 5000;
-    let streams_item = downloads.streams_item(&server_url, &None, "tt123456", "tt123456:1:1");
+    let streams_item = downloads.streams_item(&None, "tt123456", "tt123456:1:1");
 
     let player = LibraryItemDeepLinks::from((
         &library_item,
@@ -619,7 +691,7 @@ fn continue_watching_player_link_uses_the_finished_download() {
     assert_eq!(
         local_stream(&downloads, 1).source,
         StreamSource::Url {
-            url: "http://127.0.0.1:11470/ipc/downloader/stream?id=ep1&external=1"
+            url: "http://127.0.0.1:11470/downloads/ep1/video/ep1.mkv"
                 .parse()
                 .unwrap()
         }
@@ -806,6 +878,9 @@ fn offline_progress_of_a_profile_is_pushed_with_its_own_key() {
 fn owned_download(episode: u32, id: &str, profile_id: &str) -> Download {
     let mut download = download(episode);
     download.id = id.to_owned();
+    download.local_file = Some(DownloadFile {
+        relative: format!("{id}/video/{id}.mkv"),
+    });
     if let Some(package) = &mut download.package {
         package.owner = Some(DownloadOwner {
             profile_id: profile_id.into(),
@@ -823,9 +898,7 @@ fn next_stream_comes_only_from_downloads_of_the_loaded_profile() {
         ..downloads(Some(snapshot()))
     };
     let stream = local_stream(&downloads, 1);
-    let next_stream = downloads
-        .local_stream(&SERVER_URL.parse().unwrap(), &downloads.items[1])
-        .unwrap();
+    let next_stream = downloads.local_stream(&downloads.items[1]).unwrap();
     let (runtime, _rx) = profile_runtime(downloads, None);
 
     load_episode_1(&runtime, stream.clone());
@@ -839,6 +912,7 @@ fn next_stream_comes_only_from_downloads_of_the_loaded_profile() {
     API_ONLINE.store(false, Ordering::SeqCst);
     load_episode_1(&runtime, stream);
     assert_eq!(runtime.model().unwrap().player.next_stream, None);
+    assert!(runtime.model().unwrap().player.next_video.is_none());
 }
 
 #[test]
@@ -859,17 +933,12 @@ fn switching_profile_relinks_continue_watching_and_library() {
         model
             .ctx
             .downloads
-            .streams_item(
-                &model.ctx.profile.settings.streaming_server_url,
-                &model.ctx.profile.uid(),
-                "tt123456",
-                "tt123456:1:1",
-            )
+            .streams_item(&model.ctx.profile.uid(), "tt123456", "tt123456:1:1")
             .map(|streams_item| streams_item.stream.source)
     };
     let stream_source = |id: &str| {
         Some(StreamSource::Url {
-            url: format!("http://127.0.0.1:11470/ipc/downloader/stream?id={id}&external=1")
+            url: format!("http://127.0.0.1:11470/downloads/{id}/video/{id}.mkv")
                 .parse()
                 .unwrap(),
         })

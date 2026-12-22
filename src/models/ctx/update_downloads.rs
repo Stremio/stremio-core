@@ -1,6 +1,4 @@
-use enclose::enclose;
 use futures::{future, FutureExt};
-use http::Request;
 use itertools::Itertools;
 use url::Url;
 
@@ -9,21 +7,20 @@ use crate::{
         DOWNLOAD_SUBTITLES_PER_LANGUAGE, SUBTITLES_RESOURCE_NAME, VIDEO_FILENAME_EXTRA_PROP,
         VIDEO_HASH_EXTRA_PROP, VIDEO_SIZE_EXTRA_PROP,
     },
-    models::{common::Loadable, ctx::CtxError},
+    models::ctx::CtxError,
     runtime::{
-        msg::{Action, ActionCtx, ActionDownloads, ActionStreamingServer, Event, Internal, Msg},
+        msg::{Action, ActionCtx, ActionDownloads, Event, Internal, Msg},
         Effect, EffectFuture, Effects, Env, EnvError, EnvFutureExt,
     },
     types::{
         addon::{AggrRequest, Descriptor, ExtraExt, ResourcePath, ResourceRequest},
-        api::SuccessResponse,
         downloads::{
-            downloader_url, AddDownloadAsset, AddDownloadRequest, Download, DownloadOwner,
-            DownloadPackage, DownloadStatus, DownloadsIndex, DownloadsResponse,
+            AddDownloadAsset, AddDownloadRequest, DownloadOwner, DownloadPackage, DownloadStatus,
+            DownloadsIndex,
         },
         library::LibraryBucket,
         profile::Profile,
-        resource::{get_download_url, MetaItem, Stream, StreamSource, Subtitles},
+        resource::{MetaItem, Stream, StreamSource, Subtitles},
         streams::ConvertedStreamSource,
     },
 };
@@ -36,115 +33,182 @@ pub fn update_downloads<E: Env + 'static>(
 ) -> Effects {
     let server_url = &profile.settings.streaming_server_url;
     match msg {
-        Msg::Action(Action::StreamingServer(ActionStreamingServer::SetIpcKey(ipc_key))) => {
-            downloads.ipc_key = Some(ipc_key.to_owned());
-            Effects::one(get_downloads::<E>(server_url, ipc_key)).unchanged()
-        }
-        Msg::Action(Action::Ctx(ActionCtx::Downloads(action))) => {
-            let Some(ipc_key) = &downloads.ipc_key else {
-                return Effects::none().unchanged();
-            };
-            match action {
-                ActionDownloads::Refresh => {
-                    Effects::one(get_downloads::<E>(server_url, ipc_key)).unchanged()
+        Msg::Action(Action::Ctx(ActionCtx::Downloads(action))) => match action {
+            ActionDownloads::NativeLocation(location) => {
+                downloads.location = Some(location.clone());
+                Effects::none().unchanged()
+            }
+            ActionDownloads::NativeItem { download, meta } => {
+                let finished = download.status == DownloadStatus::Finished;
+                if let Some(meta) = meta {
+                    downloads
+                        .meta_items
+                        .insert(meta.preview.id.clone(), (**meta).clone());
                 }
-                ActionDownloads::Add {
-                    stream,
-                    stream_request,
-                    meta_request,
-                } if profile.has_feature::<E>(|features| features.downloads) => {
-                    Effects::one(add_download::<E>(
-                        server_url,
-                        ipc_key,
-                        profile,
-                        stream,
-                        stream_request,
-                        meta_request,
-                    ))
-                    .unchanged()
+                let running = download.status == DownloadStatus::Running;
+                if running {
+                    downloads
+                        .progress_at
+                        .entry(download.id.clone())
+                        .or_insert_with(|| E::now().timestamp_millis());
+                } else {
+                    downloads.progress_at.remove(&download.id);
                 }
-                ActionDownloads::AddSeason {
-                    stream,
-                    stream_request,
-                    meta_request,
-                } if profile.has_feature::<E>(|features| features.downloads) => {
-                    Effects::one(add_season::<E>(
-                        server_url,
-                        ipc_key,
-                        profile,
-                        library,
-                        downloads,
-                        stream,
-                        stream_request,
-                        meta_request,
-                    ))
-                    .unchanged()
-                }
-                ActionDownloads::Add { .. } | ActionDownloads::AddSeason { .. } => {
-                    Effects::none().unchanged()
-                }
-                ActionDownloads::Pause(id)
-                | ActionDownloads::Resume(id)
-                | ActionDownloads::Remove(id)
-                    if !downloads
-                        .visible(&profile.uid())
-                        .any(|download| download.id == *id) =>
+                let previous_finished = if let Some(item) = downloads
+                    .items
+                    .iter_mut()
+                    .find(|item| item.id == download.id)
                 {
+                    let was_finished = item.status == DownloadStatus::Finished;
+                    // An asset or metadata update does not restart the video's speed sample.
+                    let speed = item.speed;
+                    let continuing = running && item.status == DownloadStatus::Running;
+                    item.clone_from(download);
+                    if continuing {
+                        item.speed = speed;
+                    }
+                    was_finished
+                } else {
+                    downloads.items.push((**download).clone());
+                    false
+                };
+                Effects::msg(Msg::Internal(Internal::DownloadsChanged(
+                    finished || previous_finished,
+                )))
+                .unchanged()
+            }
+            ActionDownloads::NativeProgress(updates) => {
+                let now = E::now().timestamp_millis();
+                let mut changed = false;
+                for item in downloads
+                    .items
+                    .iter_mut()
+                    .filter(|item| item.status == DownloadStatus::Running)
+                {
+                    if let Some(update) = updates.get(&item.id) {
+                        let total = update.total.unwrap_or(0);
+                        if (item.downloaded, item.total) != (update.received, total) {
+                            let last = downloads
+                                .progress_at
+                                .insert(item.id.clone(), now)
+                                .unwrap_or(now);
+                            let elapsed = now.saturating_sub(last);
+                            item.speed = if elapsed > 0 {
+                                update
+                                    .received
+                                    .saturating_sub(item.downloaded)
+                                    .saturating_mul(1000)
+                                    / elapsed as u64
+                            } else {
+                                0
+                            };
+                            item.downloaded = update.received;
+                            item.total = total;
+                            item.progress = if total == 0 {
+                                0.0
+                            } else {
+                                (100.0 * update.received as f64 / total as f64).min(100.0)
+                            };
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    Effects::msg(Msg::Internal(Internal::DownloadsChanged(false))).unchanged()
+                } else {
                     Effects::none().unchanged()
                 }
-                ActionDownloads::Pause(id) => {
-                    Effects::one(update_download::<E>(server_url, ipc_key, "pause", id)).unchanged()
-                }
-                ActionDownloads::Resume(id) => {
-                    Effects::one(update_download::<E>(server_url, ipc_key, "resume", id))
-                        .unchanged()
-                }
-                ActionDownloads::Remove(id) => {
-                    Effects::one(remove_download::<E>(server_url, ipc_key, id)).unchanged()
-                }
             }
-        }
-        Msg::Internal(Internal::StreamingServerSettingsResult(url, result))
-            if url == server_url =>
-        {
-            match result {
-                Ok(_) => refresh_effects::<E>(downloads, server_url),
-                Err(_) => items_update(downloads, vec![], true),
+            ActionDownloads::NativeRemove(id) => {
+                downloads.progress_at.remove(id);
+                downloads.items.retain(|d| &d.id != id);
+                downloads
+                    .meta_items
+                    .retain(|key, _| downloads.items.iter().any(|d| d.meta_id() == Some(key)));
+                Effects::msg(Msg::Internal(Internal::DownloadsChanged(true))).unchanged()
             }
-        }
-        Msg::Internal(Internal::DownloadsListResult(url, ipc_key, result))
-            if url == server_url && downloads.ipc_key.as_ref() == Some(ipc_key) =>
-        {
-            items_update(
+            ActionDownloads::NativeReady(ok) => {
+                let failed = !ok;
+                if downloads.loaded && downloads.failed == failed {
+                    return Effects::none().unchanged();
+                }
+                downloads.loaded = true;
+                downloads.failed = failed;
+                Effects::msg(Msg::Internal(Internal::DownloadsChanged(false))).unchanged()
+            }
+            ActionDownloads::Add { .. } | ActionDownloads::AddSeason { .. }
+                if downloads.location.is_none()
+                    || !downloads.loaded
+                    || downloads.failed
+                    || !profile.has_feature::<E>(|features| features.downloads) =>
+            {
+                Effects::none().unchanged()
+            }
+            ActionDownloads::Refresh => Effects::future(EffectFuture::Concurrent(
+                E::download_command("refresh", serde_json::Value::Null)
+                    .map(|result| {
+                        Msg::Internal(Internal::DownloadsRefreshResult(result.map(|_| ())))
+                    })
+                    .boxed_env(),
+            ))
+            .unchanged(),
+            ActionDownloads::Add {
+                stream,
+                stream_request,
+                meta_request,
+            } => Effects::one(add_download::<E>(
+                server_url,
+                profile,
+                stream,
+                stream_request,
+                meta_request,
+            ))
+            .unchanged(),
+            ActionDownloads::AddSeason {
+                stream,
+                stream_request,
+                meta_request,
+            } => Effects::one(add_season::<E>(
+                server_url,
+                profile,
+                library,
                 downloads,
-                result.to_owned().unwrap_or_default(),
-                result.is_err(),
-            )
-            .join(meta_items_update::<E>(downloads, server_url))
-        }
-        Msg::Internal(Internal::DownloadsMetaItemResult(meta_id, result))
-            if matches!(downloads.meta_items.get(meta_id), Some(Loadable::Loading)) =>
-        {
-            let meta_item = match result {
-                Ok(meta_item) => Loadable::Ready(meta_item.to_owned()),
-                Err(error) => Loadable::Err(error.to_owned()),
-            };
-            downloads.meta_items.insert(meta_id.to_owned(), meta_item);
-            Effects::msg(Msg::Internal(Internal::DownloadsChanged(false))).unchanged()
-        }
+                stream,
+                stream_request,
+                meta_request,
+            ))
+            .unchanged(),
+            ActionDownloads::Pause(id)
+            | ActionDownloads::Resume(id)
+            | ActionDownloads::Remove(id)
+                if !downloads
+                    .visible(&profile.uid())
+                    .any(|download| download.id == *id) =>
+            {
+                Effects::none().unchanged()
+            }
+            ActionDownloads::Pause(id) => {
+                control::<E>("pause", id, Internal::DownloadsUpdateResult)
+            }
+            ActionDownloads::Resume(id) => {
+                control::<E>("resume", id, Internal::DownloadsUpdateResult)
+            }
+            ActionDownloads::Remove(id) => {
+                control::<E>("remove", id, Internal::DownloadsRemoveResult)
+            }
+        },
         Msg::Internal(Internal::DownloadsAddResult(download_url, result)) => {
             let event = Event::DownloadAdded {
                 download_url: download_url.to_owned(),
             };
-            let event_effects = match result {
+            match result {
                 Ok(_) => Effects::msg(Msg::Event(event)).unchanged(),
                 Err(error) => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::Env(error.to_owned()),
                     source: Box::new(event),
                 }))
                 .unchanged(),
-            };
-            event_effects.join(refresh_effects::<E>(downloads, server_url))
+            }
         }
         Msg::Internal(Internal::DownloadsSeasonAddResult(result)) => {
             let event = match result {
@@ -160,161 +224,51 @@ pub fn update_downloads<E: Env + 'static>(
                     }),
                 },
             };
-            Effects::msg(Msg::Event(event))
-                .unchanged()
-                .join(refresh_effects::<E>(downloads, server_url))
+            Effects::msg(Msg::Event(event)).unchanged()
         }
-        Msg::Internal(Internal::DownloadsUpdateResult(..)) => {
-            refresh_effects::<E>(downloads, server_url)
+        Msg::Internal(Internal::DownloadsUpdateResult(id, Err(error))) => {
+            if let Some(item) = downloads.items.iter_mut().find(|item| item.id == *id) {
+                item.error = Some(error.to_string());
+                Effects::msg(Msg::Internal(Internal::DownloadsChanged(false))).unchanged()
+            } else {
+                Effects::none().unchanged()
+            }
+        }
+        Msg::Internal(Internal::DownloadsRefreshResult(Err(_))) => {
+            downloads.loaded = true;
+            downloads.failed = true;
+            Effects::msg(Msg::Internal(Internal::DownloadsChanged(false))).unchanged()
         }
         Msg::Internal(Internal::DownloadsRemoveResult(id, result)) => {
             let event = Event::DownloadRemoved { id: id.to_owned() };
-            let event_effects = match result {
+            match result {
                 Ok(_) => Effects::msg(Msg::Event(event)).unchanged(),
                 Err(error) => Effects::msg(Msg::Event(Event::Error {
                     error: CtxError::Env(error.to_owned()),
                     source: Box::new(event),
                 }))
                 .unchanged(),
-            };
-            event_effects.join(refresh_effects::<E>(downloads, server_url))
+            }
         }
         _ => Effects::none().unchanged(),
     }
 }
 
-fn refresh_effects<E: Env + 'static>(downloads: &DownloadsIndex, server_url: &Url) -> Effects {
-    match &downloads.ipc_key {
-        Some(ipc_key) => Effects::one(get_downloads::<E>(server_url, ipc_key)).unchanged(),
-        None => Effects::none().unchanged(),
-    }
-}
-
-fn items_update(downloads: &mut DownloadsIndex, items: Vec<Download>, failed: bool) -> Effects {
-    let meta_items_len = downloads.meta_items.len();
-    downloads.meta_items.retain(|meta_id, _| {
-        items
-            .iter()
-            .any(|download| download.meta_id() == Some(meta_id))
-    });
-    if downloads.loaded
-        && downloads.items == items
-        && downloads.failed == failed
-        && downloads.meta_items.len() == meta_items_len
-    {
-        return Effects::none().unchanged();
-    }
-    let finished = |download: &&Download| download.status == DownloadStatus::Finished;
-    let finished_changed = downloads
-        .items
-        .iter()
-        .filter(finished)
-        .ne(items.iter().filter(finished));
-    downloads.items = items;
-    downloads.loaded = true;
-    downloads.failed = failed;
-    Effects::msg(Msg::Internal(Internal::DownloadsChanged(finished_changed))).unchanged()
-}
-
-fn meta_items_update<E: Env + 'static>(
-    downloads: &mut DownloadsIndex,
-    server_url: &Url,
+fn control<E: Env + 'static>(
+    method: &'static str,
+    id: &str,
+    result_msg: fn(String, Result<(), EnvError>) -> Internal,
 ) -> Effects {
-    let requests = downloads
-        .items
-        .iter()
-        .filter(|download| download.finished_asset("meta").is_some())
-        .filter_map(|download| Some((download.meta_id()?, download)))
-        .filter(|(meta_id, _)| !downloads.meta_items.contains_key(*meta_id))
-        .into_group_map()
-        .into_iter()
-        .filter_map(|(meta_id, titles)| {
-            let newest = titles
-                .into_iter()
-                .max_by_key(|download| download.created_at)?;
-            let url = downloads.asset_url(server_url, newest, "meta")?;
-            Some((meta_id.to_owned(), url))
-        })
-        .collect::<Vec<_>>();
-    let effects = requests
-        .into_iter()
-        .map(|(meta_id, url)| {
-            downloads
-                .meta_items
-                .insert(meta_id.to_owned(), Loadable::Loading);
-            get_meta_item::<E>(meta_id, url)
-        })
-        .collect::<Vec<_>>();
-    Effects::many(effects).unchanged()
-}
-
-fn get_downloads<E: Env + 'static>(server_url: &Url, ipc_key: &str) -> Effect {
-    let request = Request::get(downloader_url(server_url, ipc_key, "getAll", &[]).as_str())
-        .body(())
-        .expect("request builder failed");
-    let ipc_key = ipc_key.to_owned();
-    EffectFuture::Concurrent(
-        E::fetch::<_, DownloadsResponse>(request)
-            .map(enclose!((server_url) move |result| {
-                let result = result.map(|response| response.0);
-                Msg::Internal(Internal::DownloadsListResult(server_url, ipc_key, result))
-            }))
-            .boxed_env(),
-    )
-    .into()
-}
-
-fn get_meta_item<E: Env + 'static>(meta_id: String, url: Url) -> Effect {
-    let request = Request::get(url.as_str())
-        .body(())
-        .expect("request builder failed");
-    EffectFuture::Concurrent(
-        E::fetch::<_, MetaItem>(request)
-            .map(move |result| Msg::Internal(Internal::DownloadsMetaItemResult(meta_id, result)))
-            .boxed_env(),
-    )
-    .into()
-}
-
-fn update_download<E: Env + 'static>(
-    server_url: &Url,
-    ipc_key: &str,
-    route: &str,
-    id: &str,
-) -> Effect {
-    download_request::<E>(server_url, ipc_key, route, id, |id, result| {
-        Msg::Internal(Internal::DownloadsUpdateResult(id, result))
-    })
-}
-
-fn remove_download<E: Env + 'static>(server_url: &Url, ipc_key: &str, id: &str) -> Effect {
-    download_request::<E>(server_url, ipc_key, "remove", id, |id, result| {
-        Msg::Internal(Internal::DownloadsRemoveResult(id, result))
-    })
-}
-
-fn download_request<E: Env + 'static>(
-    server_url: &Url,
-    ipc_key: &str,
-    route: &str,
-    id: &str,
-    to_msg: fn(String, Result<(), EnvError>) -> Msg,
-) -> Effect {
-    let url = downloader_url(server_url, ipc_key, route, &[("id", id)]);
-    let request = Request::get(url.as_str())
-        .body(())
-        .expect("request builder failed");
     let id = id.to_owned();
-    EffectFuture::Concurrent(
-        E::fetch::<_, SuccessResponse>(request)
-            .map(move |result| to_msg(id, result.map(|_| ())))
+    Effects::future(EffectFuture::Concurrent(
+        E::download_command(method, serde_json::json!(id))
+            .map(move |result| Msg::Internal(result_msg(id, result.map(|_| ()))))
             .boxed_env(),
-    )
-    .into()
+    ))
+    .unchanged()
 }
 
 struct AddContext {
-    url: Url,
     addons: Vec<Descriptor>,
     owner: Option<DownloadOwner>,
     languages: Vec<String>,
@@ -322,14 +276,8 @@ struct AddContext {
 }
 
 impl AddContext {
-    fn new(
-        server_url: &Url,
-        ipc_key: &str,
-        profile: &Profile,
-        meta_request: &ResourceRequest,
-    ) -> Self {
+    fn new(profile: &Profile, meta_request: &ResourceRequest) -> Self {
         AddContext {
-            url: downloader_url(server_url, ipc_key, "add", &[]),
             addons: profile.addons.to_owned(),
             owner: profile.auth.as_ref().map(|auth| DownloadOwner {
                 profile_id: auth.user.id.clone(),
@@ -355,7 +303,6 @@ impl AddContext {
 
 fn add_download<E: Env + 'static>(
     server_url: &Url,
-    ipc_key: &str,
     profile: &Profile,
     stream: &Stream,
     stream_request: &ResourceRequest,
@@ -366,7 +313,7 @@ fn add_download<E: Env + 'static>(
         .as_ref()
         .map(Url::to_string)
         .unwrap_or_default();
-    let context = AddContext::new(server_url, ipc_key, profile, meta_request);
+    let context = AddContext::new(profile, meta_request);
     let stream = stream.to_owned();
     let stream_request = stream_request.to_owned();
     EffectFuture::Concurrent(
@@ -374,7 +321,7 @@ fn add_download<E: Env + 'static>(
             let download_url = download_url
                 .ok_or_else(|| EnvError::Other("Stream cannot be downloaded".to_owned()))?;
             let meta_item = fetch_meta_item::<E>(&context.meta_request).await?;
-            post_download::<E>(&context, &meta_item, download_url, stream, stream_request)
+            submit_download::<E>(&context, &meta_item, download_url, stream, stream_request)
                 .await
                 .map(|_| ())
         }
@@ -386,7 +333,6 @@ fn add_download<E: Env + 'static>(
 
 fn add_season<E: Env + 'static>(
     server_url: &Url,
-    ipc_key: &str,
     profile: &Profile,
     library: &LibraryBucket,
     downloads: &DownloadsIndex,
@@ -395,7 +341,7 @@ fn add_season<E: Env + 'static>(
     meta_request: &ResourceRequest,
 ) -> Effect {
     let picked_url = download_url(stream, server_url);
-    let context = AddContext::new(server_url, ipc_key, profile, meta_request);
+    let context = AddContext::new(profile, meta_request);
     let library_item = library.items.get(&meta_request.path.id).cloned();
     let uid = profile.uid();
     let downloaded = downloads
@@ -407,7 +353,7 @@ fn add_season<E: Env + 'static>(
                 .is_none_or(|owner| Some(&owner.profile_id) == uid.as_ref())
         })
         .filter(|download| download.meta_id() == Some(&meta_request.path.id))
-        .filter_map(Download::video_id)
+        .filter_map(|download| download.video_id())
         .map(ToOwned::to_owned)
         .collect::<Vec<_>>();
     let now = E::now();
@@ -442,7 +388,7 @@ fn add_season<E: Env + 'static>(
             let results = future::join_all(episodes.into_iter().map(|video| async {
                 if video.id == stream_request.path.id {
                     return Some(
-                        post_download::<E>(
+                        submit_download::<E>(
                             &context,
                             &meta_item,
                             picked_url.to_owned(),
@@ -469,7 +415,7 @@ fn add_season<E: Env + 'static>(
                     .to_owned();
                 let episode_url = download_url(&episode_stream, &server_url)?;
                 Some(
-                    post_download::<E>(
+                    submit_download::<E>(
                         &context,
                         &meta_item,
                         episode_url,
@@ -481,11 +427,8 @@ fn add_season<E: Env + 'static>(
             }))
             .await;
             let episodes_count = results.len();
-            let (download_ids, errors): (Vec<_>, Vec<_>) = results
-                .into_iter()
-                .flatten()
-                .map_ok(|download| download.id)
-                .partition_result();
+            let (download_ids, errors): (Vec<_>, Vec<_>) =
+                results.into_iter().flatten().partition_result();
             let skipped = episodes_count - download_ids.len();
             match errors.into_iter().next() {
                 Some(error) if download_ids.is_empty() => Err(error),
@@ -521,13 +464,13 @@ async fn fetch_meta_item<E: Env + 'static>(
     Ok(meta_item)
 }
 
-async fn post_download<E: Env + 'static>(
+async fn submit_download<E: Env + 'static>(
     context: &AddContext,
     meta_item: &MetaItem,
     download_url: Url,
     stream: Stream,
     stream_request: ResourceRequest,
-) -> Result<Download, EnvError> {
+) -> Result<String, EnvError> {
     let video = meta_item
         .videos
         .iter()
@@ -584,9 +527,9 @@ async fn post_download<E: Env + 'static>(
         })
         .enumerate()
         .map(|(index, subtitles)| AddDownloadAsset {
+            provider: E::downloader(&subtitles.url).to_owned(),
             key: format!("subtitles-{index}"),
-            url: Some(subtitles.url.to_owned()),
-            content: None,
+            url: subtitles.url.clone(),
             lang: Some(subtitles.lang.to_owned()),
             label: subtitles.label.to_owned(),
             id: Some(subtitles.id.to_owned()),
@@ -605,10 +548,11 @@ async fn post_download<E: Env + 'static>(
         ),
     ];
     let artwork_assets = artwork.into_iter().filter_map(|(key, url)| {
+        let url = url.filter(is_http)?;
         Some(AddDownloadAsset {
+            provider: E::downloader(&url).to_owned(),
             key: key.to_owned(),
-            url: Some(url.filter(is_http)?),
-            content: None,
+            url,
             lang: None,
             label: None,
             id: None,
@@ -623,26 +567,15 @@ async fn post_download<E: Env + 'static>(
         video,
         owner: context.owner.to_owned(),
     };
-    let meta_asset = AddDownloadAsset {
-        key: "meta".to_owned(),
-        url: None,
-        content: Some(meta_item.to_owned()),
-        lang: None,
-        label: None,
-        id: None,
+    let request = AddDownloadRequest {
+        provider: E::downloader(&download_url).to_owned(),
+        url: download_url,
+        package,
+        meta: meta_item.clone(),
+        assets: artwork_assets.chain(subtitles_assets).collect(),
     };
-    let request = Request::post(context.url.as_str())
-        .header(http::header::CONTENT_TYPE, "application/json")
-        .body(AddDownloadRequest {
-            url: download_url,
-            package,
-            assets: std::iter::once(meta_asset)
-                .chain(artwork_assets)
-                .chain(subtitles_assets)
-                .collect(),
-        })
-        .expect("request builder failed");
-    E::fetch::<_, Download>(request).await
+    let id = E::download_command("submit", serde_json::to_value(request)?).await?;
+    Ok(serde_json::from_value(id)?)
 }
 
 fn is_http(url: &Url) -> bool {
@@ -650,17 +583,29 @@ fn is_http(url: &Url) -> bool {
 }
 
 fn download_url(stream: &Stream, server_url: &Url) -> Option<Url> {
-    let converted = stream.convert(Some(server_url)).ok()?;
-    match &converted.source {
-        ConvertedStreamSource::Url { url } if url.origin() == server_url.origin() => {
-            let mut url = url.to_owned();
-            url.query_pairs_mut()
-                .append_pair("external", "1")
-                .append_pair("download", "1");
-            Some(url)
+    if let StreamSource::Torrent {
+        info_hash,
+        file_idx,
+        announce,
+        ..
+    } = &stream.source
+    {
+        let mut url =
+            Url::parse(&format!("magnet:?xt=urn:btih:{}", hex::encode(info_hash))).ok()?;
+        // The native torrent engine understands both tracker: and dht: sources.
+        if let Some(name) = &stream.name {
+            url.query_pairs_mut().append_pair("dn", name);
         }
-        ConvertedStreamSource::Url { .. } | ConvertedStreamSource::Torrent { .. } => {
-            get_download_url(&converted, Some(server_url))
+        url.query_pairs_mut()
+            .extend_pairs(announce.iter().map(|source| ("tr", source)));
+        if let Some(idx) = file_idx {
+            url.query_pairs_mut().append_pair("so", &idx.to_string());
+        }
+        return Some(url);
+    }
+    match stream.convert(Some(server_url)).ok()?.source {
+        ConvertedStreamSource::Url { url } if is_http(&url) || url.scheme() == "magnet" => {
+            Some(url)
         }
         _ => None,
     }

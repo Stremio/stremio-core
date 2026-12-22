@@ -25,6 +25,8 @@ const BASE: &str = "https://addon.example/manifest.json";
 
 enum TestEnv {}
 
+impl stremio_core::runtime::PlatformDownloaders for TestEnv {}
+
 impl Env for TestEnv {
     fn fetch<In, Out: 'static>(_: http::Request<In>) -> TryEnvFuture<Out> {
         pending().boxed_env()

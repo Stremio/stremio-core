@@ -37,6 +37,8 @@ const MAX_FETCH_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(catch, js_namespace = ["self"])]
+    async fn download_command(method: &str, arg: JsValue) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_namespace = ["self"], js_name = app_version)]
     static APP_VERSION: String;
     #[wasm_bindgen(js_namespace = ["self"], js_name = shell_version)]
@@ -294,7 +296,33 @@ impl WebEnv {
     }
 }
 
+impl stremio_core::runtime::PlatformDownloaders for WebEnv {}
+
 impl Env for WebEnv {
+    fn download_command(
+        method: &'static str,
+        args: serde_json::Value,
+    ) -> TryEnvFuture<serde_json::Value> {
+        async move {
+            let args = <JsValue as JsValueSerdeExt>::from_serde(&args)?;
+            let result = download_command(method, args).await.map_err(|error| {
+                EnvError::Other(
+                    error
+                        .as_string()
+                        .or_else(|| {
+                            error
+                                .dyn_into::<js_sys::Error>()
+                                .ok()
+                                .map(|e| String::from(e.message()))
+                        })
+                        .unwrap_or_else(|| "Download failed".into()),
+                )
+            })?;
+            Ok(JsValueSerdeExt::into_serde(&result)?)
+        }
+        .boxed_local()
+    }
+
     fn fetch<IN, OUT>(request: Request<IN>) -> TryEnvFuture<OUT>
     where
         IN: Serialize,

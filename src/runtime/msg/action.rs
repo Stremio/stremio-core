@@ -1,4 +1,4 @@
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -143,14 +143,29 @@ pub enum ActionCtx {
         pin: Option<String>,
     },
     RemoteConfig(ActionRemoteConfig),
-    /// Downloads kept by the streaming server, see `ctx.downloads`.
+    /// Manage local download packages in `ctx.downloads`.
     Downloads(ActionDownloads),
+}
+
+#[derive(Clone, Deserialize, Debug)]
+pub struct DownloadProgress {
+    pub received: u64,
+    pub total: Option<u64>,
 }
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(tag = "action", content = "args")]
 pub enum ActionDownloads {
-    /// Reload the download list from the streaming server.
+    NativeLocation(crate::types::downloads::DownloadLocation),
+    /// Updates emitted by the Web Core worker after it restores the native index.
+    NativeItem {
+        download: Box<crate::types::downloads::Download>,
+        meta: Option<Box<crate::types::resource::MetaItem>>,
+    },
+    NativeProgress(HashMap<String, DownloadProgress>),
+    NativeRemove(String),
+    NativeReady(bool),
+    /// Reload download packages from local storage.
     Refresh,
     /// Download a stream with its meta, artwork and subtitles (Supporters only).
     #[serde(rename_all = "camelCase")]
@@ -280,37 +295,9 @@ pub struct CastingSubtitles {
 }
 
 #[derive(Clone, Deserialize, Debug)]
-#[serde(untagged)]
-pub enum AddDownloadArgs {
-    Url(String),
-    Detailed {
-        url: String,
-        #[serde(default, alias = "playerUrl")]
-        player_url: Option<String>,
-    },
-}
-
-impl AddDownloadArgs {
-    pub fn url(&self) -> &str {
-        match self {
-            AddDownloadArgs::Url(url) => url,
-            AddDownloadArgs::Detailed { url, .. } => url,
-        }
-    }
-
-    pub fn player_url(&self) -> Option<&str> {
-        match self {
-            AddDownloadArgs::Url(_) => None,
-            AddDownloadArgs::Detailed { player_url, .. } => player_url.as_deref(),
-        }
-    }
-}
-
-#[derive(Clone, Deserialize, Debug)]
 #[serde(tag = "action", content = "args")]
 pub enum ActionStreamingServer {
     Reload,
-    SetIpcKey(String),
     RefreshPlaybackDevices,
     UpdateSettings(StreamingServerSettings),
     #[serde(rename_all = "camelCase")]
@@ -321,13 +308,6 @@ pub enum ActionStreamingServer {
     CreateTorrent(CreateTorrentArgs),
     GetStatistics(StreamingServerStatisticsRequest),
     PlayOnDevice(PlayOnDeviceArgs),
-    GetDownloads,
-    GetDownloadById(String),
-    AddDownload(AddDownloadArgs),
-    PauseDownload(String),
-    ResumeDownload(String),
-    RemoveDownload(String),
-    OpenDownload(String),
     CastToDevice(PlayOnDeviceArgs),
     SetCastingSubtitles {
         id: u64,
