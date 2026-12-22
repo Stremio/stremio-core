@@ -156,6 +156,7 @@ fn load_action() -> Action {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: Default::default(),
         },

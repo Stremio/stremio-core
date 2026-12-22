@@ -217,6 +217,7 @@ impl From<MetaItemPreviewLegacy> for MetaItemPreview {
                     name: None,
                     description: None,
                     thumbnail: None,
+                    badges: vec![],
                     subtitles: vec![],
                     behavior_hints: Default::default(),
                 })

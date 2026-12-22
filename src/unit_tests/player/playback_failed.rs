@@ -125,6 +125,7 @@ fn progress_after_failure(paused: bool) -> (Option<String>, u64) {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: Default::default(),
         },

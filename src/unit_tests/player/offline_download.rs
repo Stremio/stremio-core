@@ -122,6 +122,7 @@ fn download(episode: u32) -> Download {
                 name: Some("Original".to_owned()),
                 description: None,
                 thumbnail: None,
+                badges: vec![],
                 subtitles: vec![],
                 behavior_hints: Default::default(),
             },

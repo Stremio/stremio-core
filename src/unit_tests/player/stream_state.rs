@@ -34,6 +34,7 @@ fn stream(source_url: &str, binge_group: Option<&str>) -> Stream {
         name: None,
         description: None,
         thumbnail: None,
+        badges: vec![],
         subtitles: vec![],
         behavior_hints: StreamBehaviorHints {
             binge_group: binge_group.map(str::to_owned),

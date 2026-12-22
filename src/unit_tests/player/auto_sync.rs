@@ -158,6 +158,7 @@ where
                 name: None,
                 description: None,
                 thumbnail: None,
+                badges: vec![],
                 subtitles: vec![],
                 behavior_hints: StreamBehaviorHints {
                     filename: Some("film.mp4".to_owned()),

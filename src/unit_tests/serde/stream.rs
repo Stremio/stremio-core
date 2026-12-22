@@ -1,6 +1,12 @@
-use crate::types::resource::{Stream, StreamBehaviorHints, StreamSource, Subtitles};
-use crate::unit_tests::serde::default_tokens_ext::{DefaultFlattenTokens, DefaultTokens};
 use serde_test::{assert_de_tokens, assert_tokens, Configure, Token};
+
+use crate::{
+    types::{
+        resource::{Stream, StreamBehaviorHints, StreamSource, Subtitles},
+        streams::ConvertedStreamSource,
+    },
+    unit_tests::serde::default_tokens_ext::{DefaultFlattenTokens, DefaultTokens},
+};
 
 #[test]
 fn stream() {
@@ -11,6 +17,7 @@ fn stream() {
                 name: None,
                 description: None,
                 thumbnail: None,
+                badges: vec![],
                 subtitles: vec![],
                 behavior_hints: StreamBehaviorHints::default(),
             },
@@ -19,6 +26,7 @@ fn stream() {
                 name: Some("name".to_owned()),
                 description: Some("description".to_owned()),
                 thumbnail: Some("thumbnail".to_owned()),
+                badges: vec![],
                 subtitles: vec![Subtitles::default()],
                 behavior_hints: StreamBehaviorHints {
                     not_web_ready: true,
@@ -69,6 +77,7 @@ fn stream() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints::default(),
         }
@@ -93,4 +102,73 @@ fn stream() {
         ]
         .concat(),
     );
+}
+
+#[test]
+fn stream_badges() {
+    let badges = serde_json::json!([
+        { "image": "https://example.com/hd.png" },
+        { "icon": "https://example.com/sound.png" },
+        { "label": "4K" },
+        { "icon": "https://example.com/audio.png", "label": "5.1" },
+        { "image": "https://example.com/hdr.png", "label": "HDR" }
+    ]);
+    let stream: Stream = serde_json::from_value(serde_json::json!({
+        "url": "https://example.com/stream.mp4",
+        "badges": badges
+    }))
+    .unwrap();
+
+    assert_eq!(serde_json::to_value(&stream).unwrap()["badges"], badges);
+
+    let converted = stream.to_converted(ConvertedStreamSource::Url {
+        url: "https://example.com/converted.mp4".parse().unwrap(),
+    });
+    assert_eq!(converted.badges, stream.badges);
+
+    let plain = Stream {
+        badges: vec![],
+        ..stream.clone()
+    };
+    assert_ne!(stream, plain);
+    assert!(stream.is_playback_match(&plain));
+    assert_eq!(stream.encode().unwrap(), plain.encode().unwrap());
+    assert!(!stream.is_playback_match(&Stream {
+        name: Some("Other stream".to_owned()),
+        ..plain
+    }));
+}
+
+#[test]
+fn invalid_stream_badges_are_skipped() {
+    let stream: Stream = serde_json::from_value(serde_json::json!({
+        "url": "https://example.com/stream.mp4",
+        "badges": [
+            {"label": "4K"},
+            {},
+            {"image": "https://example.com/hd.png", "icon": "https://example.com/sound.png"},
+            {"icon": "invalid"},
+            {"label": 42},
+            ["not a badge"],
+            null,
+            {"label": "HDR"}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(stream).unwrap()["badges"],
+        serde_json::json!([{"label": "4K"}, {"label": "HDR"}])
+    );
+
+    for badges in serde_json::json!([null, {}, "4K", []]).as_array().unwrap() {
+        let stream: Stream = serde_json::from_value(serde_json::json!({
+            "url": "https://example.com/stream.mp4",
+            "badges": badges
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(stream).unwrap(),
+            serde_json::json!({"url": "https://example.com/stream.mp4"})
+        );
+    }
 }

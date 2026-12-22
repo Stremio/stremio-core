@@ -341,6 +341,7 @@ fn test_stream_filtering_with_include() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.mp4".to_owned()),
@@ -352,6 +353,7 @@ fn test_stream_filtering_with_include() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.1080p.mkv".to_owned()),
@@ -363,6 +365,7 @@ fn test_stream_filtering_with_include() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.720p.mkv".to_owned()),
@@ -374,6 +377,7 @@ fn test_stream_filtering_with_include() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.4k.mkv".to_owned()),
@@ -407,6 +411,7 @@ fn test_stream_filtering_with_exclude() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.1080p.cam.mkv".to_owned()),
@@ -418,6 +423,7 @@ fn test_stream_filtering_with_exclude() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.1080p.bluray.mkv".to_owned()),
@@ -429,6 +435,7 @@ fn test_stream_filtering_with_exclude() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.720p.hdts.mkv".to_owned()),
@@ -471,6 +478,7 @@ fn test_stream_filtering_with_include_and_exclude() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.1080p.cam.mkv".to_owned()),
@@ -482,6 +490,7 @@ fn test_stream_filtering_with_include_and_exclude() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.1080p.bluray.mkv".to_owned()),
@@ -493,6 +502,7 @@ fn test_stream_filtering_with_include_and_exclude() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: crate::types::resource::StreamBehaviorHints {
                 filename: Some("movie.720p.bluray.mkv".to_owned()),

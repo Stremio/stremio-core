@@ -47,6 +47,7 @@ fn identical_player_loads_are_observable() {
             name: None,
             description: None,
             thumbnail: None,
+            badges: vec![],
             subtitles: vec![],
             behavior_hints: StreamBehaviorHints::default(),
         },

@@ -93,6 +93,7 @@ fn rejected_episode_stream_keeps_the_saved_resume_position() {
                         name: None,
                         description: None,
                         thumbnail: None,
+                        badges: vec![],
                         subtitles: vec![],
                         behavior_hints: Default::default(),
                     },

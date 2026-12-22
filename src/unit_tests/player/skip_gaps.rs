@@ -115,6 +115,7 @@ fn skip_gaps_are_requested_only_when_the_request_changes() {
                 name: Some("stream".to_owned()),
                 description: None,
                 thumbnail: None,
+                badges: vec![],
                 subtitles: vec![],
                 behavior_hints: StreamBehaviorHints::default(),
             },

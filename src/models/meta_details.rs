@@ -601,14 +601,17 @@ fn external_player_stream_opened(
     let meta_item = meta_items
         .iter()
         .find(|meta_item| matches!(meta_item.content, Some(Loadable::Ready(_))));
-    let stream_request = meta_streams
-        .iter()
-        .chain(streams)
-        .find(|resource| match &resource.content {
-            Some(Loadable::Ready(streams)) => streams.contains(stream),
-            _ => false,
+    let find_request = |matches: fn(&Stream, &Stream) -> bool| {
+        meta_streams.iter().chain(streams).find_map(|resource| {
+            let candidates = resource.content.as_ref()?.ready()?;
+            candidates
+                .iter()
+                .any(|candidate| matches(candidate, stream))
+                .then(|| resource.request.clone())
         })
-        .map(|resource| resource.request.to_owned());
+    };
+    let stream_request =
+        find_request(Stream::eq).or_else(|| find_request(Stream::is_playback_match));
     match (meta_item, stream_request) {
         (Some(meta_item), Some(stream_request)) => {
             Effects::msg(Msg::Internal(Internal::StreamLoaded {
