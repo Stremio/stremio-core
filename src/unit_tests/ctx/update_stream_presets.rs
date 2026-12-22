@@ -194,6 +194,144 @@ fn test_select_stream_preset() {
 }
 
 #[test]
+fn stream_preset_selection_survives_switch_and_restart() {
+    use std::any::Any;
+
+    use futures::future;
+
+    use crate::{
+        constants::STREAM_PRESETS_STORAGE_KEY,
+        runtime::{Env, EnvError, EnvFutureExt},
+        types::{
+            api::{APIResult, AuthRequest, AuthResponse, AuthenticateProfileResponse},
+            profile::{AuthKey, PremiumPrefs, User},
+        },
+        unit_tests::FETCH_HANDLER,
+    };
+
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+
+    let _env_mutex = TestEnv::reset().unwrap();
+    *FETCH_HANDLER.write().unwrap() = Box::new(|request| {
+        let id = if request.body.contains("\"profile_b\"") {
+            "profile_b"
+        } else {
+            "master_a"
+        };
+        let mut presets = StreamPresetsBucket::default();
+        presets.create_preset("HD".to_owned(), vec![id.to_owned()], vec![]);
+        presets.create_preset("SD".to_owned(), vec![], vec![]);
+        let user = User {
+            id: id.into(),
+            premium_expire: Some(TestEnv::now() + chrono::Duration::days(1)),
+            premium_prefs: Some(PremiumPrefs {
+                stream_presets: Some(presets.presets),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let key = AuthKey(format!("key_{id}"));
+        let response: Box<dyn Any + Send> = if request.url.ends_with("/login") {
+            Box::new(APIResult::Ok(AuthResponse { key, user }))
+        } else if request.url.ends_with("/premiumPrefs/authenticateProfile") {
+            Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                auth_key: key,
+                user,
+            }))
+        } else if request.url.ends_with("/getUser") {
+            Box::new(APIResult::Ok(user))
+        } else {
+            return future::err(EnvError::Fetch("not handled".to_owned())).boxed_env();
+        };
+        future::ok(response).boxed_env()
+    });
+
+    let dispatch = |action| {
+        let ctx = {
+            let storage = STORAGE.read().unwrap();
+            Ctx {
+                profile: storage
+                    .get(PROFILE_STORAGE_KEY)
+                    .map(|json| serde_json::from_str(json).unwrap())
+                    .unwrap_or_default(),
+                stream_presets: storage
+                    .get(STREAM_PRESETS_STORAGE_KEY)
+                    .map(|json| serde_json::from_str(json).unwrap())
+                    .unwrap_or_default(),
+                ..Default::default()
+            }
+        };
+        let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(action),
+            })
+        });
+        let presets = runtime.model().unwrap().ctx.stream_presets.clone();
+        assert_eq!(
+            presets,
+            serde_json::from_str(&STORAGE.read().unwrap()[STREAM_PRESETS_STORAGE_KEY]).unwrap()
+        );
+        presets
+    };
+    let login = || {
+        dispatch(ActionCtx::Authenticate(AuthRequest::Login {
+            email: "user_email".into(),
+            password: "user_password".into(),
+            facebook: false,
+        }))
+    };
+    let switch = |id: &str| {
+        dispatch(ActionCtx::SwitchProfile {
+            profile_id: Some(id.into()),
+            pin: None,
+        })
+    };
+    let select = |id: &str| dispatch(ActionCtx::SelectStreamPreset(id.to_owned()));
+
+    login();
+    assert!(select("hd").presets["hd"].selected);
+    assert!(switch("master_a").presets["hd"].selected);
+    let other = switch("profile_b");
+    assert!(!other.has_active_preset());
+    assert_eq!(other.presets["hd"].include, ["profile_b"]);
+    assert!(select("sd").presets["sd"].selected);
+    assert!(switch("master_a").presets["hd"].selected);
+    assert!(login().presets["hd"].selected);
+    assert!(switch("profile_b").presets["sd"].selected);
+    assert!(!select("sd").has_active_preset());
+    let master = dispatch(ActionCtx::PullUserFromAPI {
+        token: Some(AuthKey("key_master_a".to_owned())),
+    });
+    assert_eq!(master.uid, Some("master_a".into()));
+    assert!(master.presets["hd"].selected);
+    assert!(!switch("profile_b").has_active_preset());
+}
+
+#[test]
+fn legacy_selection_is_forgotten_when_the_preset_is_removed() {
+    let mut bucket: StreamPresetsBucket = serde_json::from_str(
+        r#"{"uid":"master_a","presets":{"hd":{"name":"HD","selected":true}}}"#,
+    )
+    .unwrap();
+    let presets = bucket.presets.clone();
+    bucket.update_for_profile(Some("profile_b".into()), Some(&presets));
+    assert!(!bucket.has_active_preset());
+    bucket.update_for_profile(Some("master_a".into()), Some(&presets));
+    assert!(bucket.presets["hd"].selected);
+
+    bucket.update_for_profile(Some("profile_b".into()), None);
+    bucket.update_for_profile(Some("master_a".into()), None);
+    bucket.update_from_api(presets);
+    assert!(!bucket.has_active_preset());
+}
+
+#[test]
 fn test_stream_filtering_with_include() {
     use crate::types::resource::StreamSource;
 
