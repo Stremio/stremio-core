@@ -1099,7 +1099,10 @@
 <a href="#1098" id="1098">1098</a>
 <a href="#1099" id="1099">1099</a>
 <a href="#1100" id="1100">1100</a>
-<a href="#1101" id="1101">1101</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
+<a href="#1101" id="1101">1101</a>
+<a href="#1102" id="1102">1102</a>
+<a href="#1103" id="1103">1103</a>
+<a href="#1104" id="1104">1104</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{borrow::Cow, marker::PhantomData};
 
 <span class="kw">use </span>chrono::{DateTime, Duration, Utc};
 <span class="kw">use </span>enclose::enclose;
@@ -1702,14 +1705,17 @@
     <span class="kw">let </span>meta_item = meta_items
         .iter()
         .find(|meta_item| <span class="macro">matches!</span>(meta_item.content, <span class="prelude-val">Some</span>(Loadable::Ready(<span class="kw">_</span>))));
-    <span class="kw">let </span>stream_request = meta_streams
-        .iter()
-        .chain(streams)
-        .find(|resource| <span class="kw">match </span><span class="kw-2">&amp;</span>resource.content {
-            <span class="prelude-val">Some</span>(Loadable::Ready(streams)) =&gt; streams.contains(stream),
-            <span class="kw">_ </span>=&gt; <span class="bool-val">false</span>,
+    <span class="kw">let </span>find_request = |matches: <span class="kw">fn</span>(<span class="kw-2">&amp;</span>Stream, <span class="kw-2">&amp;</span>Stream) -&gt; bool| {
+        meta_streams.iter().chain(streams).find_map(|resource| {
+            <span class="kw">let </span>candidates = resource.content.as_ref()<span class="question-mark">?</span>.ready()<span class="question-mark">?</span>;
+            candidates
+                .iter()
+                .any(|candidate| matches(candidate, stream))
+                .then(|| resource.request.clone())
         })
-        .map(|resource| resource.request.to_owned());
+    };
+    <span class="kw">let </span>stream_request =
+        find_request(Stream::eq).or_else(|| find_request(Stream::is_playback_match));
     <span class="kw">match </span>(meta_item, stream_request) {
         (<span class="prelude-val">Some</span>(meta_item), <span class="prelude-val">Some</span>(stream_request)) =&gt; {
             Effects::msg(Msg::Internal(Internal::StreamLoaded {

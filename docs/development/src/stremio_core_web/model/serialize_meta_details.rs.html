@@ -372,7 +372,8 @@
 <a href="#371" id="371">371</a>
 <a href="#372" id="372">372</a>
 <a href="#373" id="373">373</a>
-<a href="#374" id="374">374</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::model::deep_links_ext::DeepLinksExt;
+<a href="#374" id="374">374</a>
+<a href="#375" id="375">375</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::model::deep_links_ext::DeepLinksExt;
 
 <span class="kw">use </span>itertools::Itertools;
 <span class="kw">use </span>serde::Serialize;
@@ -643,7 +644,8 @@
                                                 .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
                                         });
                                         candidates
-                                            .contains(<span class="kw-2">&amp;</span>stream)
+                                            .iter()
+                                            .any(|candidate| candidate.is_playback_match(stream))
                                             .then(|| library_item.progress())
                                     },
                                 ),

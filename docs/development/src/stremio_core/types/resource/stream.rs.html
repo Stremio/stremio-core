@@ -1490,7 +1490,49 @@
 <a href="#1489" id="1489">1489</a>
 <a href="#1490" id="1490">1490</a>
 <a href="#1491" id="1491">1491</a>
-<a href="#1492" id="1492">1492</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
+<a href="#1492" id="1492">1492</a>
+<a href="#1493" id="1493">1493</a>
+<a href="#1494" id="1494">1494</a>
+<a href="#1495" id="1495">1495</a>
+<a href="#1496" id="1496">1496</a>
+<a href="#1497" id="1497">1497</a>
+<a href="#1498" id="1498">1498</a>
+<a href="#1499" id="1499">1499</a>
+<a href="#1500" id="1500">1500</a>
+<a href="#1501" id="1501">1501</a>
+<a href="#1502" id="1502">1502</a>
+<a href="#1503" id="1503">1503</a>
+<a href="#1504" id="1504">1504</a>
+<a href="#1505" id="1505">1505</a>
+<a href="#1506" id="1506">1506</a>
+<a href="#1507" id="1507">1507</a>
+<a href="#1508" id="1508">1508</a>
+<a href="#1509" id="1509">1509</a>
+<a href="#1510" id="1510">1510</a>
+<a href="#1511" id="1511">1511</a>
+<a href="#1512" id="1512">1512</a>
+<a href="#1513" id="1513">1513</a>
+<a href="#1514" id="1514">1514</a>
+<a href="#1515" id="1515">1515</a>
+<a href="#1516" id="1516">1516</a>
+<a href="#1517" id="1517">1517</a>
+<a href="#1518" id="1518">1518</a>
+<a href="#1519" id="1519">1519</a>
+<a href="#1520" id="1520">1520</a>
+<a href="#1521" id="1521">1521</a>
+<a href="#1522" id="1522">1522</a>
+<a href="#1523" id="1523">1523</a>
+<a href="#1524" id="1524">1524</a>
+<a href="#1525" id="1525">1525</a>
+<a href="#1526" id="1526">1526</a>
+<a href="#1527" id="1527">1527</a>
+<a href="#1528" id="1528">1528</a>
+<a href="#1529" id="1529">1529</a>
+<a href="#1530" id="1530">1530</a>
+<a href="#1531" id="1531">1531</a>
+<a href="#1532" id="1532">1532</a>
+<a href="#1533" id="1533">1533</a>
+<a href="#1534" id="1534">1534</a></pre></div><pre class="rust"><code><span class="kw">use </span>core::fmt;
 <span class="kw">use </span>std::{collections::HashMap, io::Write};
 
 <span class="kw">use </span>tracing::trace;
@@ -1500,7 +1542,7 @@
 <span class="kw">use </span>magnet_url::{Magnet, MagnetBuilder};
 <span class="kw">use </span>percent_encoding::utf8_percent_encode;
 <span class="kw">use </span>serde::{de::Error, Deserialize, Deserializer, Serialize};
-<span class="kw">use </span>serde_with::{serde_as, DefaultOnNull, VecSkipError};
+<span class="kw">use </span>serde_with::{serde_as, DefaultOnError, DefaultOnNull, VecSkipError};
 <span class="kw">use </span>url::{form_urlencoded, Url};
 
 <span class="kw">use </span>stremio_serde_hex::{SerHex, Strict};
@@ -1529,6 +1571,7 @@
 ///     name: None,
 ///     description: None,
 ///     thumbnail: None,
+///     badges: vec![],
 ///     subtitles: vec![],
 ///     behavior_hints: StreamBehaviorHints::default(),
 /// };
@@ -1567,6 +1610,9 @@
     <span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
     </span><span class="kw">pub </span>thumbnail: <span class="prelude-ty">Option</span>&lt;String&gt;,
     <span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Vec::is_empty"</span>)]
+    #[serde_as(deserialize_as = <span class="string">"DefaultOnError&lt;VecSkipError&lt;_&gt;&gt;"</span>)]
+    </span><span class="kw">pub </span>badges: Vec&lt;StreamBadge&gt;,
+    <span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Vec::is_empty"</span>)]
     #[serde_as(<span class="kw">as </span>= <span class="string">"DefaultOnNull&lt;VecSkipError&lt;_&gt;&gt;"</span>)]
     </span><span class="kw">pub </span>subtitles: Vec&lt;Subtitles&gt;,
     <span class="attr">#[serde(default, skip_serializing_if = <span class="string">"is_default_value"</span>)]
@@ -1574,14 +1620,39 @@
     </span><span class="kw">pub </span>behavior_hints: StreamBehaviorHints,
 }
 
+<span class="attr">#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[serde(untagged, deny_unknown_fields)]
+</span><span class="kw">pub enum </span>StreamBadge {
+    Image {
+        image: Url,
+        <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+        </span>label: <span class="prelude-ty">Option</span>&lt;String&gt;,
+    },
+    Icon {
+        icon: Url,
+        <span class="attr">#[serde(skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+        </span>label: <span class="prelude-ty">Option</span>&lt;String&gt;,
+    },
+    Label {
+        label: String,
+    },
+}
+
 <span class="kw">const </span>STORED_BLOCK_LEN: usize = <span class="number">31_745</span>;
 
 <span class="kw">impl</span>&lt;S&gt; Stream&lt;S&gt;
 <span class="kw">where
-    </span>S: StreamSourceTrait + Serialize,
+    </span>S: StreamSourceTrait + Serialize + Clone,
 {
     <span class="kw">pub fn </span>encode(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;String, anyhow::Error&gt; {
-        <span class="kw">let </span>stream = serde_json::to_string(<span class="kw-2">&amp;</span><span class="self">self</span>)<span class="question-mark">?</span>;
+        <span class="kw">let </span>stream = <span class="kw">if </span><span class="self">self</span>.badges.is_empty() {
+            serde_json::to_string(<span class="self">self</span>)<span class="question-mark">?
+        </span>} <span class="kw">else </span>{
+            serde_json::to_string(<span class="kw-2">&amp;</span><span class="self">Self </span>{
+                badges: Vec::new(),
+                ..<span class="self">self</span>.clone()
+            })<span class="question-mark">?
+        </span>};
         <span class="kw">let </span>stream = stream.as_bytes();
         <span class="kw">let </span><span class="kw-2">mut </span>zlib = <span class="macro">vec!</span>[<span class="number">0x78</span>, <span class="number">0x01</span>];
         <span class="kw">let </span><span class="kw-2">mut </span>blocks = stream.chunks_exact(STORED_BLOCK_LEN);
@@ -1636,6 +1707,7 @@
                 name: <span class="prelude-val">None</span>,
                 description: <span class="prelude-val">None</span>,
                 thumbnail: <span class="prelude-val">None</span>,
+                badges: <span class="macro">vec!</span>[],
                 subtitles: <span class="macro">vec!</span>[],
                 behavior_hints: Default::default(),
             })
@@ -1705,6 +1777,15 @@
         <span class="self">self</span>.source == other_stream.source
     }
 
+    <span class="kw">pub fn </span>is_playback_match(<span class="kw-2">&amp;</span><span class="self">self</span>, other: <span class="kw-2">&amp;</span>Stream) -&gt; bool {
+        <span class="self">self</span>.source == other.source
+            &amp;&amp; <span class="self">self</span>.name == other.name
+            &amp;&amp; <span class="self">self</span>.description == other.description
+            &amp;&amp; <span class="self">self</span>.thumbnail == other.thumbnail
+            &amp;&amp; <span class="self">self</span>.subtitles == other.subtitles
+            &amp;&amp; <span class="self">self</span>.behavior_hints == other.behavior_hints
+    }
+
     <span class="attr">#[inline]
     </span><span class="kw">pub fn </span>is_binge_match(<span class="kw-2">&amp;</span><span class="self">self</span>, other_stream: <span class="kw-2">&amp;</span>Stream) -&gt; bool {
         <span class="kw">match </span>(
@@ -1722,6 +1803,7 @@
             name: <span class="self">self</span>.name.clone(),
             description: <span class="self">self</span>.description.clone(),
             thumbnail: <span class="self">self</span>.thumbnail.clone(),
+            badges: <span class="self">self</span>.badges.clone(),
             subtitles: <span class="self">self</span>.subtitles.clone(),
             behavior_hints: <span class="self">self</span>.behavior_hints.clone(),
         }
@@ -2200,6 +2282,7 @@
             name: <span class="prelude-val">None</span>,
             description: <span class="prelude-val">None</span>,
             thumbnail: <span class="prelude-val">None</span>,
+            badges: <span class="macro">vec!</span>[],
             subtitles: <span class="macro">vec!</span>[],
             behavior_hints: StreamBehaviorHints::default(),
         }
@@ -2840,6 +2923,7 @@
             name: <span class="prelude-val">None</span>,
             description: <span class="prelude-val">None</span>,
             thumbnail: <span class="prelude-val">None</span>,
+            badges: <span class="macro">vec!</span>[],
             subtitles: <span class="macro">vec!</span>[],
             behavior_hints: StreamBehaviorHints::default(),
         }
