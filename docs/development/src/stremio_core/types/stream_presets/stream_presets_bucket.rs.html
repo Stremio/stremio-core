@@ -102,7 +102,29 @@
 <a href="#101" id="101">101</a>
 <a href="#102" id="102">102</a>
 <a href="#103" id="103">103</a>
-<a href="#104" id="104">104</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::types::profile::UID;
+<a href="#104" id="104">104</a>
+<a href="#105" id="105">105</a>
+<a href="#106" id="106">106</a>
+<a href="#107" id="107">107</a>
+<a href="#108" id="108">108</a>
+<a href="#109" id="109">109</a>
+<a href="#110" id="110">110</a>
+<a href="#111" id="111">111</a>
+<a href="#112" id="112">112</a>
+<a href="#113" id="113">113</a>
+<a href="#114" id="114">114</a>
+<a href="#115" id="115">115</a>
+<a href="#116" id="116">116</a>
+<a href="#117" id="117">117</a>
+<a href="#118" id="118">118</a>
+<a href="#119" id="119">119</a>
+<a href="#120" id="120">120</a>
+<a href="#121" id="121">121</a>
+<a href="#122" id="122">122</a>
+<a href="#123" id="123">123</a>
+<a href="#124" id="124">124</a>
+<a href="#125" id="125">125</a>
+<a href="#126" id="126">126</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::types::profile::UID;
 <span class="kw">use </span>serde::{Deserialize, Serialize};
 <span class="kw">use </span>std::collections::HashMap;
 
@@ -126,6 +148,8 @@
     <span class="kw">pub </span>uid: UID,
     <span class="attr">#[serde(default)]
     </span><span class="kw">pub </span>presets: StreamPresetsMap,
+    <span class="attr">#[serde(default, skip_serializing_if = <span class="string">"HashMap::is_empty"</span>)]
+    </span>inactive_selections: HashMap&lt;String, String&gt;,
 }
 
 <span class="kw">impl </span>StreamPresetsBucket {
@@ -194,15 +218,35 @@
         <span class="self">self</span>.presets.values().any(|preset| preset.selected)
     }
 
+    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>update_for_profile(<span class="kw-2">&amp;mut </span><span class="self">self</span>, uid: UID, presets: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>StreamPresetsMap&gt;) {
+        <span class="kw">if </span><span class="self">self</span>.uid == uid &amp;&amp; uid.is_some() {
+            <span class="kw">if let </span><span class="prelude-val">Some</span>(presets) = presets {
+                <span class="self">self</span>.update_from_api(presets.clone());
+            }
+            <span class="kw">return</span>;
+        }
+
+        <span class="kw">if let </span>(<span class="prelude-val">Some</span>(previous), <span class="prelude-val">Some</span>((id, <span class="kw">_</span>))) = (<span class="kw-2">&amp;</span><span class="self">self</span>.uid, <span class="self">self</span>.get_active_preset()) {
+            <span class="self">self</span>.inactive_selections
+                .insert(previous.<span class="number">0</span>.clone(), id.clone());
+        }
+        <span class="self">self</span>.uid = uid;
+        <span class="kw">let </span>selected_id = <span class="self">self
+            </span>.uid
+            .as_ref()
+            .and_then(|uid| <span class="self">self</span>.inactive_selections.remove(<span class="kw-2">&amp;</span>uid.<span class="number">0</span>));
+        <span class="self">self</span>.replace_presets(presets.cloned().unwrap_or_default(), selected_id);
+    }
+
     <span class="kw">pub fn </span>update_from_api(<span class="kw-2">&amp;mut </span><span class="self">self</span>, api_presets: StreamPresetsMap) {
         <span class="kw">let </span>selected_id = <span class="self">self</span>.get_active_preset().map(|(id, <span class="kw">_</span>)| id.clone());
+        <span class="self">self</span>.replace_presets(api_presets, selected_id);
+    }
 
-        <span class="self">self</span>.presets = api_presets;
-
-        <span class="kw">if let </span><span class="prelude-val">Some</span>(id) = selected_id {
-            <span class="kw">if let </span><span class="prelude-val">Some</span>(preset) = <span class="self">self</span>.presets.get_mut(<span class="kw-2">&amp;</span>id) {
-                preset.selected = <span class="bool-val">true</span>;
-            }
+    <span class="kw">fn </span>replace_presets(<span class="kw-2">&amp;mut </span><span class="self">self</span>, presets: StreamPresetsMap, selected_id: <span class="prelude-ty">Option</span>&lt;String&gt;) {
+        <span class="self">self</span>.presets = presets;
+        <span class="kw">for </span>(id, preset) <span class="kw">in </span><span class="kw-2">&amp;mut </span><span class="self">self</span>.presets {
+            preset.selected = <span class="prelude-val">Some</span>(id) == selected_id.as_ref();
         }
     }
 }

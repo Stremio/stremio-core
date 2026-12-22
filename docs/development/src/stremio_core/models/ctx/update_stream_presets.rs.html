@@ -148,27 +148,7 @@
 <a href="#147" id="147">147</a>
 <a href="#148" id="148">148</a>
 <a href="#149" id="149">149</a>
-<a href="#150" id="150">150</a>
-<a href="#151" id="151">151</a>
-<a href="#152" id="152">152</a>
-<a href="#153" id="153">153</a>
-<a href="#154" id="154">154</a>
-<a href="#155" id="155">155</a>
-<a href="#156" id="156">156</a>
-<a href="#157" id="157">157</a>
-<a href="#158" id="158">158</a>
-<a href="#159" id="159">159</a>
-<a href="#160" id="160">160</a>
-<a href="#161" id="161">161</a>
-<a href="#162" id="162">162</a>
-<a href="#163" id="163">163</a>
-<a href="#164" id="164">164</a>
-<a href="#165" id="165">165</a>
-<a href="#166" id="166">166</a>
-<a href="#167" id="167">167</a>
-<a href="#168" id="168">168</a>
-<a href="#169" id="169">169</a>
-<a href="#170" id="170">170</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAM_PRESETS_STORAGE_KEY;
+<a href="#150" id="150">150</a></pre></div><pre class="rust"><code><span class="kw">use </span><span class="kw">crate</span>::constants::STREAM_PRESETS_STORAGE_KEY;
 <span class="kw">use </span><span class="kw">crate</span>::models::ctx::{CtxError, CtxStatus};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::msg::{Action, ActionCtx, Event, Internal, Msg};
 <span class="kw">use </span><span class="kw">crate</span>::runtime::{Effect, EffectFuture, Effects, Env, EnvFutureExt};
@@ -194,32 +174,14 @@
             <span class="kw-2">*</span>stream_presets = next_stream_presets;
             Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
         }
-        Msg::Internal(Internal::ProfileSwitched { auth, .. }) =&gt; {
-            <span class="kw">let </span>new_uid = <span class="prelude-val">Some</span>(auth.user.id.to_owned());
-            <span class="kw">if </span>stream_presets.uid == new_uid {
-                <span class="comment">// Reauth to same profile — preserve current state (including selected preset)
-                </span>Effects::none().unchanged()
-            } <span class="kw">else </span>{
-                <span class="kw">let </span>next_stream_presets = StreamPresetsBucket::default();
-                <span class="kw-2">*</span>stream_presets = next_stream_presets;
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
-            }
+        Msg::Internal(Internal::ProfileSwitched { auth, .. })
+            <span class="kw">if </span>stream_presets.uid.as_ref() != <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>auth.user.id) =&gt;
+        {
+            sync_profile_presets::&lt;E&gt;(stream_presets, profile)
         }
-        Msg::Internal(Internal::CtxAuthResult(auth_request, result)) =&gt; <span class="kw">match </span>(status, result) {
-            (CtxStatus::Loading(loading_auth_request), <span class="prelude-val">Ok</span>(auth_response))
-                <span class="kw">if </span>loading_auth_request == auth_request =&gt;
-            {
-                <span class="kw">let </span><span class="kw-2">mut </span>new_bucket =
-                    StreamPresetsBucket::new(<span class="prelude-val">Some</span>(auth_response.auth.user.id.clone()));
-
-                <span class="kw">if let </span><span class="prelude-val">Some</span>(prefs) = auth_response.auth.user.premium_prefs.as_ref() {
-                    <span class="kw">if let </span><span class="prelude-val">Some</span>(api_presets) = prefs.stream_presets.as_ref() {
-                        new_bucket.update_from_api(api_presets.clone());
-                    }
-                }
-
-                <span class="kw-2">*</span>stream_presets = new_bucket;
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
+        Msg::Internal(Internal::CtxAuthResult(request, <span class="prelude-val">Ok</span>(<span class="kw">_</span>))) =&gt; <span class="kw">match </span>status {
+            CtxStatus::Loading(pending) <span class="kw">if </span>pending == request =&gt; {
+                sync_profile_presets::&lt;E&gt;(stream_presets, profile)
             }
             <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
         },
@@ -242,30 +204,28 @@
         Msg::Internal(Internal::StreamPresetsChanged) =&gt; {
             Effects::one(push_stream_presets_to_storage::&lt;E&gt;(stream_presets)).unchanged()
         }
-        Msg::Internal(Internal::ProfileChanged) =&gt; profile
-            .has_feature::&lt;E&gt;(|features| features.stream_presets)
-            .then(|| {
-                <span class="kw">if </span>stream_presets.uid.is_none() {
-                    stream_presets.uid = profile.uid();
-                }
-                <span class="kw">if let </span><span class="prelude-val">Some</span>(prefs) = profile
-                    .auth
-                    .as_ref()
-                    .and_then(|auth| auth.user.premium_prefs.as_ref())
-                    .and_then(|prefs| prefs.stream_presets.as_ref())
-                {
-                    stream_presets.update_from_api(prefs.clone());
-                }
-
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
-            })
-            .unwrap_or_else(|| {
-                <span class="kw">let </span>next_stream_presets = StreamPresetsBucket::default();
-                <span class="kw-2">*</span>stream_presets = next_stream_presets;
-                Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
-            }),
+        Msg::Internal(Internal::ProfileChanged) =&gt; {
+            sync_profile_presets::&lt;E&gt;(stream_presets, profile)
+        }
         <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
     }
+}
+
+<span class="kw">fn </span>sync_profile_presets&lt;E: Env&gt;(
+    stream_presets: <span class="kw-2">&amp;mut </span>StreamPresetsBucket,
+    profile: <span class="kw-2">&amp;</span>Profile,
+) -&gt; Effects {
+    <span class="kw">let </span>user = profile
+        .auth
+        .as_ref()
+        .filter(|<span class="kw">_</span>| profile.has_feature::&lt;E&gt;(|features| features.stream_presets))
+        .map(|auth| <span class="kw-2">&amp;</span>auth.user);
+    stream_presets.update_for_profile(
+        user.map(|user| user.id.clone()),
+        user.and_then(|user| user.premium_prefs.as_ref())
+            .and_then(|prefs| prefs.stream_presets.as_ref()),
+    );
+    Effects::msg(Msg::Internal(Internal::StreamPresetsChanged))
 }
 
 <span class="kw">fn </span>stream_presets_mutated_effects&lt;E: Env + <span class="lifetime">'static</span>&gt;(
