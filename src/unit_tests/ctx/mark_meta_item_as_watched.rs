@@ -2,17 +2,10 @@ use crate::constants::LIBRARY_RECENT_STORAGE_KEY;
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
 use crate::runtime::{Runtime, RuntimeAction};
-use crate::types::content_settings::ContentSettingsBucket;
-use crate::types::events::DismissedEventsBucket;
 use crate::types::library::{LibraryBucket, LibraryItem, LibraryItemState};
-use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::resource::MetaItemPreview;
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
-use crate::unit_tests::{TestEnv, NOW, STORAGE};
+use crate::unit_tests::{ctx_fixture, TestEnv, NOW, STORAGE};
 use chrono::{TimeZone, Utc};
 use stremio_derive::Model;
 
@@ -38,17 +31,7 @@ fn meta_preview() -> MetaItemPreview {
 fn test_runtime(library: LibraryBucket) -> (Runtime<TestEnv, TestModel>, impl std::any::Any) {
     Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
-                Profile::default(),
-                library,
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
-            ),
+            ctx: ctx_fixture(Profile::default(), library),
         },
         vec![],
         1000,

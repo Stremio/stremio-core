@@ -11,7 +11,7 @@ use crate::types::search_history::SearchHistoryBucket;
 use crate::types::server_urls::ServerUrlsBucket;
 use crate::types::stream_presets::StreamPresetsBucket;
 use crate::types::streams::StreamsBucket;
-use crate::unit_tests::{TestEnv, STORAGE};
+use crate::unit_tests::{ctx_fixture, TestEnv, STORAGE};
 use stremio_derive::Model;
 use url::Url;
 
@@ -23,17 +23,7 @@ fn test_add_server_url() {
         ctx: Ctx,
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(TestModel { ctx }, vec![], 1000);
     let new_url = Url::parse("http://localhost:11470").unwrap();
     TestEnv::run(|| {
@@ -130,7 +120,7 @@ fn test_delete_server_url() {
             .read()
             .unwrap()
             .get(STREAMING_SERVER_URLS_STORAGE_KEY)
-            .map_or(true, |data| {
+            .is_none_or(|data| {
                 let stored_bucket: ServerUrlsBucket = serde_json::from_str(data).unwrap();
                 !stored_bucket.items.contains_key(&initial_url)
             }),

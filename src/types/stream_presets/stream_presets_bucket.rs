@@ -22,6 +22,8 @@ pub struct StreamPresetsBucket {
     pub uid: UID,
     #[serde(default)]
     pub presets: StreamPresetsMap,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    inactive_selections: HashMap<String, String>,
 }
 
 impl StreamPresetsBucket {
@@ -90,15 +92,35 @@ impl StreamPresetsBucket {
         self.presets.values().any(|preset| preset.selected)
     }
 
+    pub(crate) fn update_for_profile(&mut self, uid: UID, presets: Option<&StreamPresetsMap>) {
+        if self.uid == uid && uid.is_some() {
+            if let Some(presets) = presets {
+                self.update_from_api(presets.clone());
+            }
+            return;
+        }
+
+        if let (Some(previous), Some((id, _))) = (&self.uid, self.get_active_preset()) {
+            self.inactive_selections
+                .insert(previous.0.clone(), id.clone());
+        }
+        self.uid = uid;
+        let selected_id = self
+            .uid
+            .as_ref()
+            .and_then(|uid| self.inactive_selections.remove(&uid.0));
+        self.replace_presets(presets.cloned().unwrap_or_default(), selected_id);
+    }
+
     pub fn update_from_api(&mut self, api_presets: StreamPresetsMap) {
         let selected_id = self.get_active_preset().map(|(id, _)| id.clone());
+        self.replace_presets(api_presets, selected_id);
+    }
 
-        self.presets = api_presets;
-
-        if let Some(id) = selected_id {
-            if let Some(preset) = self.presets.get_mut(&id) {
-                preset.selected = true;
-            }
+    fn replace_presets(&mut self, presets: StreamPresetsMap, selected_id: Option<String>) {
+        self.presets = presets;
+        for (id, preset) in &mut self.presets {
+            preset.selected = Some(id) == selected_id.as_ref();
         }
     }
 }

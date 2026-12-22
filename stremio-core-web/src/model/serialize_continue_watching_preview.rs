@@ -1,7 +1,11 @@
 #[cfg(feature = "wasm")]
 use {
     gloo_utils::format::JsValueSerdeExt,
-    stremio_core::types::{profile::Settings, streams::StreamsBucket},
+    stremio_core::types::{
+        downloads::DownloadsIndex,
+        profile::{Settings, UID},
+        streams::StreamsBucket,
+    },
     url::Url,
     wasm_bindgen::JsValue,
 };
@@ -12,12 +16,16 @@ pub use model::*;
 pub fn serialize_continue_watching_preview(
     continue_watching_preview: &stremio_core::models::continue_watching_preview::ContinueWatchingPreview,
     streams_bucket: &StreamsBucket,
+    downloads: &DownloadsIndex,
+    uid: &UID,
     streaming_server_url: Option<&Url>,
     settings: &Settings,
 ) -> JsValue {
     <JsValue as JsValueSerdeExt>::from_serde(&model::ContinueWatchingPreview::from((
         continue_watching_preview,
         streams_bucket,
+        downloads,
+        uid,
         streaming_server_url,
         settings,
     )))
@@ -31,7 +39,8 @@ mod model {
     use stremio_core::{
         deep_links::{LibraryDeepLinks, LibraryItemDeepLinks},
         types::{
-            profile::Settings,
+            downloads::DownloadsIndex,
+            profile::{Settings, UID},
             resource::PosterShape,
             streams::{StreamsBucket, StreamsItem, StreamsItemKey},
         },
@@ -50,14 +59,25 @@ mod model {
         From<(
             &'a stremio_core::models::continue_watching_preview::ContinueWatchingPreview,
             &StreamsBucket,
+            &DownloadsIndex,
+            &UID,
             Option<&Url>,
             &Settings,
         )> for ContinueWatchingPreview<'a>
     {
         fn from(
-            (continue_watching_preview, streams_bucket, streaming_server_url, settings): (
+            (
+                continue_watching_preview,
+                streams_bucket,
+                downloads,
+                uid,
+                streaming_server_url,
+                settings,
+            ): (
                 &'a stremio_core::models::continue_watching_preview::ContinueWatchingPreview,
                 &StreamsBucket,
+                &DownloadsIndex,
+                &UID,
                 Option<&Url>,
                 &Settings,
             ),
@@ -67,6 +87,17 @@ mod model {
                     .items
                     .iter()
                     .map(|core_cw_item| {
+                        let downloaded_stream =
+                            core_cw_item.library_item.state.video_id.as_ref().and_then(
+                                |video_id| {
+                                    downloads.streams_item(
+                                        &settings.streaming_server_url,
+                                        uid,
+                                        &core_cw_item.library_item.id,
+                                        video_id,
+                                    )
+                                },
+                            );
                         let library_item_stream = core_cw_item
                             .library_item
                             .state
@@ -81,7 +112,7 @@ mod model {
 
                         Item::from((
                             core_cw_item,
-                            library_item_stream,
+                            downloaded_stream.as_ref().or(library_item_stream),
                             streaming_server_url,
                             settings,
                         ))

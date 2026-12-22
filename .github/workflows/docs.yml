@@ -38,9 +38,44 @@ jobs:
           mv target/doc ./docs
 
       - name: Deploy gh-pages
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs
-          # we build and publish docs from `development` branch only
-          destination_dir: ./docs/${{ github.ref_name }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          SRC_DIR="$GITHUB_WORKSPACE/docs"
+          WORK_DIR="$(mktemp -d "${RUNNER_TEMP}/gh-pages.XXXXXX")"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git_auth() {
+            git -c credential.helper= -c "http.https://github.com/.extraheader=${AUTH_HEADER}" "$@"
+          }
+
+          git_auth clone --depth=1 --single-branch --branch gh-pages --filter=blob:none --no-checkout \
+            "https://github.com/${GITHUB_REPOSITORY}.git" "$WORK_DIR"
+          cd "$WORK_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git sparse-checkout init --cone
+          git sparse-checkout set "docs/${REF_NAME}"
+
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if [ "$attempt" -gt 1 ]; then
+              sleep $(( (RANDOM % 3) + attempt ))
+              git_auth fetch --depth=1 --filter=blob:none origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+            fi
+            git_auth checkout -f -B gh-pages origin/gh-pages
+            rm -rf "docs/${REF_NAME}"
+            mkdir -p "docs/${REF_NAME}"
+            cp -a "${SRC_DIR}/." "docs/${REF_NAME}/"
+            git add -A -- "docs/${REF_NAME}"
+            if git diff --cached --quiet; then
+              exit 0
+            fi
+            git commit -m "deploy docs: ${GITHUB_SHA}"
+            if git_auth push origin gh-pages; then
+              exit 0
+            fi
+          done
+          exit 1

@@ -160,6 +160,13 @@ pub enum Event {
     DownloadAdded {
         download_url: String,
     },
+    DownloadSeasonAdded {
+        download_ids: Vec<String>,
+        skipped: usize,
+    },
+    DownloadRemoved {
+        id: String,
+    },
     StoppedCasting {
         device: String,
     },

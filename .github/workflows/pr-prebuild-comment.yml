@@ -1,17 +1,7 @@
 name: PR prebuild comment
 
-# Fires once when a same-repository PR is opened against `development`. Posts
-# a single comment with paste-ready `package.json` overrides pointing at the
-# stremio-core-web prebuild that the `Build` workflow publishes to gh-pages
-# for the PR's source branch. Does NOT run again on subsequent pushes.
-#
-# Fork PRs do not get a prebuild because their pushes do not run in this
-# repository. Uses `pull_request_target` to post from the base workflow without
-# executing any code from the PR: `actions/checkout` checks out the BASE branch,
-# and `pull_request.head.ref` is only inserted into the comment body.
-
 on:
-  pull_request_target:
+  pull_request:
     types: [opened]
     branches:
       - development

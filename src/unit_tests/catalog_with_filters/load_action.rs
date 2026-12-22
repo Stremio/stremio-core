@@ -10,17 +10,11 @@ use crate::types::addon::{
 use crate::types::content_settings::{
     ContentSettings, ContentSettingsBucket, ContentSettingsGroup, ContentSettingsKey,
 };
-use crate::types::events::DismissedEventsBucket;
 use crate::types::library::LibraryBucket;
-use crate::types::notifications::NotificationsBucket;
 use crate::types::profile::Profile;
 use crate::types::resource::MetaItemPreview;
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
 use crate::unit_tests::{
-    default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, REQUESTS, STATES,
+    ctx_fixture, default_fetch_handler, Request, TestEnv, EVENTS, FETCH_HANDLER, REQUESTS, STATES,
 };
 use assert_matches::assert_matches;
 use enclose::enclose;
@@ -54,17 +48,7 @@ fn default_catalog() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (discover, effects) = CatalogWithFilters::<MetaItemPreview>::new(&ctx.profile);
     let (runtime, rx) = Runtime::<TestEnv, _>::new(
         TestModel { ctx, discover },
@@ -164,17 +148,7 @@ fn search_catalog() {
     }
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
-    let ctx = Ctx::new(
-        Profile::default(),
-        LibraryBucket::default(),
-        StreamsBucket::default(),
-        ContentSettingsBucket::default(),
-        StreamPresetsBucket::default(),
-        ServerUrlsBucket::new::<TestEnv>(None),
-        NotificationsBucket::new::<TestEnv>(None, vec![]),
-        SearchHistoryBucket::default(),
-        DismissedEventsBucket::default(),
-    );
+    let ctx = ctx_fixture(Profile::default(), LibraryBucket::default());
     let (discover, effects) = CatalogWithFilters::<MetaItemPreview>::new(&ctx.profile);
     let (runtime, rx) = Runtime::<TestEnv, _>::new(
         TestModel { ctx, discover },

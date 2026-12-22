@@ -382,7 +382,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 44,
+                len: 49,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -484,6 +484,12 @@ impl DefaultTokens for Settings {
             Token::U32(0),
             Token::Str("profileLockLastActivity"),
             Token::None,
+            Token::Str("playerLandscapeLock"),
+            Token::Bool(false),
+            Token::Str("showClockInPlayer"),
+            Token::Bool(false),
+            Token::Str("subtitlesHideOtherLangs"),
+            Token::Bool(false),
             Token::Str("boardSpotlight"),
             Token::Struct {
                 name: "BoardSpotlight",
@@ -497,6 +503,11 @@ impl DefaultTokens for Settings {
             Token::Str("showCatalogRows"),
             Token::Bool(true),
             Token::StructEnd,
+            Token::Str("playerLoadingStatistics"),
+            Token::Bool(false),
+            Token::Str("audioDeviceDelays"),
+            Token::Map { len: Some(0) },
+            Token::MapEnd,
             Token::StructEnd,
         ]
     }

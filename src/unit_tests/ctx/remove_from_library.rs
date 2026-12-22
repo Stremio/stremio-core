@@ -1,20 +1,14 @@
 use crate::constants::{LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY};
 use crate::models::ctx::Ctx;
 use crate::runtime::msg::{Action, ActionCtx};
-use crate::runtime::{Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
+use crate::runtime::{EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
 use crate::types::api::{APIResult, SuccessResponse};
-use crate::types::content_settings::ContentSettingsBucket;
-use crate::types::events::DismissedEventsBucket;
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::notifications::NotificationsBucket;
-use crate::types::profile::{Auth, AuthKey, GDPRConsent, Profile, User};
-use crate::types::search_history::SearchHistoryBucket;
-use crate::types::server_urls::ServerUrlsBucket;
-use crate::types::stream_presets::StreamPresetsBucket;
-use crate::types::streams::StreamsBucket;
+use crate::types::profile::Profile;
 use crate::types::True;
 use crate::unit_tests::{
-    default_fetch_handler, Request, TestEnv, FETCH_HANDLER, NOW, REQUESTS, STORAGE,
+    auth_fixture, ctx_fixture, default_fetch_handler, Request, TestEnv, FETCH_HANDLER, NOW,
+    REQUESTS, STORAGE,
 };
 use chrono::{TimeZone, Utc};
 use futures::future;
@@ -74,29 +68,9 @@ fn actionctx_removefromlibrary() {
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile {
-                    auth: Some(Auth {
-                        key: AuthKey("auth_key".to_owned()),
-                        user: User {
-                            id: "user_id".into(),
-                            email: "user_email".to_owned(),
-                            fb_id: None,
-                            apple_id: None,
-                            avatar: None,
-                            last_modified: TestEnv::now(),
-                            date_registered: TestEnv::now(),
-                            trakt: None,
-                            premium_expire: None,
-                            gdpr_consent: GDPRConsent {
-                                tos: true,
-                                privacy: true,
-                                marketing: true,
-                                from: Some("tests".to_owned()),
-                            },
-                            ..Default::default()
-                        },
-                    }),
+                    auth: Some(auth_fixture()),
                     ..Default::default()
                 },
                 LibraryBucket {
@@ -105,13 +79,6 @@ fn actionctx_removefromlibrary() {
                         .into_iter()
                         .collect(),
                 },
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],
@@ -188,7 +155,7 @@ fn actionctx_removefromlibrary_not_added() {
     );
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx::new(
+            ctx: ctx_fixture(
                 Profile::default(),
                 LibraryBucket {
                     uid: None,
@@ -196,13 +163,6 @@ fn actionctx_removefromlibrary_not_added() {
                         .into_iter()
                         .collect(),
                 },
-                StreamsBucket::default(),
-                ContentSettingsBucket::default(),
-                StreamPresetsBucket::default(),
-                ServerUrlsBucket::new::<TestEnv>(None),
-                NotificationsBucket::new::<TestEnv>(None, vec![]),
-                SearchHistoryBucket::default(),
-                DismissedEventsBucket::default(),
             ),
         },
         vec![],
