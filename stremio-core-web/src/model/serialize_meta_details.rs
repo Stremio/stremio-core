@@ -290,6 +290,14 @@ pub fn serialize_meta_details<E: Env + 'static>(
                                                 streaming_server.base_url.as_ref(),
                                                 &ctx.profile.settings,
                                                 meta_details.library_item.as_ref(),
+                                                meta_item.content.as_ref().and_then(|content| {
+                                                    match content {
+                                                        Loadable::Ready(meta_item) => {
+                                                            Some(meta_item)
+                                                        }
+                                                        _ => None,
+                                                    }
+                                                }),
                                             ))
                                         },
                                     )
