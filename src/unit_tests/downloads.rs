@@ -952,6 +952,27 @@ fn downloads_are_visible_to_their_profile_and_account_owner() {
 }
 
 #[test]
+fn pause_all_only_pauses_running_downloads_visible_to_the_profile() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let (runtime, _rx) = runtime_with_auth(Some(auth("profile_b", Some("user_a"))));
+    let mut items = owned_records();
+    for item in &mut items {
+        if matches!(item.id.as_str(), "kid" | "other" | "own") {
+            item.status = DownloadStatus::Running;
+        }
+    }
+    TestEnv::run(|| restore(&runtime, items));
+    dispatch(
+        &runtime,
+        Action::Ctx(ActionCtx::Downloads(ActionDownloads::PauseAll)),
+    );
+    assert_eq!(
+        &*DOWNLOAD_COMMANDS.read().unwrap(),
+        &[("pause", json!("kid"))]
+    );
+}
+
+#[test]
 fn downloads_of_other_profiles_cannot_be_controlled() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
 

@@ -183,6 +183,8 @@ pub enum ActionDownloads {
     },
     /// Pause a download by its id.
     Pause(String),
+    /// Pause running downloads visible to the current profile.
+    PauseAll,
     /// Resume a download by its id.
     Resume(String),
     /// Remove a download and its files by its id.

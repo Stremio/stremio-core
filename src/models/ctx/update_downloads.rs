@@ -178,6 +178,11 @@ pub fn update_downloads<E: Env + 'static>(
                 meta_request,
             ))
             .unchanged(),
+            ActionDownloads::PauseAll => downloads
+                .visible(&profile.uid())
+                .filter(|item| item.status == DownloadStatus::Running)
+                .map(|item| control::<E>("pause", &item.id, Internal::DownloadsUpdateResult))
+                .fold(Effects::none().unchanged(), Effects::join),
             ActionDownloads::Pause(id)
             | ActionDownloads::Resume(id)
             | ActionDownloads::Remove(id)
