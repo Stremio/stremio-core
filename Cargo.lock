@@ -1103,9 +1103,9 @@ dependencies = [
 
 [[package]]
 name = "serde_bencode"
-version = "0.2.4"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a70dfc7b7438b99896e7f8992363ab8e2c4ba26aa5ec675d32d1c3c2c33d413e"
+checksum = "b10865519581b717f198a89998b9aa53fc1d9834f50facb4f327bb5947deba29"
 dependencies = [
  "serde",
  "serde_bytes",
