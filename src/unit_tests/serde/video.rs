@@ -21,6 +21,7 @@ fn video() {
                 series_info: Some(SeriesInfo::default()),
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
             Video {
                 id: "id".into(),
@@ -32,6 +33,7 @@ fn video() {
                 series_info: None,
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
         ]
         .readable(),
@@ -97,6 +99,7 @@ fn video() {
                 series_info: None,
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
             Video {
                 id: "id".into(),
@@ -116,6 +119,7 @@ fn video() {
                 series_info: None,
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
             Video {
                 id: "id".into(),
@@ -135,6 +139,7 @@ fn video() {
                 series_info: None,
                 epg_info: None,
                 trailer_streams: vec![],
+                rating: None,
             },
         ]
         .readable(),
@@ -244,6 +249,7 @@ fn videos_minimal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "1".to_owned(),
@@ -255,6 +261,7 @@ fn videos_minimal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "3".to_owned(),
@@ -266,6 +273,7 @@ fn videos_minimal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
             ],
         }
@@ -322,6 +330,7 @@ fn videos_released_equal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "1".to_owned(),
@@ -333,6 +342,7 @@ fn videos_released_equal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "3".to_owned(),
@@ -344,6 +354,7 @@ fn videos_released_equal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
             ],
         }
@@ -410,6 +421,7 @@ fn videos_released_sequal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "2".to_owned(),
@@ -421,6 +433,7 @@ fn videos_released_sequal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "1".to_owned(),
@@ -432,6 +445,7 @@ fn videos_released_sequal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "nd1".to_owned(),
@@ -443,6 +457,7 @@ fn videos_released_sequal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "nd2".to_owned(),
@@ -454,6 +469,7 @@ fn videos_released_sequal() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
             ],
         }
@@ -532,6 +548,7 @@ fn various_videos_deserialization() {
                     }),
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "S01E02".to_owned(),
@@ -546,6 +563,7 @@ fn various_videos_deserialization() {
                     }),
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "S02E01".to_owned(),
@@ -560,6 +578,7 @@ fn various_videos_deserialization() {
                     }),
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "special1".to_owned(),
@@ -574,6 +593,7 @@ fn various_videos_deserialization() {
                     }),
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "special2".to_owned(),
@@ -588,6 +608,7 @@ fn various_videos_deserialization() {
                     }),
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "M1".to_owned(),
@@ -599,6 +620,7 @@ fn various_videos_deserialization() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "M2".to_owned(),
@@ -610,6 +632,7 @@ fn various_videos_deserialization() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "nd1".to_owned(),
@@ -621,6 +644,7 @@ fn various_videos_deserialization() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
                 Video {
                     id: "nd2".to_owned(),
@@ -632,6 +656,7 @@ fn various_videos_deserialization() {
                     series_info: None,
                     epg_info: None,
                     trailer_streams: vec![],
+                    rating: None,
                 },
             ],
         }
@@ -821,6 +846,7 @@ fn video_epg_info() {
         series_info: None,
         epg_info: Some(epg_info.clone()),
         trailer_streams: vec![],
+        rating: None,
     })
     .unwrap();
     assert_eq!(json["startTime"], "2026-07-02T11:55:00Z");
@@ -885,6 +911,90 @@ fn video_epg_content_ratings() {
     ]);
     let parsed = serde_json::from_value::<Video>(json).unwrap();
     assert_eq!(parsed.epg_info.unwrap().ratings, expected);
+}
+
+#[test]
+fn video_rating() {
+    let parse = |rating: serde_json::Value| {
+        serde_json::from_value::<Video>(serde_json::json!({
+            "id": "tt0903747:1:1",
+            "name": "Pilot",
+            "season": 1,
+            "episode": 1,
+            "rating": rating,
+        }))
+        .expect("Video should deserialize whatever its rating")
+        .rating
+    };
+
+    assert_eq!(parse(serde_json::json!("8.7")).as_deref(), Some("8.7"));
+    assert_eq!(parse(serde_json::json!(" 7.5 ")).as_deref(), Some("7.5"));
+    assert_eq!(parse(serde_json::json!(9)).as_deref(), Some("9"));
+    assert_eq!(parse(serde_json::json!(6.4)).as_deref(), Some("6.4"));
+    // Cinemeta sends "0" for unrated episodes
+    for unrated in [
+        serde_json::json!("0"),
+        serde_json::json!("0.0"),
+        serde_json::json!(0),
+        serde_json::json!("-1"),
+        serde_json::json!(""),
+        serde_json::json!("N/A"),
+        serde_json::json!("NaN"),
+        serde_json::json!(true),
+        serde_json::json!({ "value": "8.7" }),
+        serde_json::Value::Null,
+    ] {
+        assert_eq!(parse(unrated.clone()), None, "rating {unrated} is absent");
+    }
+
+    let video = serde_json::from_value::<Video>(serde_json::json!({ "id": "id" }))
+        .expect("Video without a rating should deserialize");
+    assert_eq!(video.rating, None);
+    assert!(
+        serde_json::to_value(&video)
+            .unwrap()
+            .get("rating")
+            .is_none(),
+        "absent rating is not serialized"
+    );
+
+    // the episode rating and the EPG content ratings are separate fields
+    let video = serde_json::from_value::<Video>(serde_json::json!({
+        "id": "pure:axn:2026-07-02T11:55",
+        "title": "Spy x Family",
+        "startTime": "2026-07-02T11:55:00Z",
+        "endTime": "2026-07-02T12:23:00Z",
+        "ratings": [{ "value": "TV-14", "system": "VCHIP" }],
+        "rating": "8.1",
+    }))
+    .expect("Failed to deserialize EPG Video with a rating");
+    assert_eq!(video.rating.as_deref(), Some("8.1"));
+    assert_eq!(video.epg_info.as_ref().unwrap().ratings.len(), 1);
+    let json = serde_json::to_value(&video).unwrap();
+    assert_eq!(json["rating"], "8.1");
+    assert_eq!(json["ratings"][0]["value"], "TV-14");
+    assert_eq!(serde_json::from_value::<Video>(json).unwrap(), video);
+
+    // a malformed rating on one video does not fail the whole meta item
+    let meta_item = serde_json::from_value::<MetaItem>(serde_json::json!({
+        "id": "tt0903747",
+        "type": "series",
+        "name": "Breaking Bad",
+        "videos": [
+            { "id": "tt0903747:1:1", "season": 1, "episode": 1, "rating": "8.7" },
+            { "id": "tt0903747:1:2", "season": 1, "episode": 2, "rating": ["bad"] },
+        ],
+    }))
+    .expect("MetaItem should deserialize with a malformed video rating");
+    let ratings = meta_item
+        .videos
+        .iter()
+        .map(|video| (video.id.as_str(), video.rating.as_deref()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ratings,
+        vec![("tt0903747:1:1", Some("8.7")), ("tt0903747:1:2", None)]
+    );
 }
 
 #[test]
