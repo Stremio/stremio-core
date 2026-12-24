@@ -90,6 +90,17 @@ pub fn update_profile<E: Env + 'static>(
             }
         }
         Msg::Action(Action::Ctx(ActionCtx::PushAddonsToAPI)) => match profile.auth_key() {
+            Some(_) if profile.addons_locked => Effects::msg(Msg::Event(Event::Error {
+                error: CtxError::from(OtherError::UserAddonsAreLocked),
+                source: Box::new(Event::AddonsPushedToAPI {
+                    transport_urls: profile
+                        .addons
+                        .iter()
+                        .map(|addon| addon.transport_url.to_owned())
+                        .collect(),
+                }),
+            }))
+            .unchanged(),
             Some(auth_key) => {
                 *addons_generation += 1;
                 Effects::one(push_addons_to_api::<E>(profile.addons.to_owned(), auth_key))
@@ -540,11 +551,15 @@ pub fn update_profile<E: Env + 'static>(
                     profile.settings_for(Some(&auth.user.id), Settings::default());
                 // The saved streaming server URLs are reset on login as well
                 settings.streaming_server_url = STREAMING_SERVER_URL.to_owned();
+                let (addons, addons_locked) = match addons_result {
+                    Ok(collection) => (collection.addons.to_owned(), collection.is_partial()),
+                    Err(_) => (OFFICIAL_ADDONS.to_owned(), true),
+                };
                 let next_profile = Profile {
                     master_key: None,
                     auth: Some(auth.to_owned()),
-                    addons: addons_result.to_owned().unwrap_or(OFFICIAL_ADDONS.clone()),
-                    addons_locked: addons_result.is_err(),
+                    addons,
+                    addons_locked,
                     settings,
                     inactive_settings,
                 };
@@ -562,8 +577,13 @@ pub fn update_profile<E: Env + 'static>(
             generation,
             result,
         }) if profile.auth_key() == Some(auth_key) && *addons_generation == *generation => {
+            // lock the addons if the pull failed or skipped some of them, otherwise unlock them
+            let addons_locked = match result {
+                Ok(collection) => collection.is_partial(),
+                Err(_) => true,
+            };
             let profile_effects = match result {
-                Ok(addons) => {
+                Ok(CollectionResponse { addons, .. }) => {
                     let prev_transport_urls = profile
                         .addons
                         .iter()
@@ -581,13 +601,15 @@ pub fn update_profile<E: Env + 'static>(
                         .into_iter()
                         .chain(removed_transport_urls)
                         .collect();
-                    let profile_changed_effects = if profile.addons != *addons {
-                        addons.clone_into(&mut profile.addons);
+                    // the lock is stored as well, so a restart can't unlock a partial list
+                    let profile_changed_effects =
+                        if profile.addons != *addons || profile.addons_locked != addons_locked {
+                            addons.clone_into(&mut profile.addons);
 
-                        Effects::msg(Msg::Internal(Internal::ProfileChanged))
-                    } else {
-                        Effects::none().unchanged()
-                    };
+                            Effects::msg(Msg::Internal(Internal::ProfileChanged))
+                        } else {
+                            Effects::none().unchanged()
+                        };
 
                     Effects::msg(Msg::Event(Event::AddonsPulledFromAPI { transport_urls }))
                         .join(profile_changed_effects)
@@ -601,12 +623,8 @@ pub fn update_profile<E: Env + 'static>(
                 .unchanged(),
             };
 
-            // on successful AddonsApi result, unlock the addons if they have been locked
-            // on failed AddonsApi result, lock the addons
-            profile.addons_locked = result.is_err();
-            let addons_locked_event = Event::UserAddonsLocked {
-                addons_locked: profile.addons_locked,
-            };
+            profile.addons_locked = addons_locked;
+            let addons_locked_event = Event::UserAddonsLocked { addons_locked };
             let addons_locked_effects = Effects::msg(Msg::Event(addons_locked_event)).unchanged();
 
             addons_locked_effects.join(profile_effects)
@@ -805,7 +823,6 @@ fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey, generation: u64) -
                 APIResult::Ok(result) => future::ok(result),
                 APIResult::Err(error) => future::err(CtxError::from(error)),
             })
-            .map_ok(|CollectionResponse { addons, .. }| addons)
             .map(move |result| {
                 Msg::Internal(Internal::AddonsAPIResult {
                     auth_key,

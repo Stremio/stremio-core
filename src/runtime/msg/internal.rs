@@ -10,11 +10,11 @@ use crate::{
     types::{
         addon::{Descriptor, Manifest, ResourceRequest, ResourceResponse},
         api::{
-            APIRequest, AuthRequest, DataExportResponse, DatastoreRequest, GeoResponse,
-            GetModalResponse, GetVideoInfoRequest, GetVideoInfoResponse, ImportAccountResponse,
-            LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse, PutVideoInfoRequest,
-            SeekLogRequest, SkipGapsRequest, SkipGapsResponse, SuccessResponse,
-            SupporterTokenResponse,
+            APIRequest, AuthRequest, CollectionResponse, DataExportResponse, DatastoreRequest,
+            GeoResponse, GetModalResponse, GetVideoInfoRequest, GetVideoInfoResponse,
+            ImportAccountResponse, LinkCodeResponse, LinkDataResponse, ProfilesAddonsResponse,
+            PutVideoInfoRequest, SeekLogRequest, SkipGapsRequest, SkipGapsResponse,
+            SuccessResponse, SupporterTokenResponse,
         },
         downloads::Download,
         library::{LibraryBucket, LibraryItem, LibraryItemId},
@@ -40,7 +40,7 @@ pub type CtxStorageResponse = (
 #[derive(Debug)]
 pub struct CtxAuthResponse {
     pub auth: Auth,
-    pub addons_result: Result<Vec<Descriptor>, CtxError>,
+    pub addons_result: Result<CollectionResponse, CtxError>,
     pub library_items_result: Result<Vec<LibraryItem>, CtxError>,
 }
 
@@ -58,7 +58,7 @@ pub enum Internal {
         auth_key: AuthKey,
         /// Addon generation at the time the pull was sent.
         generation: u64,
-        result: Result<Vec<Descriptor>, CtxError>,
+        result: Result<CollectionResponse, CtxError>,
     },
     /// Result for pull user from API.
     UserAPIResult {

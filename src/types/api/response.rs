@@ -4,8 +4,13 @@ use std::collections::HashMap;
 
 use chrono::{serde::ts_milliseconds, DateTime, Utc};
 use derive_more::TryInto;
-use serde::{Deserialize, Serialize};
+use itertools::Itertools;
+use serde::{
+    de::{Error, SeqAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
 use serde_with::{serde_as, DisplayFromStr, VecSkipError};
+use tracing::warn;
 use url::Url;
 
 use crate::types::{
@@ -14,7 +19,7 @@ use crate::types::{
     library::LibraryItem,
     player::VideoInfo,
     profile::{AuthKey, DescriptorUniqueVecAdapter, User, UserId},
-    True, UniqueVec,
+    True, UniqueVec, UniqueVecAdapter,
 };
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -48,13 +53,113 @@ impl<T> From<APIResult<T>> for Result<T, APIError> {
     }
 }
 
-#[serde_as]
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "RawCollectionResponse")]
 pub struct CollectionResponse {
-    #[serde_as(deserialize_as = "UniqueVec<Vec<_>, DescriptorUniqueVecAdapter>")]
     pub addons: Vec<Descriptor>,
     pub last_modified: DateTime<Utc>,
+    #[serde(skip)]
+    pub skipped_addons: Vec<SkippedAddon>,
+}
+
+impl CollectionResponse {
+    // Whether the account has addons that are missing from `addons`.
+    // Saving `addons` to the API would then delete them from the account.
+    pub fn is_partial(&self) -> bool {
+        !self.skipped_addons.is_empty()
+    }
+}
+
+// An addon from the API collection that could not be parsed
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SkippedAddon {
+    // Only the origin, because the path of a configured addon can contain credentials
+    pub transport_origin: Option<String>,
+    pub error: String,
+}
+
+impl SkippedAddon {
+    fn new(transport_url: Option<Url>, error: impl fmt::Display) -> Self {
+        match transport_url {
+            Some(transport_url) => Self {
+                transport_origin: Some(transport_url.origin().ascii_serialization()),
+                error: error.to_string(),
+            },
+            // The original error would include the invalid URL
+            None => Self {
+                transport_origin: None,
+                error: "missing or invalid transportUrl".to_owned(),
+            },
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCollectionResponse {
+    addons: AddonCollection,
+    last_modified: DateTime<Utc>,
+}
+
+impl From<RawCollectionResponse> for CollectionResponse {
+    fn from(response: RawCollectionResponse) -> Self {
+        Self {
+            addons: response.addons.addons,
+            last_modified: response.last_modified,
+            skipped_addons: response.addons.skipped_addons,
+        }
+    }
+}
+
+struct AddonCollection {
+    addons: Vec<Descriptor>,
+    skipped_addons: Vec<SkippedAddon>,
+}
+
+impl<'de> Deserialize<'de> for AddonCollection {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct AddonCollectionVisitor;
+
+        impl<'de> Visitor<'de> for AddonCollectionVisitor {
+            type Value = AddonCollection;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a sequence of addons")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut addons = vec![];
+                let mut skipped_addons = vec![];
+                while let Some(value) = seq.next_element::<serde_json::Value>()? {
+                    let transport_url = value
+                        .get("transportUrl")
+                        .and_then(|transport_url| Url::deserialize(transport_url).ok());
+                    match serde_path_to_error::deserialize::<_, Descriptor>(value) {
+                        Ok(addon) => addons.push(addon),
+                        Err(error) => {
+                            let skipped_addon = SkippedAddon::new(transport_url, error);
+                            warn!(?skipped_addon, "Skipped an addon that failed to parse");
+                            skipped_addons.push(skipped_addon);
+                        }
+                    }
+                }
+                match skipped_addons.first() {
+                    Some(SkippedAddon { error, .. }) if addons.is_empty() => Err(A::Error::custom(
+                        format!("none of the addons could be parsed: {error}"),
+                    )),
+                    _ => Ok(AddonCollection {
+                        addons: addons
+                            .into_iter()
+                            .unique_by(DescriptorUniqueVecAdapter::hash)
+                            .collect(),
+                        skipped_addons,
+                    }),
+                }
+            }
+        }
+
+        deserializer.deserialize_seq(AddonCollectionVisitor)
+    }
 }
 
 #[derive(Serialize, Deserialize)]

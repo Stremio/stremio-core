@@ -85,6 +85,7 @@ fn actionctx_authenticate_login() {
                     CollectionResponse {
                         addons: vec![],
                         last_modified: TestEnv::now(),
+                        skipped_addons: vec![],
                     },
                 )) as Box<dyn Any + Send>).boxed_env()
             }
@@ -221,6 +222,7 @@ fn actionctx_authenticate_login_with_token() {
                     CollectionResponse {
                         addons: vec![],
                         last_modified: TestEnv::now(),
+                        skipped_addons: vec![],
                     },)
                 ) as Box<dyn Any + Send>).boxed_env()
             }
@@ -354,6 +356,7 @@ fn actionctx_authenticate_facebook() {
                     CollectionResponse {
                         addons: vec![],
                         last_modified: TestEnv::now(),
+                        skipped_addons: vec![],
                     },)
                 ) as Box<dyn Any + Send>).boxed_env()
             }
@@ -486,6 +489,7 @@ fn actionctx_authenticate_apple() {
                     CollectionResponse {
                         addons: vec![],
                         last_modified: TestEnv::now(),
+                        skipped_addons: vec![],
                     },)
                 ) as Box<dyn Any + Send>).boxed_env()
             }
@@ -621,6 +625,7 @@ fn actionctx_authenticate_register() {
                     CollectionResponse {
                         addons: vec![],
                         last_modified: TestEnv::now(),
+                        skipped_addons: vec![],
                     },
                 )) as Box<dyn Any + Send>).boxed_env()
             }
