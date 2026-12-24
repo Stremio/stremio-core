@@ -547,14 +547,18 @@ fn external_player_progress_update<E: Env + 'static>(
         library_item.state.video_id = Some(video_id.to_owned());
         library_item.state.time_watched = 0;
         library_item.state.flagged_watched = 0;
+        library_item.state.duration = 0;
     };
     library_item.state.time_offset = time;
     library_item.state.time_watched = library_item
         .state
         .time_watched
         .saturating_add(time_watched_delta);
+    library_item.state.overall_time_watched = library_item
+        .state
+        .overall_time_watched
+        .saturating_add(time_watched_delta);
 
-    let mut advanced_to_next_video = false;
     if has_duration && time as f64 > library_item.state.duration as f64 * WATCHED_THRESHOLD_COEF {
         let video = meta_items
             .iter()
@@ -574,19 +578,16 @@ fn external_player_progress_update<E: Env + 'static>(
                 })
                 .map(|video| video.id.to_owned());
             if let Some(next_video_id) = next_video_id {
+                library_item.state.time_watched = 0;
                 library_item.advance_to_video(&next_video_id);
-                advanced_to_next_video = true;
             } else {
                 library_item.state.time_offset = 0;
             }
         }
     }
 
-    if !advanced_to_next_video {
-        library_item.state.overall_time_watched = library_item
-            .state
-            .overall_time_watched
-            .saturating_add(time_watched_delta);
+    if library_item.removed {
+        library_item.temp = true;
     }
 
     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item))).unchanged()

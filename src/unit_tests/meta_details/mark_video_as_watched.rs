@@ -177,6 +177,15 @@ fn load_selected_video(runtime: &Runtime<TestEnv, TestModel>, video_id: &str) {
     });
 }
 
+fn dispatch_meta_details(runtime: &Runtime<TestEnv, TestModel>, action: ActionMetaDetails) {
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::MetaDetails(action),
+        });
+    });
+}
+
 #[test]
 fn mark_video_as_watched_advances_video_id() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
@@ -612,7 +621,74 @@ fn external_player_progress_with_duration_marks_watched_and_advances_video_id() 
         );
         assert_eq!(library_item.state.time_watched, 0);
         assert_eq!(library_item.state.flagged_watched, 0);
+        assert_eq!(library_item.state.duration, 0);
         assert_eq!(library_item.state.overall_time_watched, 35 * 60 * 1000);
         assert_eq!(library_item.state.times_watched, 0);
+    });
+}
+
+#[test]
+fn sequential_external_player_progress_counts_time_once_and_keeps_next_video_unwatched() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut library_item = create_library_item("tt123456:1:1");
+    library_item.state.time_offset = 10 * 60 * 1000;
+    library_item.state.time_watched = 0;
+    library_item.state.overall_time_watched = 0;
+
+    run_with_library_item(library_item, |runtime| {
+        for (video_id, minutes) in [
+            ("tt123456:1:1", 35),
+            ("tt123456:1:1", 45),
+            ("tt123456:1:2", 50),
+        ] {
+            load_selected_video(&runtime, video_id);
+            dispatch_meta_details(
+                &runtime,
+                ActionMetaDetails::ExternalPlayerProgressChanged {
+                    time: minutes * 60 * 1000,
+                },
+            );
+        }
+
+        let model = runtime.model().unwrap();
+        let state = &model.ctx.library.items["tt123456"].state;
+        assert_eq!(state.overall_time_watched, 35 * 60 * 1000);
+        assert_eq!(state.video_id.as_deref(), Some("tt123456:1:2"));
+        assert_eq!(
+            state.time_offset,
+            50 * 60 * 1000,
+            "the previous episode's duration must not complete the next episode",
+        );
+        let watched = state.watched_bitfield(&[create_video(1, 1), create_video(1, 2)]);
+        assert!(watched.get_video("tt123456:1:1"));
+        assert!(!watched.get_video("tt123456:1:2"));
+    });
+}
+
+#[test]
+fn external_player_progress_returns_removed_item_to_continue_watching() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut library_item = create_library_item("tt123456:1:1");
+    library_item.removed = true;
+
+    run_with_library_item(library_item, |runtime| {
+        load_selected_video(&runtime, "tt123456:1:2");
+        dispatch_meta_details(
+            &runtime,
+            ActionMetaDetails::ExternalPlayerProgressChanged {
+                time: 45 * 60 * 1000,
+            },
+        );
+
+        let model = runtime.model().unwrap();
+        let library_item = &model.ctx.library.items["tt123456"];
+        assert!(library_item.removed);
+        assert!(library_item.temp);
+        assert!(library_item.is_in_continue_watching());
+        assert_eq!(library_item.state.duration, 0);
     });
 }

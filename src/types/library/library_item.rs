@@ -149,6 +149,7 @@ impl LibraryItem {
             .saturating_add(self.state.time_watched);
         self.state.time_watched = 0;
         self.state.flagged_watched = 0;
+        self.state.duration = 0;
         self.state.time_offset = 1;
     }
 
