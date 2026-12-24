@@ -26,9 +26,9 @@ pub struct Profile {
     pub master_key: Option<AuthKey>,
     #[serde_as(deserialize_as = "UniqueVec<Vec<_>, DescriptorUniqueVecAdapter>")]
     pub addons: Vec<Descriptor>,
-    /// This locking flag is raised when the API addon fetch request has failed
-    /// in order to avoid overwriting the user's addons in the API
-    /// if they install a new addon locally when we have defaulted to the official ones
+    /// Raised when the addons failed to load from the API, or only some of them did.
+    /// Blocks addon changes, because saving the default or partial list
+    /// would overwrite the user's addons in the API.
     #[serde(default)]
     pub addons_locked: bool,
     pub settings: Settings,

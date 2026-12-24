@@ -53,7 +53,7 @@ impl OtherError {
             OtherError::AddonNotInstalled => "Addon is not installed".to_owned(),
             OtherError::AddonIsProtected => "Addon is protected".to_owned(),
             OtherError::AddonConfigurationRequired => "Addon requires configuration".to_owned(),
-            OtherError::UserAddonsAreLocked => "Fetching Addons from the API failed and we have defaulted the addons to the officials ones until the request succeeds".to_owned(),
+            OtherError::UserAddonsAreLocked => "Some of your addons could not be loaded from the API, so your addons can't be changed until all of them load".to_owned(),
             OtherError::UserLibraryIsMissing => "Fetching Library from the API failed and we have defaulted to empty library until the request succeeds".to_owned(),
             OtherError::PremiumAccessRequired => "Premium access is required for this feature".to_owned(),
             OtherError::InvalidStreamingServerUrl => "Streaming server URL must be http or https".to_owned(),
