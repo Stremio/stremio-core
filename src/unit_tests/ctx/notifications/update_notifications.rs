@@ -23,8 +23,8 @@ use crate::{
         player::{Player, Selected as PlayerSelected},
     },
     runtime::{
-        msg::{Action, ActionCtx, ActionLoad, ActionPlayer, Event},
-        Env, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture,
+        msg::{Action, ActionCtx, ActionLoad, ActionPlayer, Event, Internal, Msg},
+        Effect, Env, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, TryEnvFuture, Update,
     },
     types::{
         addon::{
@@ -170,6 +170,53 @@ fn pulling_cached_notifications_publishes_newly_released_episodes() {
     assert_eq!(persisted.items, model.ctx.notifications.items);
     assert_eq!(persisted.last_updated, last_updated);
     assert!(REQUESTS.read().unwrap().is_empty());
+}
+
+#[test]
+fn updating_library_item_removes_notifications_up_to_last_watched() {
+    let _guard = TestEnv::reset().unwrap();
+    let released = |episode: i64| TestEnv::now() - Duration::hours(10 - episode);
+    let notification = |episode: i64| NotificationItem {
+        meta_id: "tt1".to_owned(),
+        video_id: format!("tt1:1:{episode}"),
+        video_released: released(episode),
+    };
+    let mut library_item = watched_series_item();
+    let mut ctx = Ctx {
+        library: LibraryBucket::new(None, vec![library_item.clone()]),
+        notifications: NotificationsBucket::new::<TestEnv>(
+            None,
+            vec![notification(2), notification(3)],
+        ),
+        ..Default::default()
+    };
+
+    for (watched_episode, remaining) in [(2, vec![notification(3)]), (3, vec![])] {
+        library_item.state.last_watched = Some(released(watched_episode));
+        let effects = <Ctx as Update<TestEnv>>::update(
+            &mut ctx,
+            &Msg::Internal(Internal::UpdateLibraryItem(library_item.clone())),
+        );
+
+        assert_eq!(
+            ctx.notifications.items,
+            NotificationsBucket::new::<TestEnv>(None, remaining).items
+        );
+        let msgs = effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Msg(msg) => Some(*msg),
+                Effect::Future(_) => None,
+            })
+            .collect::<Vec<_>>();
+        assert_matches!(
+            msgs.as_slice(),
+            [
+                Msg::Internal(Internal::LibraryChanged(true)),
+                Msg::Internal(Internal::NotificationsChanged),
+            ]
+        );
+    }
 }
 
 #[test]

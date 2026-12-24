@@ -6,15 +6,17 @@ use crate::{
     },
     runtime::{
         msg::{Action, ActionLoad, ActionMetaDetails},
-        EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
+        Env, EnvError, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
     },
     types::{
-        addon::{ResourcePath, ResourceResponse},
+        addon::{Descriptor, Manifest, ResourcePath, ResourceResponse},
         library::{LibraryBucket, LibraryItem, LibraryItemState},
+        notifications::{NotificationItem, NotificationsBucket},
         profile::Profile,
-        resource::{MetaItem, MetaItemPreview, SeriesInfo, Video},
+        resource::{MetaItem, MetaItemPreview, SeriesInfo, Stream, Video},
+        streams::StreamsItemKey,
     },
-    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER},
+    unit_tests::{default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS},
 };
 use chrono::{DateTime, Duration, Utc};
 use futures::future;
@@ -123,35 +125,38 @@ fn create_library_item(video_id: &str) -> LibraryItem {
     }
 }
 
-fn run_with_library_item<R>(
-    library_item: LibraryItem,
-    run: impl FnOnce(Runtime<TestEnv, TestModel>) -> R,
-) -> R {
+fn create_ctx(library_item: LibraryItem) -> Ctx {
+    Ctx {
+        profile: Profile {
+            addons: OFFICIAL_ADDONS
+                .iter()
+                .filter(|addon| addon.transport_url == *CINEMETA_URL)
+                .cloned()
+                .collect(),
+            ..Default::default()
+        },
+        library: LibraryBucket::new(None, vec![library_item]),
+        ..Default::default()
+    }
+}
+
+fn run_with_ctx<R>(ctx: Ctx, run: impl FnOnce(Runtime<TestEnv, TestModel>) -> R) -> R {
     let (runtime, _rx) = Runtime::<TestEnv, _>::new(
         TestModel {
-            ctx: Ctx {
-                profile: Profile {
-                    addons: OFFICIAL_ADDONS
-                        .iter()
-                        .filter(|addon| addon.transport_url == *CINEMETA_URL)
-                        .cloned()
-                        .collect(),
-                    ..Default::default()
-                },
-                library: LibraryBucket {
-                    uid: None,
-                    items: vec![("tt123456".to_owned(), library_item)]
-                        .into_iter()
-                        .collect(),
-                },
-                ..Default::default()
-            },
+            ctx,
             meta_details: Default::default(),
         },
         vec![],
         1000,
     );
     run(runtime)
+}
+
+fn run_with_library_item<R>(
+    library_item: LibraryItem,
+    run: impl FnOnce(Runtime<TestEnv, TestModel>) -> R,
+) -> R {
+    run_with_ctx(create_ctx(library_item), run)
 }
 
 fn load_selected_video(runtime: &Runtime<TestEnv, TestModel>, video_id: &str) {
@@ -173,6 +178,15 @@ fn load_selected_video(runtime: &Runtime<TestEnv, TestModel>, video_id: &str) {
                 }),
                 guess_stream: false,
             })),
+        });
+    });
+}
+
+fn dispatch_meta_details(runtime: &Runtime<TestEnv, TestModel>, action: ActionMetaDetails) {
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::MetaDetails(action),
         });
     });
 }
@@ -612,7 +626,298 @@ fn external_player_progress_with_duration_marks_watched_and_advances_video_id() 
         );
         assert_eq!(library_item.state.time_watched, 0);
         assert_eq!(library_item.state.flagged_watched, 0);
+        assert_eq!(library_item.state.duration, 0);
         assert_eq!(library_item.state.overall_time_watched, 35 * 60 * 1000);
         assert_eq!(library_item.state.times_watched, 0);
     });
+}
+
+#[test]
+fn sequential_external_player_progress_counts_time_once_and_keeps_next_video_unwatched() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut library_item = create_library_item("tt123456:1:1");
+    library_item.state.time_offset = 10 * 60 * 1000;
+    library_item.state.time_watched = 0;
+    library_item.state.overall_time_watched = 0;
+
+    run_with_library_item(library_item, |runtime| {
+        for (video_id, minutes) in [
+            ("tt123456:1:1", 35),
+            ("tt123456:1:1", 45),
+            ("tt123456:1:2", 50),
+        ] {
+            load_selected_video(&runtime, video_id);
+            dispatch_meta_details(
+                &runtime,
+                ActionMetaDetails::ExternalPlayerProgressChanged {
+                    time: minutes * 60 * 1000,
+                },
+            );
+        }
+
+        let model = runtime.model().unwrap();
+        let state = &model.ctx.library.items["tt123456"].state;
+        assert_eq!(state.overall_time_watched, 35 * 60 * 1000);
+        assert_eq!(state.video_id.as_deref(), Some("tt123456:1:2"));
+        assert_eq!(
+            state.time_offset,
+            50 * 60 * 1000,
+            "the previous episode's duration must not complete the next episode",
+        );
+        let watched = state.watched_bitfield(&[create_video(1, 1), create_video(1, 2)]);
+        assert!(watched.get_video("tt123456:1:1"));
+        assert!(!watched.get_video("tt123456:1:2"));
+    });
+}
+
+#[test]
+fn external_player_progress_returns_removed_item_to_continue_watching() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    let mut library_item = create_library_item("tt123456:1:1");
+    library_item.removed = true;
+
+    run_with_library_item(library_item, |runtime| {
+        load_selected_video(&runtime, "tt123456:1:2");
+        dispatch_meta_details(
+            &runtime,
+            ActionMetaDetails::ExternalPlayerProgressChanged {
+                time: 45 * 60 * 1000,
+            },
+        );
+
+        let model = runtime.model().unwrap();
+        let library_item = &model.ctx.library.items["tt123456"];
+        assert!(library_item.removed);
+        assert!(library_item.temp);
+        assert!(library_item.is_in_continue_watching());
+        assert_eq!(library_item.state.duration, 0);
+    });
+}
+
+#[test]
+fn mark_video_as_watched_on_other_episode_preserves_resume_progress() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+
+    run_with_library_item(create_library_item("tt123456:1:2"), |runtime| {
+        load_selected_video(&runtime, "tt123456:1:2");
+        dispatch_meta_details(
+            &runtime,
+            ActionMetaDetails::MarkVideoAsWatched(create_video(1, 1), true),
+        );
+
+        let model = runtime.model().unwrap();
+        let state = &model.ctx.library.items["tt123456"].state;
+        assert_eq!(state.video_id.as_deref(), Some("tt123456:1:2"));
+        assert_eq!(state.time_offset, PREVIOUS_TIME_WATCHED);
+        assert_eq!(state.time_watched, PREVIOUS_TIME_WATCHED);
+        let watched = state.watched_bitfield(&[create_video(1, 1), create_video(1, 2)]);
+        assert!(watched.get_video("tt123456:1:1"));
+    });
+}
+
+fn create_stream() -> Stream {
+    serde_json::from_value(serde_json::json!({ "url": "https://example.com/episode.mkv" })).unwrap()
+}
+
+fn create_streamable_video(episode: u32, released: Option<DateTime<Utc>>) -> Video {
+    Video {
+        released,
+        streams: vec![create_stream()],
+        ..create_video(1, episode)
+    }
+}
+
+fn serve_episodes(videos: Vec<Video>, is_live: bool) {
+    let mut preview = MetaItemPreview {
+        id: "tt123456".to_owned(),
+        r#type: "series".to_owned(),
+        ..Default::default()
+    };
+    preview.behavior_hints.is_live = is_live;
+    let meta = MetaItem { preview, videos };
+    *FETCH_HANDLER.write().unwrap() = Box::new(move |request| match request {
+        Request { url, .. } if url == "https://v3-cinemeta.strem.io/meta/series/tt123456.json" => {
+            future::ok(
+                Box::new(ResourceResponse::Meta { meta: meta.clone() }) as Box<dyn Any + Send>
+            )
+            .boxed_env()
+        }
+        Request { url, .. } if url.starts_with("https://tracker/library/") => {
+            future::err(EnvError::Fetch("ignored".to_owned())).boxed_env()
+        }
+        _ => default_fetch_handler(request),
+    });
+}
+
+fn open_episode(runtime: &Runtime<TestEnv, TestModel>, video_id: &str) {
+    load_selected_video(runtime, video_id);
+    dispatch_meta_details(
+        runtime,
+        ActionMetaDetails::ExternalPlayerEpisodeOpened {
+            stream: create_stream(),
+            video_id: video_id.to_owned(),
+        },
+    );
+}
+
+#[test]
+fn external_player_episode_opened_returns_removed_series_to_continue_watching() {
+    let mut library_item = create_library_item("tt123456:1:1");
+    library_item.removed = true;
+    library_item.state = LibraryItemState::default();
+    let streams_key = StreamsItemKey {
+        meta_id: "tt123456".to_owned(),
+        video_id: "tt123456:1:1".to_owned(),
+    };
+
+    for (is_live, video_id, updates_library) in [
+        (true, "tt123456:1:1", false),
+        (false, "missing", false),
+        (false, "tt123456:1:1", true),
+    ] {
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+        serve_episodes(
+            vec![
+                create_streamable_video(1, None),
+                create_streamable_video(2, None),
+            ],
+            is_live,
+        );
+
+        run_with_library_item(library_item.clone(), |runtime| {
+            load_selected_video(&runtime, "tt123456:1:1");
+            dispatch_meta_details(
+                &runtime,
+                ActionMetaDetails::ExternalPlayerEpisodeOpened {
+                    stream: create_stream(),
+                    video_id: video_id.to_owned(),
+                },
+            );
+
+            let model = runtime.model().unwrap();
+            assert_eq!(
+                model.ctx.streams.items[&streams_key].stream,
+                create_stream()
+            );
+            let updated_item = &model.ctx.library.items["tt123456"];
+            if !updates_library {
+                assert_eq!(updated_item, &library_item);
+                return;
+            }
+            assert!(updated_item.removed);
+            assert!(updated_item.temp);
+            assert!(updated_item.is_in_continue_watching());
+            let state = &updated_item.state;
+            assert_eq!(state.video_id.as_deref(), Some("tt123456:1:2"));
+            assert_eq!(state.time_offset, 1);
+            assert_eq!(state.times_watched, 0);
+            let watched = state.watched_bitfield(&[create_video(1, 1), create_video(1, 2)]);
+            assert!(watched.get_video("tt123456:1:1"));
+            assert!(!watched.get_video("tt123456:1:2"));
+        });
+    }
+}
+
+#[test]
+fn external_player_episode_opened_advances_past_skipped_episode_and_keeps_next_progress() {
+    let videos = [1, 2, 3].map(|episode| create_streamable_video(episode, None));
+    let mut rewatching_item = create_library_item("tt123456:1:2");
+    let mut watched = rewatching_item.state.watched_bitfield(&videos);
+    watched.set_video("tt123456:1:1", true);
+    rewatching_item.state.watched = Some(watched.into());
+
+    let run = |library_item: LibraryItem, video_id: &str| {
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+        serve_episodes(videos.to_vec(), false);
+        let mut ctx = create_ctx(library_item);
+        ctx.profile.addons.push(Descriptor {
+            manifest: Manifest {
+                types: vec!["series".to_owned()],
+                resources: vec!["library".into()],
+                ..Default::default()
+            },
+            transport_url: "https://tracker/manifest.json".parse().unwrap(),
+            flags: Default::default(),
+        });
+        let state = run_with_ctx(ctx, |runtime| {
+            open_episode(&runtime, video_id);
+            let model = runtime.model().unwrap();
+            model.ctx.library.items["tt123456"].state.clone()
+        });
+        let addon_events = REQUESTS
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.starts_with("https://tracker/"))
+            .count();
+        (state, addon_events)
+    };
+
+    let (state, addon_events) = run(create_library_item("tt123456:1:1"), "tt123456:1:2");
+    assert_eq!(state.video_id.as_deref(), Some("tt123456:1:3"));
+    assert_eq!(state.time_offset, 1);
+    assert_eq!(state.time_watched, 0);
+    assert_eq!(state.duration, 0);
+    assert_eq!(
+        state.overall_time_watched,
+        PREVIOUS_OVERALL_TIME_WATCHED + PREVIOUS_TIME_WATCHED
+    );
+    assert_eq!(addon_events, 1);
+
+    let (state, addon_events) = run(rewatching_item.clone(), "tt123456:1:1");
+    assert_eq!(state, rewatching_item.state);
+    assert_eq!(addon_events, 0);
+}
+
+#[test]
+fn external_player_episode_opened_without_next_clears_progress_and_reconciles_notifications() {
+    for (opened, time_offset, remaining) in [(2, 1, vec![3]), (3, 0, vec![])] {
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+        let released = |episode: u32| TestEnv::now() + Duration::days(i64::from(episode) - 3);
+        serve_episodes(
+            (1..=4)
+                .map(|episode| create_streamable_video(episode, Some(released(episode))))
+                .collect(),
+            false,
+        );
+        let notifications = |episodes: Vec<u32>| {
+            let items = episodes
+                .into_iter()
+                .map(|episode| NotificationItem {
+                    meta_id: "tt123456".to_owned(),
+                    video_id: format!("tt123456:1:{episode}"),
+                    video_released: released(episode),
+                })
+                .collect();
+            NotificationsBucket::new::<TestEnv>(None, items)
+        };
+        let mut library_item = create_library_item("tt123456:1:1");
+        library_item.state.last_watched = Some(released(1));
+        let mut ctx = create_ctx(library_item);
+        ctx.notifications = notifications(vec![2, 3]);
+
+        run_with_ctx(ctx, |runtime| {
+            open_episode(&runtime, &format!("tt123456:1:{opened}"));
+
+            let model = runtime.model().unwrap();
+            let state = &model.ctx.library.items["tt123456"].state;
+            assert_eq!(state.video_id.as_deref(), Some("tt123456:1:3"));
+            assert_eq!(state.time_offset, time_offset);
+            assert_eq!(state.time_watched, 0);
+            assert_eq!(state.duration, 0);
+            assert_eq!(
+                state.overall_time_watched,
+                PREVIOUS_OVERALL_TIME_WATCHED + PREVIOUS_TIME_WATCHED
+            );
+            assert_eq!(
+                model.ctx.notifications.items,
+                notifications(remaining).items
+            );
+        });
+    }
 }

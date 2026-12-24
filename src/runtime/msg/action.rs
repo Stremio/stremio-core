@@ -251,6 +251,10 @@ pub enum ActionMetaDetails {
     ExternalPlayerProgressChanged { time: u64 },
     /// Records the given [`Stream`] as the last used one after opening it in an external player.
     ExternalPlayerStreamOpened(Stream),
+    /// Records the opened stream, marks the episode watched, and advances
+    /// continue watching for external players without progress callbacks.
+    #[serde(rename_all = "camelCase")]
+    ExternalPlayerEpisodeOpened { stream: Stream, video_id: String },
     /// Rate the current meta item
     Rate(Option<Rating>),
 }

@@ -262,6 +262,10 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                 &self.meta_streams,
                 &self.streams,
             ),
+            Msg::Action(Action::MetaDetails(ActionMetaDetails::ExternalPlayerEpisodeOpened {
+                stream,
+                video_id,
+            })) => external_player_episode_opened::<E>(self, &ctx.profile, stream, video_id),
             Msg::Action(Action::MetaDetails(ActionMetaDetails::Rate(rating)))
                 if self.rating_info.is_some() =>
             {
@@ -547,14 +551,18 @@ fn external_player_progress_update<E: Env + 'static>(
         library_item.state.video_id = Some(video_id.to_owned());
         library_item.state.time_watched = 0;
         library_item.state.flagged_watched = 0;
+        library_item.state.duration = 0;
     };
     library_item.state.time_offset = time;
     library_item.state.time_watched = library_item
         .state
         .time_watched
         .saturating_add(time_watched_delta);
+    library_item.state.overall_time_watched = library_item
+        .state
+        .overall_time_watched
+        .saturating_add(time_watched_delta);
 
-    let mut advanced_to_next_video = false;
     if has_duration && time as f64 > library_item.state.duration as f64 * WATCHED_THRESHOLD_COEF {
         let video = meta_items
             .iter()
@@ -574,19 +582,16 @@ fn external_player_progress_update<E: Env + 'static>(
                 })
                 .map(|video| video.id.to_owned());
             if let Some(next_video_id) = next_video_id {
+                library_item.state.time_watched = 0;
                 library_item.advance_to_video(&next_video_id);
-                advanced_to_next_video = true;
             } else {
                 library_item.state.time_offset = 0;
             }
         }
     }
 
-    if !advanced_to_next_video {
-        library_item.state.overall_time_watched = library_item
-            .state
-            .overall_time_watched
-            .saturating_add(time_watched_delta);
+    if library_item.removed {
+        library_item.temp = true;
     }
 
     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item))).unchanged()
@@ -624,6 +629,65 @@ fn external_player_stream_opened(
         }
         _ => Effects::none().unchanged(),
     }
+}
+
+fn external_player_episode_opened<E: Env + 'static>(
+    details: &MetaDetails,
+    profile: &Profile,
+    stream: &Stream,
+    video_id: &str,
+) -> Effects {
+    let stream_effects = external_player_stream_opened(
+        stream,
+        &details.meta_items,
+        &details.meta_streams,
+        &details.streams,
+    );
+    let meta_item = details
+        .meta_items
+        .iter()
+        .find_map(|meta_item| meta_item.content.as_ref().and_then(Loadable::ready));
+    let video =
+        meta_item.and_then(|meta_item| meta_item.videos.iter().find(|video| video.id == video_id));
+    let (Some(library_item), Some(watched), Some(meta_item), Some(video)) =
+        (&details.library_item, &details.watched, meta_item, video)
+    else {
+        return stream_effects;
+    };
+    if library_item.is_live() || meta_item.is_live() {
+        return stream_effects;
+    }
+
+    let addon_events = addon_events_effects::<E>(
+        &profile.addons,
+        videos_watched_event_paths(library_item, watched, &[video], true),
+    );
+    let mut library_item = library_item.to_owned();
+    library_item.mark_video_as_watched::<E>(watched, video, true);
+    if library_item.removed {
+        library_item.temp = true;
+    }
+
+    let current_video_id = library_item.state.video_id.as_deref();
+    match meta_item.next_video(&video.id, &E::now()) {
+        Some(next_video) => {
+            let is_next_in_progress = current_video_id == Some(next_video.id.as_str())
+                && library_item.state.time_offset > 1;
+            if !is_next_in_progress {
+                library_item.advance_to_video(&next_video.id);
+            }
+        }
+        None => {
+            if current_video_id != Some(video.id.as_str()) {
+                library_item.advance_to_video(&video.id);
+            }
+            library_item.state.time_offset = 0;
+        }
+    }
+
+    stream_effects
+        .join(Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item))).unchanged())
+        .join(addon_events)
 }
 
 fn library_item_sync(library_item: &Option<LibraryItem>, profile: &Profile) -> Effects {
