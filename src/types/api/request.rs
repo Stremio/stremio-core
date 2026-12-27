@@ -9,7 +9,7 @@ use crate::types::profile::{AuthKey, GDPRConsent, Password, User, UserId};
 use crate::types::remote_config::ConfigEvent;
 use crate::types::resource::SeriesInfo;
 use crate::types::stream_presets::StreamPresetsMap;
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, Utc};
 #[cfg(test)]
 use derivative::Derivative;
 use http::Method;
@@ -477,7 +477,7 @@ impl FetchRequestParams<DatastoreRequest> for DatastoreRequest {
     }
     fn path(&self) -> String {
         match &self.command {
-            DatastoreCommand::Meta => "datastoreMeta".to_owned(),
+            DatastoreCommand::Meta { .. } => "datastoreMeta".to_owned(),
             DatastoreCommand::Get { .. } => "datastoreGet".to_owned(),
             DatastoreCommand::Put { .. } => "datastorePut".to_owned(),
         }
@@ -496,7 +496,16 @@ impl FetchRequestParams<DatastoreRequest> for DatastoreRequest {
 #[serde(untagged)]
 pub enum DatastoreCommand {
     #[cfg_attr(test, derivative(Default))]
-    Meta,
+    Meta {
+        /// Only list items modified after this time (milliseconds since the epoch).
+        /// Omitted for a full listing. Servers that don't know it return all items,
+        /// which the sync handles too.
+        #[serde(
+            skip_serializing_if = "Option::is_none",
+            with = "chrono::serde::ts_milliseconds_option"
+        )]
+        since: Option<DateTime<Utc>>,
+    },
     Get {
         #[serde(default)]
         ids: Vec<String>,

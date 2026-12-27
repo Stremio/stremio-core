@@ -633,7 +633,7 @@ fn library_item_sync(library_item: &Option<LibraryItem>, profile: &Profile) -> E
                 DatastoreRequest {
                     auth_key: auth_key.to_owned(),
                     collection: LIBRARY_COLLECTION_NAME.to_owned(),
-                    command: DatastoreCommand::Meta {},
+                    command: DatastoreCommand::Meta { since: None },
                 },
                 Ok((vec![library_item.id.to_owned()], vec![])),
             )))

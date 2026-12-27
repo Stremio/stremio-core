@@ -399,3 +399,330 @@ fn actionctx_synclibrarywithapi_with_user_empty_library() {
         "datastoreMeta request has been sent"
     );
 }
+
+fn sync_item(id: &str, mtime: chrono::DateTime<Utc>) -> LibraryItem {
+    LibraryItem {
+        id: id.to_owned(),
+        r#type: "movie".to_owned(),
+        name: "name".to_owned(),
+        poster: None,
+        poster_shape: Default::default(),
+        removed: false,
+        temp: false,
+        ctime: Some(Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap()),
+        mtime,
+        state: Default::default(),
+        behavior_hints: Default::default(),
+    }
+}
+
+static SINCE_NOW: Lazy<chrono::DateTime<Utc>> =
+    Lazy::new(|| Utc.with_ymd_and_hms(2026, 12, 27, 12, 0, 0).unwrap());
+// In sync, modified long before the watermark: must never be listed or pushed again
+static SINCE_OLD_ITEM: Lazy<LibraryItem> =
+    Lazy::new(|| sync_item("old", Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap()));
+// Changed on another device after the first sync
+static SINCE_REMOTE_CHANGED: Lazy<LibraryItem> =
+    Lazy::new(|| sync_item("remote_changed", *SINCE_NOW + Duration::hours(1)));
+// Changed on this device after the first sync (its mtime is set by the change)
+static SINCE_LOCAL_CHANGED: Lazy<LibraryItem> =
+    Lazy::new(|| sync_item("local_changed", *SINCE_NOW - Duration::days(30)));
+
+fn since_meta_body(body: &str) -> Option<Option<i64>> {
+    let body = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    if body.get("authKey")? != "auth_key" || body.get("collection")? != "libraryItem" {
+        return None;
+    }
+    Some(
+        body.get("since")
+            .map(|since| since.as_i64().expect("since is a number")),
+    )
+}
+
+fn since_put_ids(body: &str) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Body {
+        changes: Vec<LibraryItem>,
+    }
+    let mut ids = serde_json::from_str::<Body>(body)
+        .unwrap()
+        .changes
+        .into_iter()
+        .map(|item| item.id)
+        .collect::<Vec<_>>();
+    ids.sort();
+    ids
+}
+
+fn since_get_response(body: &str) -> TryEnvFuture<Box<dyn Any + Send>> {
+    #[derive(Deserialize)]
+    struct Body {
+        ids: Vec<String>,
+    }
+    let ids = serde_json::from_str::<Body>(body).unwrap().ids;
+    assert_eq!(
+        ids,
+        vec![SINCE_REMOTE_CHANGED.id.to_owned()],
+        "only the remote change is pulled"
+    );
+    future::ok(Box::new(APIResult::Ok(LibraryItemsResponse(vec![
+        SINCE_REMOTE_CHANGED.to_owned(),
+    ]))) as Box<dyn Any + Send>)
+    .boxed_env()
+}
+
+fn since_put_response() -> TryEnvFuture<Box<dyn Any + Send>> {
+    future::ok(Box::new(APIResult::Ok(SuccessResponse { success: True {} })) as Box<dyn Any + Send>)
+        .boxed_env()
+}
+
+fn modified(items: &[&LibraryItem]) -> Vec<LibraryItemModified> {
+    items
+        .iter()
+        .map(|item| LibraryItemModified(item.id.to_owned(), item.mtime))
+        .collect()
+}
+
+/// Runs a full sync, then an incremental one after changes on both sides.
+/// `server_knows_since`: false emulates an API that ignores `since` and lists everything.
+fn run_incremental_sync(server_knows_since: bool) {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+    fn fetch_handler_new_server(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        fetch_handler(request, true)
+    }
+    fn fetch_handler_old_server(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        fetch_handler(request, false)
+    }
+    fn fetch_handler(
+        request: Request,
+        server_knows_since: bool,
+    ) -> TryEnvFuture<Box<dyn Any + Send>> {
+        let remote_changed_before = LibraryItem {
+            mtime: *SINCE_NOW - Duration::days(30),
+            ..SINCE_REMOTE_CHANGED.to_owned()
+        };
+        let local_changed_before = SINCE_LOCAL_CHANGED.to_owned();
+        match request.url.as_str() {
+            "https://api.strem.io/api/datastoreMeta" => {
+                let since = since_meta_body(&request.body).expect("valid datastoreMeta body");
+                let remote = match since {
+                    // Full listing: the first sync, before any change
+                    None => modified(&[
+                        &SINCE_OLD_ITEM,
+                        &remote_changed_before,
+                        &local_changed_before,
+                    ]),
+                    Some(since) => {
+                        let all = modified(&[
+                            &SINCE_OLD_ITEM,
+                            &SINCE_REMOTE_CHANGED,
+                            &local_changed_before,
+                        ]);
+                        if server_knows_since {
+                            all.into_iter()
+                                .filter(|LibraryItemModified(_, mtime)| {
+                                    mtime.timestamp_millis() > since
+                                })
+                                .collect()
+                        } else {
+                            all
+                        }
+                    }
+                };
+                future::ok(Box::new(APIResult::Ok(remote)) as Box<dyn Any + Send>).boxed_env()
+            }
+            "https://api.strem.io/api/datastorePut" => {
+                assert_eq!(
+                    since_put_ids(&request.body),
+                    vec![SINCE_LOCAL_CHANGED.id.to_owned()],
+                    "only the local change is pushed, not the old library"
+                );
+                since_put_response()
+            }
+            "https://api.strem.io/api/datastoreGet" => since_get_response(&request.body),
+            _ => default_fetch_handler(request),
+        }
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = if server_knows_since {
+        Box::new(fetch_handler_new_server)
+    } else {
+        Box::new(fetch_handler_old_server)
+    };
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW;
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: ctx_fixture(
+                Profile {
+                    auth: Some(auth_fixture()),
+                    ..Default::default()
+                },
+                LibraryBucket::new(
+                    Some("user_id".into()),
+                    vec![
+                        SINCE_OLD_ITEM.to_owned(),
+                        LibraryItem {
+                            mtime: *SINCE_NOW - Duration::days(30),
+                            ..SINCE_REMOTE_CHANGED.to_owned()
+                        },
+                        SINCE_LOCAL_CHANGED.to_owned(),
+                    ],
+                ),
+            ),
+        },
+        vec![],
+        1000,
+    );
+    let sync = || {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::SyncLibraryWithAPI),
+            })
+        })
+    };
+
+    // 1. Full sync, nothing to do: sets the watermark
+    sync();
+    assert_eq!(REQUESTS.read().unwrap().len(), 1, "only datastoreMeta");
+    assert_eq!(
+        since_meta_body(&REQUESTS.read().unwrap()[0].body),
+        Some(None),
+        "the first sync lists the whole library"
+    );
+
+    // 2. Changes on both sides, then an incremental sync
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW + Duration::hours(3);
+    // A local change: the app pushes it right away (whether that push lands or not, the
+    // stale remote listing below still shows the old version)
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::LibraryItemMarkAsWatched {
+                id: SINCE_LOCAL_CHANGED.id.to_owned(),
+                is_watched: true,
+            }),
+        })
+    });
+    // The immediate push of the local change, as the app does it (accepted by the handler)
+    let requests_before_sync = REQUESTS.read().unwrap().len();
+    sync();
+    let requests = REQUESTS.read().unwrap().clone();
+    let meta = &requests[requests_before_sync];
+    assert_eq!(meta.url, "https://api.strem.io/api/datastoreMeta");
+    assert_eq!(
+        since_meta_body(&meta.body),
+        Some(Some(
+            (*SINCE_NOW - Duration::days(crate::constants::LIBRARY_SYNC_SINCE_MARGIN_DAYS))
+                .timestamp_millis()
+        )),
+        "the second sync asks only for changes since the watermark minus the margin"
+    );
+    let urls = requests[requests_before_sync..]
+        .iter()
+        .map(|request| request.url.as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        urls.contains(&"https://api.strem.io/api/datastoreGet"),
+        "the remote change is pulled: {urls:?}"
+    );
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .library
+            .items
+            .get(&SINCE_REMOTE_CHANGED.id),
+        Some(&*SINCE_REMOTE_CHANGED),
+        "the remote change is in the library"
+    );
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .library
+            .items
+            .get(&SINCE_OLD_ITEM.id),
+        Some(&*SINCE_OLD_ITEM),
+        "the old item is untouched"
+    );
+}
+
+#[test]
+fn actionctx_synclibrarywithapi_incremental() {
+    run_incremental_sync(true);
+}
+
+#[test]
+fn actionctx_synclibrarywithapi_incremental_old_server() {
+    run_incremental_sync(false);
+}
+
+#[test]
+fn actionctx_synclibrarywithapi_periodic_full_sync() {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        match request.url.as_str() {
+            "https://api.strem.io/api/datastoreMeta" => {
+                let since = since_meta_body(&request.body).expect("valid datastoreMeta body");
+                let remote = modified(&[&SINCE_OLD_ITEM])
+                    .into_iter()
+                    .filter(|LibraryItemModified(_, mtime)| {
+                        since.is_none_or(|since| mtime.timestamp_millis() > since)
+                    })
+                    .collect::<Vec<_>>();
+                future::ok(Box::new(APIResult::Ok(remote)) as Box<dyn Any + Send>).boxed_env()
+            }
+            _ => default_fetch_handler(request),
+        }
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW;
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: ctx_fixture(
+                Profile {
+                    auth: Some(auth_fixture()),
+                    ..Default::default()
+                },
+                LibraryBucket::new(Some("user_id".into()), vec![SINCE_OLD_ITEM.to_owned()]),
+            ),
+        },
+        vec![],
+        1000,
+    );
+    let sync_since = |hours_later: i64| {
+        *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW + Duration::hours(hours_later);
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(ActionCtx::SyncLibraryWithAPI),
+            })
+        });
+        let requests = REQUESTS.read().unwrap();
+        let last = requests.last().unwrap();
+        assert_eq!(last.url, "https://api.strem.io/api/datastoreMeta");
+        since_meta_body(&last.body).unwrap()
+    };
+    assert_eq!(sync_since(0), None, "first sync is full");
+    assert!(sync_since(1).is_some(), "then incremental");
+    assert!(sync_since(23).is_some(), "still incremental within a day");
+    assert_eq!(sync_since(25), None, "full again after a day");
+    assert!(sync_since(26).is_some(), "and incremental after that");
+    assert_eq!(
+        REQUESTS.read().unwrap().len(),
+        5,
+        "only datastoreMeta requests"
+    );
+}

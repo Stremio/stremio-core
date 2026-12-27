@@ -22,6 +22,12 @@ pub const CONTENT_SETTINGS_STORAGE_KEY: &str = "content_settings";
 pub const STREAM_PRESETS_STORAGE_KEY: &str = "stream_presets";
 pub const REMOTE_CONFIG_STORAGE_KEY: &str = "remote_config";
 pub const LIBRARY_COLLECTION_NAME: &str = "libraryItem";
+/// How far back an incremental library sync looks before the last clean sync.
+/// Covers clock differences between devices and pushes that failed after it.
+pub const LIBRARY_SYNC_SINCE_MARGIN_DAYS: i64 = 7;
+/// Incremental library syncs fall back to a full one this often, to catch items whose mtime
+/// is older than the margin when they reach the API (edited on a device that was offline).
+pub const LIBRARY_FULL_SYNC_INTERVAL_HOURS: i64 = 24;
 pub const SEARCH_EXTRA_NAME: &str = "search";
 pub const LAST_VIDEOS_IDS_EXTRA_NAME: &str = "lastVideosIds";
 pub const CALENDAR_VIDEOS_IDS_EXTRA_NAME: &str = "calendarVideosIds";

@@ -6,7 +6,7 @@ use crate::{
             evaluate_remote_config, update_content_settings, update_downloads, update_events,
             update_library, update_notifications, update_profile, update_remote_config,
             update_search_history, update_stream_presets, update_streaming_server_urls,
-            update_streams, update_trakt_addon, CtxError, OtherError,
+            update_streams, update_trakt_addon, CtxError, LibrarySyncWatermark, OtherError,
         },
     },
     runtime::{
@@ -59,6 +59,10 @@ pub struct Ctx {
     // TODO SearchesBucket
     #[serde(skip)]
     pub library: LibraryBucket,
+    /// When the library last synced without differences, for incremental syncs.
+    /// Kept in memory only: the first sync after a start lists the whole library.
+    #[serde(skip)]
+    pub(crate) library_sync_watermark: Option<LibrarySyncWatermark>,
     pub notifications: NotificationsBucket,
     #[serde(skip)]
     pub streams: StreamsBucket,
@@ -109,6 +113,7 @@ impl Ctx {
             profile,
             addons_generation: 0,
             library,
+            library_sync_watermark: None,
             streams,
             content_settings,
             stream_presets,
@@ -174,8 +179,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.profile,
                     msg,
                 );
-                let library_effects =
-                    update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
+                let library_effects = update_library::<E>(
+                    &mut self.library,
+                    &mut self.library_sync_watermark,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
                 let content_settings_effects = update_content_settings::<E>(
                     &mut self.content_settings,
@@ -246,8 +256,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.profile,
                     msg,
                 );
-                let library_effects =
-                    update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
+                let library_effects = update_library::<E>(
+                    &mut self.library,
+                    &mut self.library_sync_watermark,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 let trakt_addon_effects = update_trakt_addon::<E>(
                     &mut self.trakt_addon,
                     &self.profile,
@@ -376,8 +391,13 @@ impl<E: Env + 'static> Update<E> for Ctx {
                     &self.profile,
                     msg,
                 );
-                let library_effects =
-                    update_library::<E>(&mut self.library, &self.profile, &self.status, msg);
+                let library_effects = update_library::<E>(
+                    &mut self.library,
+                    &mut self.library_sync_watermark,
+                    &self.profile,
+                    &self.status,
+                    msg,
+                );
                 let streams_effects = update_streams::<E>(&mut self.streams, &self.status, msg);
                 let content_settings_effects = update_content_settings::<E>(
                     &mut self.content_settings,

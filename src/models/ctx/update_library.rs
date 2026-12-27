@@ -3,6 +3,7 @@ use std::{
     marker::PhantomData,
 };
 
+use chrono::{DateTime, Duration, Utc};
 use futures::{
     future::{self, Either},
     FutureExt, TryFutureExt,
@@ -10,8 +11,8 @@ use futures::{
 
 use crate::{
     constants::{
-        LIBRARY_COLLECTION_NAME, LIBRARY_RECENT_COUNT, LIBRARY_RECENT_STORAGE_KEY,
-        LIBRARY_STORAGE_KEY,
+        LIBRARY_COLLECTION_NAME, LIBRARY_FULL_SYNC_INTERVAL_HOURS, LIBRARY_RECENT_COUNT,
+        LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, LIBRARY_SYNC_SINCE_MARGIN_DAYS,
     },
     models::{
         common::{
@@ -29,19 +30,37 @@ use crate::{
             LibraryItemsResponse, SuccessResponse,
         },
         library::{LibraryBucket, LibraryBucketSliceRef, LibraryItem},
-        profile::{AuthKey, Profile, UserId},
+        profile::{AuthKey, Profile, UserId, UID},
     },
 };
 
+/// The last time the library synced with the API without any differences.
+///
+/// Everything modified before it was already in sync, so the next sync only needs to compare
+/// the items modified since (minus [`LIBRARY_SYNC_SINCE_MARGIN_DAYS`]), on both sides: the
+/// API lists only those, and only those local items are candidates for a push. Without the
+/// local filter, every item missing from the shorter list would be pushed back again.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LibrarySyncWatermark {
+    pub uid: UID,
+    pub synced_at: DateTime<Utc>,
+    /// The last clean full sync; see [`LIBRARY_FULL_SYNC_INTERVAL_HOURS`]
+    pub full_synced_at: DateTime<Utc>,
+}
+
 pub fn update_library<E: Env + 'static>(
     library: &mut LibraryBucket,
+    sync_watermark: &mut Option<LibrarySyncWatermark>,
     profile: &Profile,
     status: &CtxStatus,
     msg: &Msg,
 ) -> Effects {
     let auth_key = profile.auth_key();
     match msg {
-        Msg::Internal(Internal::Logout(_)) => reset_library(library, None, vec![]),
+        Msg::Internal(Internal::Logout(_)) => {
+            *sync_watermark = None;
+            reset_library(library, None, vec![])
+        }
         Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
             let reset_effects = if library.uid.as_ref() == Some(&auth.user.id) {
                 Effects::none().unchanged()
@@ -49,11 +68,14 @@ pub fn update_library<E: Env + 'static>(
                 reset_library(library, Some(auth.user.id.to_owned()), vec![])
             };
             let sync_effects =
-                Effects::one(plan_sync_with_api::<E>(library, &auth.key)).unchanged();
+                Effects::one(plan_sync_with_api::<E>(library, sync_watermark, &auth.key))
+                    .unchanged();
             reset_effects.join(sync_effects)
         }
         Msg::Internal(Internal::ActiveProfileDataImported) => match auth_key {
-            Some(auth_key) => Effects::one(plan_sync_with_api::<E>(library, auth_key)).unchanged(),
+            Some(auth_key) => {
+                Effects::one(plan_sync_with_api::<E>(library, sync_watermark, auth_key)).unchanged()
+            }
             _ => Effects::none().unchanged(),
         },
         Msg::Action(Action::Ctx(ActionCtx::AddToLibrary(meta_preview))) => {
@@ -176,7 +198,9 @@ pub fn update_library<E: Env + 'static>(
             }
         }
         Msg::Action(Action::Ctx(ActionCtx::SyncLibraryWithAPI)) => match auth_key {
-            Some(auth_key) => Effects::one(plan_sync_with_api::<E>(library, auth_key)).unchanged(),
+            Some(auth_key) => {
+                Effects::one(plan_sync_with_api::<E>(library, sync_watermark, auth_key)).unchanged()
+            }
             _ => Effects::msg(Msg::Event(Event::Error {
                 error: CtxError::from(OtherError::UserNotLoggedIn),
                 source: Box::new(Event::LibrarySyncWithAPIPlanned {
@@ -268,11 +292,33 @@ pub fn update_library<E: Env + 'static>(
         Msg::Internal(Internal::LibrarySyncPlanResult(
             DatastoreRequest {
                 auth_key: loading_auth_key,
+                command,
                 ..
             },
             result,
         )) if Some(loading_auth_key) == auth_key => match result {
             Ok((pull_ids, push_ids)) => {
+                // Advance only after a sync with nothing to do: then everything modified so far
+                // is known to be in sync. After a sync with pushes or pulls, the next sync
+                // compares the same range again, which also covers a push or pull that failed.
+                if pull_ids.is_empty() && push_ids.is_empty() {
+                    let now = E::now();
+                    match (command, sync_watermark.as_mut()) {
+                        (DatastoreCommand::Meta { since: Some(_) }, Some(watermark))
+                            if watermark.uid == library.uid =>
+                        {
+                            watermark.synced_at = now;
+                        }
+                        (DatastoreCommand::Meta { since: None }, _) => {
+                            *sync_watermark = Some(LibrarySyncWatermark {
+                                uid: library.uid.to_owned(),
+                                synced_at: now,
+                                full_synced_at: now,
+                            });
+                        }
+                        _ => {}
+                    }
+                }
                 let mut seen_push_ids = HashSet::<&str>::new();
                 let push_items = push_ids
                     .iter()
@@ -518,21 +564,41 @@ fn pull_items_from_api<E: Env + 'static>(ids: Vec<String>, auth_key: &AuthKey) -
     .into()
 }
 
-fn plan_sync_with_api<E: Env + 'static>(library: &LibraryBucket, auth_key: &AuthKey) -> Effect {
+fn plan_sync_with_api<E: Env + 'static>(
+    library: &LibraryBucket,
+    sync_watermark: &Option<LibrarySyncWatermark>,
+    auth_key: &AuthKey,
+) -> Effect {
+    // Whole milliseconds, the precision the API compares with
+    let since = sync_watermark
+        .as_ref()
+        .filter(|watermark| {
+            watermark.uid == library.uid
+                && E::now() - watermark.full_synced_at
+                    < Duration::hours(LIBRARY_FULL_SYNC_INTERVAL_HOURS)
+        })
+        .map(|watermark| watermark.synced_at - Duration::days(LIBRARY_SYNC_SINCE_MARGIN_DAYS))
+        .and_then(|since| DateTime::<Utc>::from_timestamp_millis(since.timestamp_millis()));
     let local_mtimes = library
         .items
         .iter()
         .map(|(id, item)| {
             (
                 id.to_owned(),
-                (item.mtime.to_owned(), item.should_sync::<E>()),
+                (
+                    item.mtime.to_owned(),
+                    // The API lists only the items modified after `since`, so only those local
+                    // items can be pushed: the older ones were in sync at the watermark, and
+                    // their absence from the list doesn't mean the API lacks them.
+                    item.should_sync::<E>() && since.is_none_or(|since| item.mtime > since),
+                ),
             )
         })
         .collect::<HashMap<_, _>>();
     let request = DatastoreRequest {
         auth_key: auth_key.to_owned(),
         collection: LIBRARY_COLLECTION_NAME.to_owned(),
-        command: DatastoreCommand::Meta {},
+        command: DatastoreCommand::Meta { since },
     };
     EffectFuture::Concurrent(
         fetch_api::<E, _, _, Vec<LibraryItemModified>>(&request)
@@ -670,6 +736,7 @@ mod tests {
 
         let effects = update_library::<crate::unit_tests::TestEnv>(
             &mut library,
+            &mut None,
             &profile,
             &CtxStatus::Ready,
             &msg,
