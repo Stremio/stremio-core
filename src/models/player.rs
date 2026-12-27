@@ -10,7 +10,7 @@ use crate::constants::{
     VIDEO_HASH_EXTRA_PROP, VIDEO_SIZE_EXTRA_PROP, WATCHED_THRESHOLD_COEF,
 };
 use crate::models::common::{
-    addon_events_effects, eq_update, player_event_path, resource_update,
+    addon_events_effects, eq_update, external_item_id, player_event_path, resource_update,
     resource_update_with_vector_content, resources_update_with_vector_content,
     videos_watched_event_paths, Loadable, PlayerEventAction, ResourceAction, ResourceLoadable,
     ResourcesAction,
@@ -172,6 +172,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     &mut self.seek_history,
                     None,
                     &ctx.profile,
@@ -342,6 +343,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
@@ -440,6 +442,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     &mut self.seek_history,
                     // we do not have information whether the user is currently
                     // skipping the outro by Unloading the player.
@@ -535,6 +538,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
@@ -662,6 +666,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         self.video_params.as_ref(),
                         self.series_info.as_ref(),
                         Some(library_item),
+                        ready_meta_item(&self.meta_item),
                         self.analytics_context.as_ref(),
                         &mut self.skip_gaps,
                     );
@@ -806,6 +811,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         self.video_params.as_ref(),
                         self.series_info.as_ref(),
                         Some(library_item),
+                        ready_meta_item(&self.meta_item),
                         self.analytics_context.as_ref(),
                         &mut self.skip_gaps,
                     );
@@ -875,6 +881,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     &mut self.seek_history,
                     // use the current LibraryItem time offset as the outro time.
                     self.library_item
@@ -982,6 +989,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                             &ctx.profile.addons,
                             videos_watched_event_paths(
                                 &library_item,
+                                ready_meta_item(&self.meta_item),
                                 watched,
                                 &[video],
                                 *is_watched,
@@ -1024,6 +1032,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                                     &ctx.profile.addons,
                                     videos_watched_event_paths(
                                         library_item,
+                                        Some(meta_item),
                                         watched,
                                         &videos,
                                         *is_watched,
@@ -1212,6 +1221,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
@@ -1272,6 +1282,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     self.video_params.as_ref(),
                     self.series_info.as_ref(),
                     self.library_item.as_ref(),
+                    ready_meta_item(&self.meta_item),
                     self.analytics_context.as_ref(),
                     &mut self.skip_gaps,
                 );
@@ -1607,6 +1618,10 @@ fn series_info_update(
     eq_update(series_info, next_series_info)
 }
 
+fn ready_meta_item(meta_item: &Option<ResourceLoadable<MetaItem>>) -> Option<&MetaItem> {
+    meta_item.as_ref()?.content.as_ref()?.ready()
+}
+
 fn library_item_update<E: Env + 'static>(
     library_item: &mut Option<LibraryItem>,
     selected: &Option<Selected>,
@@ -1618,14 +1633,11 @@ fn library_item_update<E: Env + 'static>(
             meta_request: Some(meta_request),
             ..
         }) => {
-            let library_item = library.items.get(&meta_request.path.id);
-            let meta_item = meta_item.as_ref().and_then(|meta_item| match meta_item {
-                ResourceLoadable {
-                    content: Some(Loadable::Ready(meta_item)),
-                    ..
-                } => Some(meta_item),
-                _ => None,
-            });
+            let meta_item = ready_meta_item(meta_item);
+            let library_item = library.item_by_meta(
+                &meta_request.path.id,
+                meta_item.map(|meta_item| &meta_item.preview),
+            );
 
             match (library_item, meta_item) {
                 (Some(library_item), Some(meta_item)) => {
@@ -1821,6 +1833,7 @@ fn seek_update<E: Env + 'static>(
     video_params: Option<&VideoParams>,
     series_info: Option<&SeriesInfo>,
     library_item: Option<&LibraryItem>,
+    meta_item: Option<&MetaItem>,
     seek_history: &mut Vec<SeekLog>,
     outro: Option<u64>,
     profile: &Profile,
@@ -1864,7 +1877,7 @@ fn seek_update<E: Env + 'static>(
                 (true, Some(os_hash), Some(stream_name_hash)) => {
                     let seek_log_req = SeekLogRequest {
                         os_hash,
-                        item_id: library_item.id.to_owned(),
+                        item_id: external_item_id(library_item, meta_item).to_owned(),
                         series_info: series_info.to_owned(),
                         stream_name_hash,
                         duration: library_item.state.duration,
@@ -1918,6 +1931,7 @@ fn intro_outro_update<E: Env + 'static>(
     video_params: Option<&VideoParams>,
     series_info: Option<&SeriesInfo>,
     library_item: Option<&LibraryItem>,
+    meta_item: Option<&MetaItem>,
     analytics_context: Option<&AnalyticsContext>,
     skip_gaps: &mut Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
 ) -> Effects {
@@ -1927,6 +1941,7 @@ fn intro_outro_update<E: Env + 'static>(
         video_params,
         series_info,
         library_item,
+        meta_item,
         analytics_context,
         skip_gaps,
     );
@@ -1963,6 +1978,7 @@ fn skip_gaps_update<E: Env + 'static>(
     video_params: Option<&VideoParams>,
     series_info: Option<&SeriesInfo>,
     library_item: Option<&LibraryItem>,
+    meta_item: Option<&MetaItem>,
     analytics_context: Option<&AnalyticsContext>,
     skip_gaps: &mut Option<(SkipGapsRequest, Loadable<SkipGapsResponse, CtxError>)>,
 ) -> Effects {
@@ -2002,6 +2018,7 @@ fn skip_gaps_update<E: Env + 'static>(
                     let os_hash = video_params.hash.as_deref().unwrap_or_default();
                     let stream_name_hash = file_name_hash(video_params).unwrap_or_default();
 
+                    let item_id = external_item_id(library_item, meta_item);
                     let is_same_request = matches!(
                         skip_gaps,
                         Some((SkipGapsRequest {
@@ -2013,7 +2030,7 @@ fn skip_gaps_update<E: Env + 'static>(
                             duration: request_duration,
                         }, _)) if request_auth_key == auth_key
                             && request_os_hash == os_hash
-                            && *request_item_id == library_item.id
+                            && request_item_id == item_id
                             && request_series_info == series_info
                             && *request_stream_name_hash == stream_name_hash
                             && *request_duration == duration
@@ -2025,7 +2042,7 @@ fn skip_gaps_update<E: Env + 'static>(
                     let skip_gaps_request = SkipGapsRequest {
                         auth_key: auth_key.clone(),
                         os_hash: os_hash.to_owned(),
-                        item_id: library_item.id.clone(),
+                        item_id: item_id.to_owned(),
                         series_info: series_info.clone(),
                         stream_name_hash,
                         duration,

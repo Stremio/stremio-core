@@ -193,7 +193,7 @@ pub fn update_library<E: Env + 'static>(
                     library_item.mark_as_watched::<E>(*is_watched);
                     let addon_events = addon_events_effects::<E>(
                         &profile.addons,
-                        vec![item_watched_event_path(&library_item, *is_watched)],
+                        vec![item_watched_event_path(&library_item, None, *is_watched)],
                     );
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                         .unchanged()
@@ -214,7 +214,7 @@ pub fn update_library<E: Env + 'static>(
             library_item.mark_as_watched::<E>(*is_watched);
             let addon_events = addon_events_effects::<E>(
                 &profile.addons,
-                vec![item_watched_event_path(&library_item, *is_watched)],
+                vec![item_watched_event_path(&library_item, None, *is_watched)],
             );
             Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                 .unchanged()

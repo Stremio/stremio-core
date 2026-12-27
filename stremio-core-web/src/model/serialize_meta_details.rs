@@ -1,5 +1,7 @@
 use crate::model::deep_links_ext::DeepLinksExt;
 
+use std::borrow::Cow;
+
 use itertools::Itertools;
 use serde::Serialize;
 use url::Url;
@@ -15,7 +17,7 @@ use stremio_core::{
         meta_details::{MetaDetails, Selected as MetaDetailsSelected},
         streaming_server::StreamingServer,
     },
-    types::{library::LibraryItem, rating::RatingInfo},
+    types::{library::LibraryItem, rating::RatingInfo, resource::MetaItemPreview},
 };
 
 mod model {
@@ -63,7 +65,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct MetaItem<'a> {
         #[serde(flatten)]
-        pub preview: &'a stremio_core::types::resource::MetaItemPreview,
+        pub preview: Cow<'a, stremio_core::types::resource::MetaItemPreview>,
         pub videos: Vec<Video<'a>>,
         pub trailer_streams: Vec<Stream<'a>>,
         pub in_library: bool,
@@ -85,6 +87,22 @@ mod model {
         pub streams: Vec<ResourceLoadable<'a, Vec<Stream<'a>>>>,
         pub title: Option<String>,
         pub rating_info: &'a Option<Loadable<RatingInfo, EnvError>>,
+    }
+}
+
+// Web adds and removes the library item by the id of the meta item,
+// so it has to be the id the item is saved under.
+#[cfg(any(feature = "wasm", test))]
+fn library_preview<'a>(
+    preview: &'a MetaItemPreview,
+    library_item: Option<&LibraryItem>,
+) -> Cow<'a, MetaItemPreview> {
+    match library_item {
+        Some(library_item) if library_item.id != preview.id => Cow::Owned(MetaItemPreview {
+            id: library_item.id.to_owned(),
+            ..preview.to_owned()
+        }),
+        _ => Cow::Borrowed(preview),
     }
 }
 
@@ -120,6 +138,12 @@ pub fn serialize_meta_details<E: Env + 'static>(
             }
         });
 
+    let library_item = meta_item.and_then(|ResourceLoadable { request, content }| {
+        let meta_item = content.as_ref()?.ready()?;
+        ctx.library
+            .item_by_meta(&request.path.id, Some(&meta_item.preview))
+    });
+
     let streams = if meta_details.meta_streams.is_empty() {
         meta_details.streams.iter()
     } else {
@@ -142,7 +166,7 @@ pub fn serialize_meta_details<E: Env + 'static>(
                         request,
                         content: Some(Loadable::Ready(meta_item)),
                     } => Loadable::Ready(model::MetaItem {
-                        preview: &meta_item.preview,
+                        preview: library_preview(&meta_item.preview, library_item),
                         videos: meta_item
                             .videos
                             .iter()
@@ -155,10 +179,7 @@ pub fn serialize_meta_details<E: Env + 'static>(
                                     .as_ref()
                                     .map(|watched| watched.get_video(&video.id))
                                     .unwrap_or_default(),
-                                progress: ctx
-                                    .library
-                                    .items
-                                    .get(&meta_item.preview.id)
+                                progress: library_item
                                     .filter(|library_item| {
                                         Some(&video.id) == library_item.state.video_id.as_ref()
                                     })
@@ -189,16 +210,10 @@ pub fn serialize_meta_details<E: Env + 'static>(
                                 last_used: None,
                             })
                             .collect::<Vec<_>>(),
-                        in_library: ctx
-                            .library
-                            .items
-                            .get(&meta_item.preview.id)
+                        in_library: library_item
                             .map(|library_item| !library_item.removed)
                             .unwrap_or_default(),
-                        watched: ctx
-                            .library
-                            .items
-                            .get(&meta_item.preview.id)
+                        watched: library_item
                             .map(|library_item| library_item.watched())
                             .unwrap_or_default(),
                         deep_links: MetaItemDeepLinks::from((meta_item, request))
@@ -372,4 +387,37 @@ pub fn serialize_meta_details<E: Env + 'static>(
         rating_info: &meta_details.rating_info,
     })
     .expect("JsValue from model::MetaDetails")
+}
+
+#[cfg(test)]
+mod tests {
+    use stremio_core::types::{library::LibraryItem, resource::MetaItemPreview};
+
+    use super::library_preview;
+
+    #[test]
+    fn meta_item_uses_the_id_it_is_saved_under_in_the_library() {
+        let preview: MetaItemPreview =
+            serde_json::from_value(serde_json::json!({ "id": "tt1", "type": "series" })).unwrap();
+        let library_item = |id: &str| -> LibraryItem {
+            serde_json::from_value(serde_json::json!({
+                "_id": id, "name": "Series", "type": "series", "removed": false, "temp": false,
+                "_mtime": "2026-01-01T00:00:00Z",
+                "state": {
+                    "timeWatched": 0, "timeOffset": 0, "overallTimeWatched": 0, "timesWatched": 0,
+                    "flaggedWatched": 0, "duration": 0
+                }
+            }))
+            .unwrap()
+        };
+
+        assert_eq!(library_preview(&preview, None).id, "tt1");
+        assert_eq!(
+            library_preview(&preview, Some(&library_item("tt1"))).id,
+            "tt1"
+        );
+        let saved_under_requested_id = library_preview(&preview, Some(&library_item("tmdb:1")));
+        assert_eq!(saved_under_requested_id.id, "tmdb:1");
+        assert_eq!(saved_under_requested_id.r#type, "series");
+    }
 }

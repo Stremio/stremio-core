@@ -198,7 +198,9 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
                 Some(Loadable::Ready(meta_item)) => {
                     let has_scheduled_videos =
                         meta_item.preview.behavior_hints.has_scheduled_videos;
-                    let library_item = ctx.library.items.get(&meta_item.preview.id);
+                    let library_item = ctx
+                        .library
+                        .item_by_meta(&request.path.id, Some(&meta_item.preview));
                     let meta_id = &meta_item.preview.id;
                     Loadable::Ready(model::MetaItem {
                         preview: if player.meta_item_from_snapshot {
@@ -310,8 +312,7 @@ pub fn serialize_player<E: stremio_core::runtime::Env + 'static>(
                     })
                     .and_then(|meta_item| {
                         ctx.library
-                            .items
-                            .get(&meta_item.preview.id)
+                            .item_by_meta(&meta_request.path.id, Some(&meta_item.preview))
                             .map(|library_item| {
                                 library_item
                                     .state
