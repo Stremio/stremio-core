@@ -678,7 +678,9 @@
 <a href="#677" id="677">677</a>
 <a href="#678" id="678">678</a>
 <a href="#679" id="679">679</a>
-<a href="#680" id="680">680</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{
+<a href="#680" id="680">680</a>
+<a href="#681" id="681">681</a>
+<a href="#682" id="682">682</a></pre></div><pre class="rust"><code><span class="kw">use </span>std::{
     collections::{HashMap, HashSet},
     marker::PhantomData,
 };
@@ -910,11 +912,13 @@
             <span class="kw">let </span><span class="kw-2">mut </span>library_item = library_item.to_owned();
             library_item.mtime = E::now();
 
-            <span class="kw">let </span>push_to_api_effects = <span class="kw">match </span>auth_key {
-                <span class="prelude-val">Some</span>(auth_key) =&gt; Effects::one(push_items_to_api::&lt;E&gt;(
-                    <span class="macro">vec!</span>[library_item.to_owned()],
-                    auth_key,
-                ))
+            <span class="comment">// Same rule as the full sync (`plan_sync_with_api`): items that are never synced,
+            // e.g. `other` (local files and torrents played via the streaming server),
+            // are kept locally only and must not be pushed on every update either.
+            </span><span class="kw">let </span>push_to_api_effects = <span class="kw">match </span>auth_key {
+                <span class="prelude-val">Some</span>(auth_key) <span class="kw">if </span>library_item.should_sync::&lt;E&gt;() =&gt; Effects::one(
+                    push_items_to_api::&lt;E&gt;(<span class="macro">vec!</span>[library_item.to_owned()], auth_key),
+                )
                 .unchanged(),
                 <span class="kw">_ </span>=&gt; Effects::none().unchanged(),
             };
