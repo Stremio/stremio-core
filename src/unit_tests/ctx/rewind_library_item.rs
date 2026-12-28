@@ -216,3 +216,88 @@ fn actionctx_rewindlibraryitem_not_added() {
         "No requests have been sent"
     );
 }
+
+#[test]
+fn actionctx_rewindlibraryitem_other_type_not_pushed() {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+    let _env_mutex = TestEnv::reset().expect("Should get exclusive lock to TestEnv");
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2020, 1, 2, 0, 0, 0).unwrap();
+    let library_item = LibraryItem {
+        id: "id".into(),
+        removed: false,
+        temp: true,
+        ctime: Some(Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap()),
+        mtime: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
+        state: LibraryItemState {
+            time_offset: 10,
+            ..LibraryItemState::default()
+        },
+        name: "local file".to_owned(),
+        r#type: "other".to_owned(),
+        poster: None,
+        poster_shape: Default::default(),
+        behavior_hints: Default::default(),
+    };
+    let library_item_rewinded = LibraryItem {
+        mtime: Utc.with_ymd_and_hms(2020, 1, 2, 0, 0, 0).unwrap(),
+        state: LibraryItemState {
+            time_offset: 0,
+            ..LibraryItemState::default()
+        },
+        ..library_item.to_owned()
+    };
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: ctx_fixture(
+                Profile {
+                    auth: Some(auth_fixture()),
+                    ..Default::default()
+                },
+                LibraryBucket {
+                    uid: Some("id".into()),
+                    items: vec![("id".to_owned(), library_item.to_owned())]
+                        .into_iter()
+                        .collect(),
+                },
+            ),
+        },
+        vec![],
+        1000,
+    );
+    TestEnv::run(|| {
+        runtime.dispatch(RuntimeAction {
+            field: None,
+            action: Action::Ctx(ActionCtx::RewindLibraryItem(library_item.id.to_owned())),
+        })
+    });
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .library
+            .items
+            .get(&library_item.id),
+        Some(&library_item_rewinded),
+        "Library updated in memory"
+    );
+    assert!(
+        STORAGE
+            .read()
+            .unwrap()
+            .get(LIBRARY_RECENT_STORAGE_KEY)
+            .is_some_and(|data| {
+                serde_json::from_str::<LibraryBucket>(data).unwrap()
+                    == LibraryBucket::new(Some("id".into()), vec![library_item_rewinded])
+            }),
+        "Library recent slot updated in storage"
+    );
+    assert!(
+        REQUESTS.read().unwrap().is_empty(),
+        "An item of type other is not pushed to the API"
+    );
+}
