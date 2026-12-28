@@ -230,11 +230,13 @@ pub fn update_library<E: Env + 'static>(
             let mut library_item = library_item.to_owned();
             library_item.mtime = E::now();
 
+            // Same rule as the full sync (`plan_sync_with_api`): items that are never synced,
+            // e.g. `other` (local files and torrents played via the streaming server),
+            // are kept locally only and must not be pushed on every update either.
             let push_to_api_effects = match auth_key {
-                Some(auth_key) => Effects::one(push_items_to_api::<E>(
-                    vec![library_item.to_owned()],
-                    auth_key,
-                ))
+                Some(auth_key) if library_item.should_sync::<E>() => Effects::one(
+                    push_items_to_api::<E>(vec![library_item.to_owned()], auth_key),
+                )
                 .unchanged(),
                 _ => Effects::none().unchanged(),
             };
