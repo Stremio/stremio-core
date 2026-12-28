@@ -7,6 +7,22 @@ use std::collections::BTreeMap;
 use url::Url;
 
 #[test]
+fn subtitle_release_details_default_off_and_remember_the_selected_value() {
+    let mut stored = serde_json::to_value(Settings::default()).unwrap();
+    stored
+        .as_object_mut()
+        .unwrap()
+        .remove("subtitlesShowReleaseDetails");
+    let mut settings: Settings = serde_json::from_value(stored).unwrap();
+    assert!(!settings.subtitles_show_release_details);
+    settings.subtitles_show_release_details = true;
+    let restored: Settings =
+        serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+    assert!(restored.subtitles_show_release_details);
+    assert_eq!(restored.subtitles_language, settings.subtitles_language);
+}
+
+#[test]
 fn settings() {
     assert_tokens(
         &Settings {
@@ -61,6 +77,7 @@ fn settings() {
             player_landscape_lock: true,
             show_clock_in_player: true,
             subtitles_hide_other_langs: true,
+            subtitles_show_release_details: true,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: true,
             audio_device_delays: BTreeMap::from([("Headphones".to_owned(), -300)]),
@@ -68,7 +85,7 @@ fn settings() {
         &[
             Token::Struct {
                 name: "Settings",
-                len: 49,
+                len: 50,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("interface_language"),
@@ -181,6 +198,8 @@ fn settings() {
             Token::Str("showClockInPlayer"),
             Token::Bool(true),
             Token::Str("subtitlesHideOtherLangs"),
+            Token::Bool(true),
+            Token::Str("subtitlesShowReleaseDetails"),
             Token::Bool(true),
             Token::Str("boardSpotlight"),
             Token::Struct {

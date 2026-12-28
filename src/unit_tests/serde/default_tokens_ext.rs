@@ -382,7 +382,7 @@ impl DefaultTokens for Settings {
         vec![
             Token::Struct {
                 name: "Settings",
-                len: 49,
+                len: 50,
             },
             Token::Str("interfaceLanguage"),
             Token::Str("eng"),
@@ -489,6 +489,8 @@ impl DefaultTokens for Settings {
             Token::Str("showClockInPlayer"),
             Token::Bool(false),
             Token::Str("subtitlesHideOtherLangs"),
+            Token::Bool(false),
+            Token::Str("subtitlesShowReleaseDetails"),
             Token::Bool(false),
             Token::Str("boardSpotlight"),
             Token::Struct {

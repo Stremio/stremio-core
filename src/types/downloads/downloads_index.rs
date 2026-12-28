@@ -71,6 +71,7 @@ impl DownloadsIndex {
                         &[("id", &download.id), ("key", &asset.key)],
                     ),
                     label: asset.label.clone(),
+                    release_label: None,
                     sub_group: None,
                     sub_group_offset: None,
                     fonts: vec![],

@@ -67,6 +67,9 @@ pub struct Settings {
     pub show_clock_in_player: bool,
     #[serde(default)]
     pub subtitles_hide_other_langs: bool,
+    /// Show supplied subtitle filenames and releases in the player menu.
+    #[serde(default)]
+    pub subtitles_show_release_details: bool,
     #[serde(default)]
     pub board_spotlight: BoardSpotlight,
     /// Show torrent statistics on the player while loading
@@ -172,6 +175,7 @@ impl Default for Settings {
             player_landscape_lock: false,
             show_clock_in_player: false,
             subtitles_hide_other_langs: false,
+            subtitles_show_release_details: false,
             board_spotlight: BoardSpotlight::default(),
             player_loading_statistics: false,
             audio_device_delays: BTreeMap::new(),
