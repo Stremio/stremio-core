@@ -174,6 +174,28 @@ pub fn update_notifications<E: Env + 'static>(
                 .join(notification_items_effects)
                 .join(notifications_effects)
         }
+        Msg::Internal(Internal::UpdateLibraryItem(library_item)) => {
+            let Some(meta_notifs) = notifications.items.get_mut(&library_item.id) else {
+                return Effects::none().unchanged();
+            };
+            let previous_count = meta_notifs.len();
+            meta_notifs.retain(|_, notif| {
+                should_retain_video_released::<E>(
+                    library_item.state.last_watched.as_ref(),
+                    Some(&notif.video_released),
+                )
+                .is_some()
+            });
+            let has_removed = meta_notifs.len() < previous_count;
+            if meta_notifs.is_empty() {
+                notifications.items.remove(&library_item.id);
+            }
+            if has_removed {
+                Effects::msg(Msg::Internal(Internal::NotificationsChanged))
+            } else {
+                Effects::none().unchanged()
+            }
+        }
         Msg::Internal(Internal::DismissNotificationItem(id)) => {
             dismiss_notification_item::<E>(library, notifications, id)
         }
@@ -199,29 +221,6 @@ fn update_notification_items<E: Env + 'static>(
             )
         })
         .collect::<Vec<_>>();
-
-    // shared function to decide if a given video should be included in notifications
-    // or excluded
-    // returns the video_released DateTime extracted from the arguments if it should be retained
-    let should_retail_video_released = |last_watched: Option<&DateTime<Utc>>,
-                                        video_released: Option<&DateTime<Utc>>|
-     -> Option<DateTime<Utc>> {
-        match (last_watched, video_released) {
-            (Some(last_watched), Some(video_released)) => {
-                if last_watched < video_released &&
-                        // exclude future videos (i.e. that will air in the future)
-                        video_released <= &E::now()
-                {
-                    Some(*video_released)
-                } else {
-                    None
-                }
-            }
-            // if you've never watched an episode, then we want to include new videos
-            (None, Some(video_released)) => Some(*video_released),
-            _ => None,
-        }
-    };
 
     let next_notification_items =
         library
@@ -255,7 +254,7 @@ fn update_notification_items<E: Env + 'static>(
                                     .filter_map(|(video_id, notif_item)| {
                                         // filter by the same requirements as new videos
                                         // to remove videos that no longer match
-                                        if should_retail_video_released(
+                                        if should_retain_video_released::<E>(
                                             library_item.state.last_watched.as_ref(),
                                             Some(&notif_item.video_released),
                                         )
@@ -287,7 +286,7 @@ fn update_notification_items<E: Env + 'static>(
                     .filter_map(
                         |video| match (&library_item.state.last_watched, video.released) {
                             (Some(last_watched), Some(video_released)) => {
-                                if should_retail_video_released(
+                                if should_retain_video_released::<E>(
                                     Some(last_watched),
                                     Some(&video_released),
                                 )
@@ -334,6 +333,27 @@ fn update_notification_items<E: Env + 'static>(
             });
 
     eq_update(notification_items, next_notification_items)
+}
+
+fn should_retain_video_released<E: Env + 'static>(
+    last_watched: Option<&DateTime<Utc>>,
+    video_released: Option<&DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    match (last_watched, video_released) {
+        (Some(last_watched), Some(video_released)) => {
+            if last_watched < video_released &&
+                    // exclude future videos (i.e. that will air in the future)
+                    video_released <= &E::now()
+            {
+                Some(*video_released)
+            } else {
+                None
+            }
+        }
+        // if you've never watched an episode, then we want to include new videos
+        (None, Some(video_released)) => Some(*video_released),
+        _ => None,
+    }
 }
 
 fn reset_notifications<E: Env + 'static>(
