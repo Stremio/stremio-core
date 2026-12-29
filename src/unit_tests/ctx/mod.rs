@@ -13,6 +13,7 @@ mod notifications {
     mod toggle_library_item_notifications;
     mod update_notifications;
 }
+mod partial_addon_collection;
 mod profile_settings_slots;
 mod pull_addons_from_api;
 mod push_addons_to_api;

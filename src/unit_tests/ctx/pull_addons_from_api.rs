@@ -112,6 +112,7 @@ fn empty_collection() -> Result<CollectionResponse, EnvError> {
     Ok(CollectionResponse {
         addons: vec![],
         last_modified: TestEnv::now(),
+        skipped_addons: vec![],
     })
 }
 
@@ -243,6 +244,7 @@ fn actionctx_pulladdonsfromapi_with_user() {
                 future::ok(Box::new(APIResult::Ok(CollectionResponse {
                         addons: OFFICIAL_ADDONS.to_owned(),
                         last_modified: TestEnv::now(),
+                        skipped_addons: vec![],
                     },
                 )) as Box<dyn Any + Send>).boxed_env()
             }
@@ -307,6 +309,7 @@ fn delayed_pull_does_not_override_a_local_install() {
                 Ok(Box::new(APIResult::Ok(CollectionResponse {
                     addons: vec![],
                     last_modified: TestEnv::now(),
+                    skipped_addons: vec![],
                 })));
             result
         })
@@ -367,6 +370,7 @@ fn delayed_pull_does_not_restore_an_addon_uninstalled_while_it_was_in_flight() {
                         Ok(Box::new(APIResult::Ok(CollectionResponse {
                             addons,
                             last_modified: TestEnv::now(),
+                            skipped_addons: vec![],
                         })));
                     result
                 })
@@ -485,6 +489,7 @@ fn older_pull_does_not_override_a_newer_pull() {
                         Ok(Box::new(APIResult::Ok(CollectionResponse {
                             addons,
                             last_modified: TestEnv::now(),
+                            skipped_addons: vec![],
                         })));
                     result
                 })

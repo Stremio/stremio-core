@@ -302,18 +302,17 @@ impl<E: Env + 'static> Update<E> for Ctx {
                                     .unchanged();
 
                                 let addons_locked_event = Event::UserAddonsLocked {
-                                    addons_locked: ctx_auth.addons_result.is_err(),
+                                    addons_locked: self.profile.addons_locked,
                                 };
 
-                                let addons_effects = match ctx_auth.addons_result.as_ref() {
-                                    Ok(_addons) => {
-                                        Effects::msg(Msg::Event(addons_locked_event)).unchanged()
-                                    }
-                                    Err(_err) => Effects::msg(Msg::Event(Event::Error {
+                                let addons_effects = if self.profile.addons_locked {
+                                    Effects::msg(Msg::Event(Event::Error {
                                         error: CtxError::Other(OtherError::UserAddonsAreLocked),
                                         source: Box::new(addons_locked_event),
                                     }))
-                                    .unchanged(),
+                                    .unchanged()
+                                } else {
+                                    Effects::msg(Msg::Event(addons_locked_event)).unchanged()
                                 };
 
                                 let library_missing_event = Event::UserLibraryMissing {
@@ -470,7 +469,6 @@ fn authenticate<E: Env + 'static>(auth_request: &AuthRequest) -> Effect {
                         APIResult::Ok(result) => Ok(result),
                         APIResult::Err(error) => Err(CtxError::from(error)),
                     })
-                    .map(|CollectionResponse { addons, .. }| addons)
             };
 
             let datastore_library_fut = async {
