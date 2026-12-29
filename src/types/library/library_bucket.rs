@@ -1,6 +1,7 @@
 use crate::constants::LIBRARY_RECENT_COUNT;
 use crate::types::library::LibraryItem;
 use crate::types::profile::UID;
+use crate::types::resource::MetaItemPreview;
 use serde::{Deserialize, Serialize, Serializer};
 use std::cmp;
 use std::collections::HashMap;
@@ -41,6 +42,17 @@ impl LibraryBucket {
                 }
             }
         }
+    }
+    // A meta addon can answer with another id, e.g. `tt4508902` for `tmdb:63926`,
+    // and the item can be saved under either of them.
+    pub fn item_by_meta(
+        &self,
+        requested_id: &str,
+        meta_item: Option<&MetaItemPreview>,
+    ) -> Option<&LibraryItem> {
+        self.items
+            .get(requested_id)
+            .or_else(|| meta_item.and_then(|meta_item| self.items.get(&meta_item.id)))
     }
     pub fn are_ids_in_recent(&self, ids: &[String]) -> bool {
         if ids.is_empty() {

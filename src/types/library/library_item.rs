@@ -258,7 +258,8 @@ impl<E: Env + 'static> From<(&MetaItemPreview, PhantomData<E>)> for LibraryItem 
 impl From<(&MetaItemPreview, &LibraryItem)> for LibraryItem {
     fn from((meta_item, library_item): (&MetaItemPreview, &LibraryItem)) -> Self {
         LibraryItem {
-            id: meta_item.id.to_owned(),
+            // the addon can return another id, which would save a duplicate of the item
+            id: library_item.id.to_owned(),
             name: meta_item.name.to_owned(),
             r#type: meta_item.r#type.to_owned(),
             poster: meta_item.poster.to_owned(),

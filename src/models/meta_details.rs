@@ -155,7 +155,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                         library_item.mark_as_watched::<E>(*is_watched);
                         let addon_events = addon_events_effects::<E>(
                             &ctx.profile.addons,
-                            vec![item_watched_event_path(&library_item, *is_watched)],
+                            vec![item_watched_event_path(
+                                &library_item,
+                                ready_meta_item(&self.meta_items),
+                                *is_watched,
+                            )],
                         );
                         Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                             .unchanged()
@@ -188,7 +192,13 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                     }
                     let addon_events = addon_events_effects::<E>(
                         &ctx.profile.addons,
-                        videos_watched_event_paths(&library_item, watched, &[video], *is_watched),
+                        videos_watched_event_paths(
+                            &library_item,
+                            ready_meta_item(&self.meta_items),
+                            watched,
+                            &[video],
+                            *is_watched,
+                        ),
                     );
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(library_item)))
                         .unchanged()
@@ -216,6 +226,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for MetaDetails {
                                 &ctx.profile.addons,
                                 videos_watched_event_paths(
                                     library_item,
+                                    Some(meta_item),
                                     watched,
                                     &videos,
                                     *is_watched,
@@ -1027,22 +1038,25 @@ fn last_used_stream_update(
     eq_update(last_used_stream, next_last_used_stream)
 }
 
+fn ready_meta_item(meta_items: &[ResourceLoadable<MetaItem>]) -> Option<&MetaItem> {
+    meta_items
+        .iter()
+        .find_map(|meta_item| meta_item.content.as_ref()?.ready())
+}
+
 fn library_item_update<E: Env + 'static>(
     library_item: &mut Option<LibraryItem>,
     selected: &Option<Selected>,
     meta_items: &[ResourceLoadable<MetaItem>],
     library: &LibraryBucket,
 ) -> Effects {
-    let meta_item = meta_items
-        .iter()
-        .find_map(|meta_item| match &meta_item.content {
-            Some(Loadable::Ready(meta_item)) => Some(meta_item),
-            _ => None,
-        });
+    let meta_item = ready_meta_item(meta_items);
     let next_library_item = match selected {
         Some(selected) => library
-            .items
-            .get(&selected.meta_path.id)
+            .item_by_meta(
+                &selected.meta_path.id,
+                meta_item.map(|meta_item| &meta_item.preview),
+            )
             .map(|library_item| {
                 meta_item.map_or_else(
                     || library_item.to_owned(),

@@ -10,7 +10,7 @@ use crate::{
     types::{
         addon::{AggrRequest, Descriptor, ExtraValue, ResourcePath},
         library::LibraryItem,
-        resource::Video,
+        resource::{MetaItem, Video},
     },
 };
 
@@ -97,10 +97,23 @@ pub fn library_event_path(
     ResourcePath::with_extra(LIBRARY_RESOURCE_NAME, r#type, id, &extra)
 }
 
-pub fn item_watched_event_path(library_item: &LibraryItem, is_watched: bool) -> ResourcePath {
+// Addons and the API match items by the id from the metadata,
+// which can differ from the id the item is saved under in the library.
+pub fn external_item_id<'a>(
+    library_item: &'a LibraryItem,
+    meta_item: Option<&'a MetaItem>,
+) -> &'a str {
+    meta_item.map_or(&library_item.id, |meta_item| &meta_item.preview.id)
+}
+
+pub fn item_watched_event_path(
+    library_item: &LibraryItem,
+    meta_item: Option<&MetaItem>,
+    is_watched: bool,
+) -> ResourcePath {
     library_event_path(
         &library_item.r#type,
-        &library_item.id,
+        external_item_id(library_item, meta_item),
         LibraryEventAction::from_watched(is_watched),
         None,
     )
@@ -108,6 +121,7 @@ pub fn item_watched_event_path(library_item: &LibraryItem, is_watched: bool) -> 
 
 pub fn videos_watched_event_paths(
     library_item: &LibraryItem,
+    meta_item: Option<&MetaItem>,
     watched: &WatchedBitField,
     videos: &[&Video],
     is_watched: bool,
@@ -121,7 +135,7 @@ pub fn videos_watched_event_paths(
         .map(|video_ids| {
             library_event_path(
                 &library_item.r#type,
-                &library_item.id,
+                external_item_id(library_item, meta_item),
                 LibraryEventAction::from_watched(is_watched),
                 Some(&video_ids.join(",")),
             )
