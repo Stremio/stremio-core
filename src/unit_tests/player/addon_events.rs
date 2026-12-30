@@ -2,6 +2,7 @@ use crate::{
     constants::{META_RESOURCE_NAME, STREAM_RESOURCE_NAME},
     models::{
         ctx::Ctx,
+        meta_details::{self, MetaDetails},
         player::{Player, Selected},
     },
     runtime::{
@@ -31,6 +32,7 @@ use stremio_derive::Model;
 struct TestModel {
     ctx: Ctx,
     player: Player,
+    meta_details: MetaDetails,
 }
 
 fn create_video(episode: u32) -> Video {
@@ -109,6 +111,7 @@ fn new_runtime_with_library(
             resources: vec![
                 ManifestResource::Short("player".to_owned()),
                 ManifestResource::Short("library".to_owned()),
+                ManifestResource::Short(META_RESOURCE_NAME.to_owned()),
             ],
             types: vec!["series".to_owned()],
             id_prefixes: Some(vec!["tt".to_owned()]),
@@ -127,7 +130,7 @@ fn new_runtime_with_library(
                 library,
                 ..Default::default()
             },
-            player: Player::default(),
+            ..Default::default()
         },
         vec![],
         1000,
@@ -144,6 +147,10 @@ fn dispatch(runtime: &Runtime<TestEnv, TestModel>, action: Action) {
 }
 
 fn load_action() -> Action {
+    load_episode_action(1)
+}
+
+fn load_episode_action(episode: u32) -> Action {
     let request = |resource: &str, id: &str| ResourceRequest {
         base: "https://transport_url/manifest.json".parse().unwrap(),
         path: ResourcePath::without_extra(resource, "series", id),
@@ -160,7 +167,10 @@ fn load_action() -> Action {
             subtitles: vec![],
             behavior_hints: Default::default(),
         },
-        stream_request: Some(request(STREAM_RESOURCE_NAME, "tt123456:1:1")),
+        stream_request: Some(request(
+            STREAM_RESOURCE_NAME,
+            &format!("tt123456:1:{episode}"),
+        )),
         meta_request: Some(request(META_RESOURCE_NAME, "tt123456")),
         subtitles_path: None,
     })))
@@ -172,6 +182,22 @@ fn load(runtime: &Runtime<TestEnv, TestModel>) {
 
 fn player_action(runtime: &Runtime<TestEnv, TestModel>, action: ActionPlayer) {
     dispatch(runtime, Action::Player(action));
+}
+
+fn time_changed(time: u64) -> Action {
+    Action::Player(ActionPlayer::TimeChanged {
+        time,
+        duration: 3_600_000,
+        device: "test".to_owned(),
+    })
+}
+
+fn seek(time: u64) -> Action {
+    Action::Player(ActionPlayer::Seek {
+        time,
+        duration: 3_600_000,
+        device: "test".to_owned(),
+    })
 }
 
 fn tracker_urls() -> Vec<String> {
@@ -281,6 +307,90 @@ fn ended_playback_sends_a_single_stop() {
         ],
         "automatic watched is left to the tracker, no library event is sent"
     );
+}
+
+#[test]
+fn next_video_reports_the_last_position() {
+    // Every addon response reaches the player, no matter which model requested it.
+    let addon_response = || {
+        Action::Load(ActionLoad::MetaDetails(meta_details::Selected {
+            meta_path: ResourcePath::without_extra(META_RESOURCE_NAME, "series", "tt123456"),
+            stream_path: None,
+            guess_stream: false,
+        }))
+    };
+    let next_video = || Action::Player(ActionPlayer::NextVideo);
+
+    for actions in [
+        vec![next_video()],
+        vec![addon_response(), next_video()],
+        vec![next_video(), addon_response()],
+        vec![next_video(), time_changed(0)],
+        vec![next_video(), seek(0)],
+    ] {
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+        *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+        let (runtime, mut rx) = new_runtime();
+
+        load(&runtime);
+        player_action(&runtime, ActionPlayer::PausedChanged { paused: false });
+        dispatch(&runtime, time_changed(3_400_000));
+        dispatch(&runtime, time_changed(3_500_000));
+        for action in actions.clone() {
+            dispatch(&runtime, action);
+        }
+        dispatch(&runtime, load_episode_action(2));
+        player_action(&runtime, ActionPlayer::PausedChanged { paused: false });
+        dispatch(&runtime, seek(5_000));
+        dispatch(&runtime, Action::Unload);
+
+        let stops = tracker_urls()
+            .into_iter()
+            .filter(|url| url.contains("/action=stop&"))
+            .collect::<Vec<_>>();
+        let url = "https://tracker/player/series/tt123456%3A1%3A";
+        assert_eq!(
+            stops,
+            vec![
+                format!("{url}1/action=stop&currentTime=3500000&duration=3600000.json"),
+                format!("{url}2/action=stop&currentTime=5000&duration=3600000.json"),
+            ],
+            "{actions:?}"
+        );
+        let trakt_times = std::iter::from_fn(|| rx.try_next().ok().flatten())
+            .filter_map(|event| match event {
+                RuntimeEvent::CoreEvent(Event::TraktPaused { context }) => context.time,
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(trakt_times, vec![3_500_000, 5_000], "{actions:?}");
+    }
+}
+
+#[test]
+fn next_video_without_a_load_reports_further_playback() {
+    for (before_next_video, after_next_video) in [
+        (None, seek(600_000)),
+        (Some(time_changed(500_000)), time_changed(600_000)),
+    ] {
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+        *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+        let (runtime, _rx) = new_runtime();
+
+        load(&runtime);
+        player_action(&runtime, ActionPlayer::PausedChanged { paused: false });
+        if let Some(action) = before_next_video {
+            dispatch(&runtime, action);
+        }
+        player_action(&runtime, ActionPlayer::NextVideo);
+        dispatch(&runtime, after_next_video);
+        dispatch(&runtime, Action::Unload);
+
+        assert_eq!(
+            tracker_urls().last().unwrap(),
+            "https://tracker/player/series/tt123456%3A1%3A1/action=stop&currentTime=600000&duration=3600000.json",
+        );
+    }
 }
 
 #[test]

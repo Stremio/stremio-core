@@ -142,6 +142,10 @@ pub struct Player {
     pub playback_failed: bool,
     #[serde(skip_serializing)]
     pub ended: bool,
+    /// Set by NextVideo, which resets the library item while its video is still selected.
+    /// Events keep the last reported position until the next load or further progress.
+    #[serde(skip_serializing)]
+    pub keep_last_position: bool,
     /// Whether the selected video has been manually marked as watched
     #[serde(skip_serializing)]
     pub marked_video_as_watched: bool,
@@ -385,6 +389,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.playback_progressed = false;
                 self.playback_failed = false;
                 self.ended = false;
+                self.keep_last_position = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
                 if !same_video {
@@ -484,6 +489,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.playback_started = false;
                 self.playback_progressed = false;
                 self.ended = false;
+                self.keep_last_position = false;
                 self.playback_failed = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
@@ -617,7 +623,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // after we mark a LibraryItem as watched! Leave this to TimeChanged
 
                     // Update the analytics, we still want to keep the correct time and duration updated
-                    if let Some(analytics_context) = &mut self.analytics_context {
+                    if let Some(analytics_context) = self
+                        .analytics_context
+                        .as_mut()
+                        .filter(|_| !self.keep_last_position)
+                    {
                         library_item
                             .state
                             .video_id
@@ -779,7 +789,16 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         library_item.temp = true;
                     }
 
-                    if let Some(analytics_context) = &mut self.analytics_context {
+                    let last_position = self
+                        .analytics_context
+                        .as_ref()
+                        .and_then(|context| context.time);
+                    self.keep_last_position &= last_position >= Some(*time);
+                    if let Some(analytics_context) = self
+                        .analytics_context
+                        .as_mut()
+                        .filter(|_| !self.keep_last_position)
+                    {
                         library_item
                             .state
                             .video_id
@@ -899,6 +918,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         .unchanged()
                     })
                     .unwrap_or(Effects::none().unchanged());
+
+                self.keep_last_position = self
+                    .analytics_context
+                    .as_ref()
+                    .is_some_and(|context| context.player_duration.is_some());
 
                 // Load will actually take care of loading the next video
                 seek_history_effects
@@ -1234,9 +1258,12 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     analytics_context.id = id;
                     analytics_context.r#type = r#type;
                     analytics_context.name = name;
-                    analytics_context.video_id = video_id;
-                    analytics_context.time = time;
-                    analytics_context.duration = duration;
+                    // The library item can be outdated once the player has reported a position
+                    if analytics_context.player_duration.is_none() {
+                        analytics_context.video_id = video_id;
+                        analytics_context.time = time;
+                        analytics_context.duration = duration;
+                    }
                 };
                 meta_item_effects
                     .join(update_streams_effects)
