@@ -56,6 +56,10 @@ pub use supporter_subtitles::{
 /// The duration that must have passed in order for a library item to be updated.
 pub static PUSH_TO_LIBRARY_EVERY: Lazy<Duration> = Lazy::new(|| Duration::seconds(180));
 
+/// How often the progress is saved to the storage between library updates,
+/// so closing the app doesn't lose it.
+pub static SAVE_PROGRESS_EVERY: Lazy<Duration> = Lazy::new(|| Duration::seconds(15));
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalyticsContext {
@@ -132,6 +136,8 @@ pub struct Player {
     #[derivative(Default(value = "Utc.timestamp_opt(0, 0).unwrap()"))]
     pub push_library_item_time: DateTime<Utc>,
     #[serde(skip_serializing)]
+    pub save_progress_time: DateTime<Utc>,
+    #[serde(skip_serializing)]
     pub loaded: bool,
     /// Whether the player has reported unpaused playback for this load.
     #[serde(skip_serializing)]
@@ -142,6 +148,10 @@ pub struct Player {
     pub playback_failed: bool,
     #[serde(skip_serializing)]
     pub ended: bool,
+    /// Set by NextVideo, which moves the library item to the next video
+    /// while the previous one is still selected
+    #[serde(skip_serializing)]
+    pub switching_to_next_video: bool,
     /// Whether the selected video has been manually marked as watched
     #[serde(skip_serializing)]
     pub marked_video_as_watched: bool,
@@ -167,6 +177,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         let effects = match msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) => {
+                self.switching_to_next_video = false;
                 let seek_history_effects = seek_update::<E>(
                     self.selected.as_ref(),
                     self.video_params.as_ref(),
@@ -320,9 +331,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 } else {
                     library_item_state_update(
                         &mut self.library_item,
-                        self.next_video.as_ref(),
                         &self.selected,
-                        self.stream.as_ref().is_some_and(Loadable::is_ready),
+                        self.stream.as_ref().is_some_and(Loadable::is_ready)
+                            && !self.switching_to_next_video,
                     )
                 };
 
@@ -484,6 +495,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.playback_started = false;
                 self.playback_progressed = false;
                 self.ended = false;
+                self.switching_to_next_video = false;
                 self.playback_failed = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
@@ -653,8 +665,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         player_event,
                     );
 
-                    let push_to_library_effects =
-                        push_to_library::<E>(&mut self.push_library_item_time, library_item);
+                    let push_to_library_effects = push_to_library::<E>(
+                        &mut self.push_library_item_time,
+                        &mut self.save_progress_time,
+                        library_item,
+                    );
                     let intro_outro_effects = intro_outro_update::<E>(
                         &mut self.intro_outro,
                         &ctx.profile,
@@ -720,6 +735,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     // for both backward and forward seeking we expect the apps to
                     // send the right actions and update the times accordingly
                     // when the state changes (from seeking to playing and vice versa)
+                    let had_progressed = self.playback_progressed;
                     if time > &library_item.state.time_offset {
                         self.playback_progressed |= *duration > 0 && self.paused != Some(true);
                         time.clone_into(&mut library_item.state.time_offset);
@@ -797,8 +813,15 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                         analytics_context.player_duration = Some(duration.to_owned());
                     };
 
-                    let push_to_library_effects =
-                        push_to_library::<E>(&mut self.push_library_item_time, library_item);
+                    // don't wait for the next update to save that this video was started
+                    if self.playback_progressed && !had_progressed {
+                        self.push_library_item_time = DateTime::default();
+                    }
+                    let push_to_library_effects = push_to_library::<E>(
+                        &mut self.push_library_item_time,
+                        &mut self.save_progress_time,
+                        library_item,
+                    );
                     let intro_outro_effects = intro_outro_update::<E>(
                         &mut self.intro_outro,
                         &ctx.profile,
@@ -884,14 +907,20 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     &ctx.profile,
                 );
 
-                // Set time_offset to 0 or 1 as we switch to next video
+                // Move the library item to the next video as we switch to it
                 let library_item_effects = self
                     .library_item
                     .as_mut()
                     .map(|library_item| {
-                        // instantly update the library item's time_offset.
-                        library_item.state.time_offset =
-                            if self.next_video.is_some() { 1 } else { 0 };
+                        // instantly update the library item, the app can be closed
+                        // before the next video is loaded.
+                        match &self.next_video {
+                            Some(next_video) => {
+                                self.switching_to_next_video = true;
+                                library_item.advance_to_video(&next_video.id);
+                            }
+                            None => library_item.state.time_offset = 0,
+                        }
 
                         Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
                             library_item.to_owned(),
@@ -1058,9 +1087,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
 
                 let library_item_state_effects = library_item_state_update(
                     &mut self.library_item,
-                    self.next_video.as_ref(),
                     &self.selected,
-                    self.stream.as_ref().is_some_and(Loadable::is_ready),
+                    self.stream.as_ref().is_some_and(Loadable::is_ready)
+                        && !self.switching_to_next_video,
                 );
 
                 let watched_effects = watched_update(
@@ -1092,9 +1121,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     );
                     let library_item_state_effects = library_item_state_update(
                         &mut self.library_item,
-                        self.next_video.as_ref(),
                         &self.selected,
-                        self.stream.as_ref().is_some_and(Loadable::is_ready),
+                        self.stream.as_ref().is_some_and(Loadable::is_ready)
+                            && !self.switching_to_next_video,
                     );
                     let watched_effects = watched_update(
                         &mut self.watched,
@@ -1194,9 +1223,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
 
                 let library_item_state_effects = library_item_state_update(
                     &mut self.library_item,
-                    self.next_video.as_ref(),
                     &self.selected,
-                    self.stream.as_ref().is_some_and(Loadable::is_ready),
+                    self.stream.as_ref().is_some_and(Loadable::is_ready)
+                        && !self.switching_to_next_video,
                 );
 
                 let watched_effects = watched_update(
@@ -1429,14 +1458,25 @@ fn live_update<E: Env + 'static>(player: &mut Player) -> Effects {
 
 /// We will push an [`Internal::UpdateLibraryItem`] message only if
 /// at least [`PUSH_TO_LIBRARY_EVERY`] time has passed since the last update.
+/// In between, the progress is only saved locally every [`SAVE_PROGRESS_EVERY`].
 fn push_to_library<E: Env + 'static>(
     push_library_item_time: &mut DateTime<Utc>,
+    save_progress_time: &mut DateTime<Utc>,
     library_item: &mut LibraryItem,
 ) -> Effects {
-    if E::now() - *push_library_item_time >= *PUSH_TO_LIBRARY_EVERY {
-        *push_library_item_time = E::now();
+    let now = E::now();
+    if now - *push_library_item_time >= *PUSH_TO_LIBRARY_EVERY {
+        *push_library_item_time = now;
+        *save_progress_time = now;
 
         Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
+            library_item.to_owned(),
+        )))
+        .unchanged()
+    } else if now - *save_progress_time >= *SAVE_PROGRESS_EVERY {
+        *save_progress_time = now;
+
+        Effects::msg(Msg::Internal(Internal::SaveLibraryItemProgress(
             library_item.to_owned(),
         )))
         .unchanged()
@@ -1692,9 +1732,9 @@ fn meta_item_fallback(
     }
 }
 
+/// Moves the library item to the selected video when a different one is saved.
 fn library_item_state_update(
     library_item: &mut Option<LibraryItem>,
-    next_video: Option<&Video>,
     selected: &Option<Selected>,
     stream_converted: bool,
 ) -> Effects {
@@ -1703,12 +1743,14 @@ fn library_item_state_update(
     }
 
     match (library_item, selected) {
+        // live items are always saved with their own id, see TimeChanged
+        (Some(library_item), Some(_)) if library_item.is_live() => Effects::none().unchanged(),
         (Some(library_item), Some(selected)) => {
             match (&selected.stream_request, &library_item.state.video_id) {
                 (Some(stream_request), Some(state_video_id))
                     if stream_request.path.id != *state_video_id =>
                 {
-                    library_item.state.time_offset = if next_video.is_some() { 1 } else { 0 };
+                    library_item.advance_to_video(&stream_request.path.id);
                     Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
                         library_item.to_owned(),
                     )))

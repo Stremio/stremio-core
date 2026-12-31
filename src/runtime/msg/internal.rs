@@ -116,6 +116,8 @@ pub enum Internal {
     },
     /// Dispatched when library item needs to be updated in the memory, storage and API.
     UpdateLibraryItem(LibraryItem),
+    /// Dispatched during playback to save the progress of a library item only in the storage.
+    SaveLibraryItemProgress(LibraryItem),
     /// Dispatched when some of auth, addons or settings changed.
     ProfileChanged,
     /// ProfilesManager model has changed
