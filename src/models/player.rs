@@ -177,7 +177,6 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
     fn update(&mut self, msg: &Msg, ctx: &Ctx) -> Effects {
         let effects = match msg {
             Msg::Action(Action::Load(ActionLoad::Player(selected))) => {
-                self.switching_to_next_video = false;
                 let seek_history_effects = seek_update::<E>(
                     self.selected.as_ref(),
                     self.video_params.as_ref(),
@@ -332,8 +331,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                     library_item_state_update(
                         &mut self.library_item,
                         &self.selected,
-                        self.stream.as_ref().is_some_and(Loadable::is_ready)
-                            && !self.switching_to_next_video,
+                        self.stream.as_ref().is_some_and(Loadable::is_ready),
                     )
                 };
 
@@ -396,6 +394,7 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 self.playback_progressed = false;
                 self.playback_failed = false;
                 self.ended = false;
+                self.switching_to_next_video = false;
                 self.paused = None;
                 self.marked_video_as_watched = false;
                 if !same_video {
@@ -594,6 +593,11 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                 | ActionPlayer::PausedChanged { .. }
                 | ActionPlayer::Ended,
             )) if matches!(self.stream, Some(Loadable::Err(_))) => Effects::none().unchanged(),
+            // the library item is already moved to the next video,
+            // while these are still for the previous one
+            Msg::Action(Action::Player(
+                ActionPlayer::Seek { .. } | ActionPlayer::TimeChanged { .. },
+            )) if self.switching_to_next_video => Effects::none().unchanged(),
             Msg::Action(Action::Player(ActionPlayer::Seek {
                 time,
                 duration,
@@ -719,7 +723,9 @@ impl<E: Env + 'static> UpdateWithCtx<E> for Player {
                             .saturating_add(library_item.state.time_watched);
                         library_item.state.time_watched = 0;
                         library_item.state.flagged_watched = 0;
-                    } else {
+                    // the first position after `advance_to_video` can still be
+                    // of the previous video, so it doesn't count as time watched
+                    } else if library_item.state.time_offset != 1 {
                         let time_watched = time.saturating_sub(library_item.state.time_offset);
                         library_item.state.time_watched =
                             library_item.state.time_watched.saturating_add(time_watched);
@@ -1736,9 +1742,9 @@ fn meta_item_fallback(
 fn library_item_state_update(
     library_item: &mut Option<LibraryItem>,
     selected: &Option<Selected>,
-    stream_converted: bool,
+    can_update: bool,
 ) -> Effects {
-    if !stream_converted {
+    if !can_update {
         return Effects::none().unchanged();
     }
 

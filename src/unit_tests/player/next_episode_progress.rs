@@ -5,19 +5,21 @@ use futures::{channel::mpsc::Receiver, future};
 use stremio_derive::Model;
 
 use crate::{
-    constants::{LIBRARY_RECENT_STORAGE_KEY, META_RESOURCE_NAME, STREAM_RESOURCE_NAME},
+    constants::{
+        LIBRARY_RECENT_COUNT, LIBRARY_RECENT_STORAGE_KEY, META_RESOURCE_NAME, STREAM_RESOURCE_NAME,
+    },
     models::{
         ctx::Ctx,
         player::{Player, Selected},
     },
     runtime::{
-        msg::{Action, ActionLoad, ActionPlayer},
-        EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent,
+        msg::{Action, ActionLoad, ActionPlayer, Internal, Msg},
+        Effect, EnvFutureExt, Runtime, RuntimeAction, RuntimeEvent, Update,
     },
     types::{
         addon::{ResourcePath, ResourceRequest, ResourceResponse},
         library::{LibraryBucket, LibraryItem},
-        resource::{MetaItem, MetaItemPreview, SeriesInfo, Video},
+        resource::{MetaItem, MetaItemBehaviorHints, MetaItemPreview, SeriesInfo, Video},
     },
     unit_tests::{default_fetch_handler, TestEnv, FETCH_HANDLER, NOW, STORAGE},
 };
@@ -45,7 +47,7 @@ fn time(time: u64) -> ActionPlayer {
 }
 
 /// A series with 3 episodes. `current` is the saved episode and position, `None` is a series
-/// that has never been played.
+/// that has never been played. Live items are saved with their own id instead of an episode.
 fn new_runtime(
     current: Option<(&str, u64)>,
 ) -> (
@@ -56,6 +58,10 @@ fn new_runtime(
         preview: MetaItemPreview {
             id: SERIES.to_owned(),
             r#type: "series".to_owned(),
+            behavior_hints: MetaItemBehaviorHints {
+                is_live: matches!(current, Some((SERIES, _))),
+                ..Default::default()
+            },
             ..Default::default()
         },
         videos: (1..=3)
@@ -191,6 +197,44 @@ fn late_update_of_the_previous_episode_does_not_move_it_back() {
 }
 
 #[test]
+fn late_update_of_the_previous_episode_does_not_mark_the_next_one_as_watched() {
+    // with and without announcing the next episode first
+    for next_video in [Some(ActionPlayer::NextVideo), None] {
+        let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+        let (runtime, _rx) = new_runtime(Some((EP1, 3_400_000)));
+        load(&runtime, EP1);
+        play(&runtime, [PLAYING, time(3_500_000)]);
+        play(&runtime, next_video);
+        load(&runtime, EP2);
+
+        play(&runtime, [time(3_501_000), time(3_502_000)]);
+        let state = saved_item().state;
+        assert_eq!(state.video_id.as_deref(), Some(EP2));
+        assert_eq!((state.times_watched, state.flagged_watched), (0, 0));
+        assert!(state.time_watched <= 1_000, "a jump is not watch time");
+    }
+}
+
+#[test]
+fn seek_of_the_previous_episode_is_not_saved_for_the_next_one() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let (runtime, _rx) = new_runtime(Some((EP1, 600_000)));
+    load(&runtime, EP1);
+    play(&runtime, [PLAYING, time(700_000), ActionPlayer::NextVideo]);
+    let seek = ActionPlayer::Seek {
+        time: 2_000_000,
+        duration: DURATION,
+        device: "test".to_owned(),
+    };
+    play(
+        &runtime,
+        [seek, ActionPlayer::PausedChanged { paused: true }],
+    );
+    load(&runtime, EP2);
+    assert_saved(EP2, 1);
+}
+
+#[test]
 fn finishing_the_last_episode_leaves_continue_watching() {
     let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
     let (runtime, _rx) = new_runtime(Some((EP3, 3_400_000)));
@@ -208,6 +252,17 @@ fn picking_another_episode_moves_continue_watching_to_it() {
         load(&runtime, picked);
         assert_saved(picked, 1);
     }
+}
+
+#[test]
+fn picking_a_program_does_not_move_a_live_item() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let (runtime, _rx) = new_runtime(Some((SERIES, 0)));
+    load(&runtime, EP1);
+    let library_item = runtime.model().unwrap().player.library_item.clone();
+    let state = library_item.expect("should have a library item").state;
+    assert_eq!(state.video_id.as_deref(), Some(SERIES));
+    assert_eq!(state.time_offset, 0);
 }
 
 #[test]
@@ -235,7 +290,30 @@ fn progress_is_saved_between_library_updates() {
         runtime.model().unwrap().ctx.library.items[SERIES].clone()
     };
     assert_eq!(library_item(&runtime).state.time_offset, 101_000);
+    assert!(saved_item().mtime > library_item(&runtime).mtime);
     play(&runtime, [ActionPlayer::PausedChanged { paused: true }]);
     assert_eq!(library_item(&runtime).state.time_offset, 121_000);
     assert_saved(EP1, 121_000);
+}
+
+#[test]
+fn saving_progress_of_a_not_recent_item_updates_the_library() {
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    let (runtime, _rx) = new_runtime(Some((EP1, 100_000)));
+    let mut ctx = runtime.model().unwrap().ctx.clone();
+    let item = ctx.library.items[SERIES].clone();
+    for index in 0..LIBRARY_RECENT_COUNT {
+        let mut newer = item.clone();
+        newer.id = format!("newer{index}");
+        newer.mtime += Duration::seconds(1);
+        ctx.library.items.insert(newer.id.clone(), newer);
+    }
+
+    // saving it only to the storage would leave it in neither of the storage buckets
+    let save = Msg::Internal(Internal::SaveLibraryItemProgress(item));
+    let effects = Update::<TestEnv>::update(&mut ctx, &save);
+    assert!(effects.into_iter().any(|effect| matches!(
+        effect,
+        Effect::Msg(msg) if matches!(*msg, Msg::Internal(Internal::UpdateLibraryItem(_)))
+    )));
 }

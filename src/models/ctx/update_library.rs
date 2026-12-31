@@ -254,17 +254,23 @@ pub fn update_library<E: Env + 'static>(
         // `UpdateLibraryItem` still sees the change and pushes it to the API. If the app is closed
         // before that, the newer `mtime` makes the next sync push the saved item.
         Msg::Internal(Internal::SaveLibraryItemProgress(library_item)) => {
-            let mut library_item = library_item.to_owned();
-            library_item.mtime = E::now();
-            let id = library_item.id.to_owned();
-            let pushed_item = library.items.get(&id).cloned();
-            let push_to_storage_effect =
-                update_and_push_items_to_storage::<E>(library, vec![library_item]);
-            match pushed_item {
-                Some(pushed_item) => library.items.insert(id, pushed_item),
-                None => library.items.remove(&id),
-            };
-            Effects::one(push_to_storage_effect).unchanged()
+            match library.items.get(&library_item.id).cloned() {
+                Some(pushed_item)
+                    if library.are_ids_in_recent(std::slice::from_ref(&pushed_item.id)) =>
+                {
+                    let mut library_item = library_item.to_owned();
+                    library_item.mtime = E::now();
+                    let push_to_storage_effect =
+                        update_and_push_items_to_storage::<E>(library, vec![library_item]);
+                    library.items.insert(pushed_item.id.clone(), pushed_item);
+                    Effects::one(push_to_storage_effect).unchanged()
+                }
+                // the item has to be moved to the recent ones in the library as well
+                _ => Effects::msg(Msg::Internal(Internal::UpdateLibraryItem(
+                    library_item.to_owned(),
+                )))
+                .unchanged(),
+            }
         }
         Msg::Internal(Internal::LibraryChanged(persisted)) if !persisted => {
             Effects::one(push_library_to_storage::<E>(library)).unchanged()
