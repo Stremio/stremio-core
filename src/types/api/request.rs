@@ -86,6 +86,14 @@ pub enum APIRequest {
         #[serde(flatten)]
         action: AddonAction,
     },
+    /// Offer the local addons so the API can repair entries of the stored collection
+    /// whose descriptors are missing on the server. The API never changes the entries
+    /// it can read.
+    #[serde(rename_all = "camelCase")]
+    AddonCollectionRestore {
+        auth_key: AuthKey,
+        addons: Vec<Descriptor>,
+    },
     #[serde(rename_all = "camelCase")]
     GetUser {
         auth_key: AuthKey,
@@ -313,6 +321,7 @@ impl FetchRequestParams<APIRequest> for APIRequest {
             APIRequest::DeleteAccount { .. } => "deleteUser".to_owned(),
             APIRequest::AddonCollectionGet { .. } => "addonCollectionGet".to_owned(),
             APIRequest::AddonCollectionSet { .. } => "addonCollectionSet".to_owned(),
+            APIRequest::AddonCollectionRestore { .. } => "addonCollectionRestore".to_owned(),
             APIRequest::GetUser { .. } => "getUser".to_owned(),
             APIRequest::SaveUser { .. } => "saveUser".to_owned(),
             APIRequest::SaveCatalogWeights { .. } => "premiumPrefs/saveCatalogWeights".to_owned(),

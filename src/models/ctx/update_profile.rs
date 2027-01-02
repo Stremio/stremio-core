@@ -17,8 +17,9 @@ use crate::{
     types::{
         addon::Descriptor,
         api::{
-            fetch_api, APIError, APIRequest, APIResult, AddonAction, AuthenticateProfileResponse,
-            CollectionResponse, SuccessResponse,
+            fetch_api, APIError, APIRequest, APIResult, AddonAction,
+            AddonCollectionRestoreResponse, AuthenticateProfileResponse, CollectionResponse,
+            SuccessResponse,
         },
         profile::{Auth, AuthKey, Password, Profile, Settings, User, UserId},
         streams::StreamsBucket,
@@ -111,7 +112,12 @@ pub fn update_profile<E: Env + 'static>(
         Msg::Action(Action::Ctx(ActionCtx::PullAddonsFromAPI)) => match profile.auth_key() {
             Some(auth_key) => {
                 *addons_generation += 1;
-                Effects::one(pull_addons_from_api::<E>(auth_key, *addons_generation)).unchanged()
+                Effects::one(pull_addons_from_api::<E>(
+                    auth_key,
+                    *addons_generation,
+                    profile.addons.to_owned(),
+                ))
+                .unchanged()
             }
             _ => {
                 let next_addons = profile
@@ -430,8 +436,12 @@ pub fn update_profile<E: Env + 'static>(
                 *profile = next_profile;
                 *addons_generation += 1;
                 let save_effect = Effects::msg(Msg::Internal(Internal::ProfileChanged));
-                let addons_effect =
-                    Effects::one(pull_addons_from_api::<E>(&auth.key, *addons_generation));
+                // The switched-to profile has no local addons yet, so there is nothing to restore from
+                let addons_effect = Effects::one(pull_addons_from_api::<E>(
+                    &auth.key,
+                    *addons_generation,
+                    vec![],
+                ));
                 let profile_switched_event = Effects::msg(Msg::Event(Event::ProfileSwitched {
                     uid: Some(auth.user.id.clone()),
                 }));
@@ -446,7 +456,12 @@ pub fn update_profile<E: Env + 'static>(
         Msg::Internal(Internal::ActiveProfileDataImported) => match profile.auth_key() {
             Some(auth_key) => {
                 *addons_generation += 1;
-                Effects::one(pull_addons_from_api::<E>(auth_key, *addons_generation)).unchanged()
+                Effects::one(pull_addons_from_api::<E>(
+                    auth_key,
+                    *addons_generation,
+                    profile.addons.to_owned(),
+                ))
+                .unchanged()
             }
             _ => Effects::none().unchanged(),
         },
@@ -792,20 +807,43 @@ fn push_user_to_api<E: Env + 'static>(user: User, auth_key: &AuthKey) -> Effect 
     .into()
 }
 
-fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey, generation: u64) -> Effect {
+/// API error code for a collection that references descriptors missing on the server
+const ADDONS_NO_DESCRIPTOR_ERROR_CODE: u64 = 20002;
+
+/// Pulls the addon collection.
+///
+/// If the API can't return it because some of its descriptors are missing on the server
+/// (the API then answers with an error on purpose, so that we keep the local addons),
+/// we offer the local addons to the API once. The API uses them only to repair the missing
+/// entries and never touches the entries it can read, so this can't overwrite changes made
+/// on other devices. The local list is never pushed. If anything was repaired, we pull again
+/// and the server list replaces the local one; otherwise the original error is returned and
+/// the addons stay locked as before.
+fn pull_addons_from_api<E: Env + 'static>(
+    auth_key: &AuthKey,
+    generation: u64,
+    local_addons: Vec<Descriptor>,
+) -> Effect {
     let auth_key = auth_key.to_owned();
-    let request = APIRequest::AddonCollectionGet {
-        auth_key: auth_key.clone(),
-        update: true,
-    };
     EffectFuture::Concurrent(
-        fetch_api::<E, _, _, _>(&request)
-            .map_err(CtxError::from)
-            .and_then(|result| match result {
-                APIResult::Ok(result) => future::ok(result),
-                APIResult::Err(error) => future::err(CtxError::from(error)),
-            })
-            .map_ok(|CollectionResponse { addons, .. }| addons)
+        fetch_addon_collection::<E>(&auth_key)
+            .then(enclose!((auth_key) move |result| {
+                let missing_descriptors = matches!(
+                    &result,
+                    Err(CtxError::API(APIError { code, .. })) if *code == ADDONS_NO_DESCRIPTOR_ERROR_CODE
+                );
+                if !missing_descriptors || local_addons.is_empty() {
+                    return future::ready(result).boxed_env();
+                }
+                restore_addon_descriptors::<E>(&auth_key, local_addons)
+                    .then(move |restore_result| match restore_result {
+                        Ok(AddonCollectionRestoreResponse { restored, .. }) if restored > 0 => {
+                            fetch_addon_collection::<E>(&auth_key)
+                        }
+                        _ => future::ready(result).boxed_env(),
+                    })
+                    .boxed_env()
+            }))
             .map(move |result| {
                 Msg::Internal(Internal::AddonsAPIResult {
                     auth_key,
@@ -816,6 +854,40 @@ fn pull_addons_from_api<E: Env + 'static>(auth_key: &AuthKey, generation: u64) -
             .boxed_env(),
     )
     .into()
+}
+
+fn fetch_addon_collection<E: Env + 'static>(
+    auth_key: &AuthKey,
+) -> EnvFuture<'static, Result<Vec<Descriptor>, CtxError>> {
+    let request = APIRequest::AddonCollectionGet {
+        auth_key: auth_key.to_owned(),
+        update: true,
+    };
+    fetch_api::<E, _, _, _>(&request)
+        .map_err(CtxError::from)
+        .and_then(|result| match result {
+            APIResult::Ok(result) => future::ok(result),
+            APIResult::Err(error) => future::err(CtxError::from(error)),
+        })
+        .map_ok(|CollectionResponse { addons, .. }| addons)
+        .boxed_env()
+}
+
+fn restore_addon_descriptors<E: Env + 'static>(
+    auth_key: &AuthKey,
+    addons: Vec<Descriptor>,
+) -> EnvFuture<'static, Result<AddonCollectionRestoreResponse, CtxError>> {
+    let request = APIRequest::AddonCollectionRestore {
+        auth_key: auth_key.to_owned(),
+        addons,
+    };
+    fetch_api::<E, _, _, _>(&request)
+        .map_err(CtxError::from)
+        .and_then(|result| match result {
+            APIResult::Ok(result) => future::ok(result),
+            APIResult::Err(error) => future::err(CtxError::from(error)),
+        })
+        .boxed_env()
 }
 
 fn push_profile_to_storage<E: Env + 'static>(profile: &Profile) -> Effect {
