@@ -1,11 +1,15 @@
 use crate::types::api::DatastoreCommand;
+use chrono::{TimeZone, Utc};
 use serde_test::{assert_ser_tokens, Token};
 
 #[test]
 fn datastore_command() {
     assert_ser_tokens(
         &vec![
-            DatastoreCommand::Meta,
+            DatastoreCommand::Meta { since: None },
+            DatastoreCommand::Meta {
+                since: Some(Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap()),
+            },
             DatastoreCommand::Get {
                 ids: vec!["id".to_owned()],
                 all: true,
@@ -13,8 +17,20 @@ fn datastore_command() {
             DatastoreCommand::Put { changes: vec![] },
         ],
         &[
-            Token::Seq { len: Some(3) },
-            Token::Unit,
+            Token::Seq { len: Some(4) },
+            Token::Struct {
+                name: "DatastoreCommand",
+                len: 0,
+            },
+            Token::StructEnd,
+            Token::Struct {
+                name: "DatastoreCommand",
+                len: 1,
+            },
+            Token::Str("since"),
+            Token::Some,
+            Token::I64(1577836800000),
+            Token::StructEnd,
             Token::Struct {
                 name: "DatastoreCommand",
                 len: 2,
