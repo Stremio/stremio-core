@@ -90,6 +90,15 @@ pub struct SuccessResponse {
     pub success: True,
 }
 
+/// Response to [`APIRequest::AddonCollectionRestore`](crate::types::api::APIRequest::AddonCollectionRestore)
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub struct AddonCollectionRestoreResponse {
+    /// Descriptors put back from the offered addons
+    pub restored: u64,
+    /// Descriptors still missing from the collection
+    pub missing: u64,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub struct LinkCodeResponse {
     pub code: String,

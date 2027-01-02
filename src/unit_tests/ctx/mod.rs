@@ -17,6 +17,7 @@ mod profile_settings_slots;
 mod pull_addons_from_api;
 mod push_addons_to_api;
 mod remove_from_library;
+mod restore_addon_descriptors;
 mod rewind_library_item;
 mod switch_profile_pin;
 mod sync_library_with_api;
