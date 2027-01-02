@@ -1,6 +1,6 @@
 use std::any::Any;
 
-use chrono::{FixedOffset, TimeZone, Utc};
+use chrono::{Duration, FixedOffset, TimeZone, Utc};
 use futures::future;
 use stremio_derive::Model;
 use url::Url;
@@ -16,7 +16,10 @@ use crate::{
         Env, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture,
     },
     types::{
-        addon::{Descriptor, Manifest, ManifestCatalog, ManifestExtra, ResourceResponse},
+        addon::{
+            Descriptor, ExtraProp, Manifest, ManifestCatalog, ManifestExtra, OptionsLimit,
+            ResourceResponse,
+        },
         library::{LibraryBucket, LibraryItem},
         profile::Profile,
         resource::{MetaItem, MetaItemPreview, SeriesInfo, Video},
@@ -180,4 +183,150 @@ fn calendar_load_and_library_changes() {
 
     dispatch(Action::Load(ActionLoad::Calendar(None)));
     assert_eq!(REQUESTS.read().unwrap().len(), 2);
+}
+
+#[test]
+fn calendar_requests_all_series() {
+    #[derive(Model, Clone, Debug)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+        calendar: Calendar,
+    }
+
+    fn addon(name: &str, options_limit: usize) -> Descriptor {
+        Descriptor {
+            transport_url: Url::parse(&format!("https://{name}/manifest.json")).unwrap(),
+            flags: Default::default(),
+            manifest: Manifest {
+                id: name.to_owned(),
+                types: vec!["movie".into(), "series".into()],
+                resources: vec![CATALOG_RESOURCE_NAME.into()],
+                catalogs: vec![ManifestCatalog {
+                    id: "calendar-videos".to_owned(),
+                    r#type: "series".to_owned(),
+                    name: None,
+                    extra: ManifestExtra::Full {
+                        props: vec![ExtraProp {
+                            options_limit: OptionsLimit(options_limit),
+                            ..CALENDAR_IDS_EXTRA_PROP.to_owned()
+                        }],
+                    },
+                }],
+                ..Default::default()
+            },
+        }
+    }
+
+    fn url_ids(url: &str) -> Vec<String> {
+        let (_, ids) = url.split_once("calendarVideosIds=").unwrap();
+        ids.trim_end_matches(".json")
+            .split("%2C")
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    fn requested_ids(addon: &str) -> Vec<Vec<String>> {
+        REQUESTS
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.starts_with(&format!("https://{addon}/")))
+            .map(|request| url_ids(&request.url))
+            .collect()
+    }
+
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        let metas_detailed = url_ids(&request.url)
+            .iter()
+            .map(|id| meta_item(id, "series"))
+            .collect();
+        future::ok(
+            Box::new(ResourceResponse::MetasDetailed { metas_detailed }) as Box<dyn Any + Send>
+        )
+        .boxed_env()
+    }
+
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    *NOW.write().unwrap() = Utc.with_ymd_and_hms(2024, 1, 15, 0, 0, 0).unwrap();
+
+    // `tt249` is the last watched series
+    let series = (0..250)
+        .map(|index| LibraryItem {
+            mtime: TestEnv::now() - Duration::days(250 - index),
+            ..library_item(&format!("tt{index:03}"), "series")
+        })
+        .collect::<Vec<_>>();
+    let series_ids = series
+        .iter()
+        .map(|library_item| library_item.id.to_owned())
+        .collect::<Vec<_>>();
+    let movies = (250..400).map(|index| library_item(&format!("tt{index}"), "movie"));
+
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: Ctx {
+                profile: Profile {
+                    addons: vec![addon("addon", 100), addon("limited-addon", 20)],
+                    ..Default::default()
+                },
+                library: LibraryBucket::new(None, series.into_iter().chain(movies).collect()),
+                ..Default::default()
+            },
+            calendar: Default::default(),
+        },
+        vec![],
+        1000,
+    );
+
+    let dispatch = |action| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action,
+            });
+        });
+    };
+    dispatch(Action::Load(ActionLoad::Calendar(None)));
+
+    let requested = requested_ids("addon");
+    assert_eq!(
+        requested.iter().map(Vec::len).collect::<Vec<_>>(),
+        vec![100, 100, 50],
+        "should split the series by the limit"
+    );
+    assert_eq!(
+        requested.concat(),
+        series_ids,
+        "should request every series once"
+    );
+
+    let limited = requested_ids("limited-addon");
+    assert!(
+        limited.iter().all(|ids| ids.len() == 20),
+        "should respect the limit of the addon"
+    );
+    assert!(
+        series_ids[230..]
+            .iter()
+            .all(|id| limited.concat().contains(id)),
+        "should request the last watched series"
+    );
+    assert_eq!(
+        runtime.model().unwrap().calendar.items[0].items.len(),
+        requested.concat().len() + limited.concat().len(),
+        "should have the calendar items of all requests"
+    );
+
+    dispatch(Action::Ctx(ActionCtx::LibraryItemMarkAsWatched {
+        id: "tt000".to_owned(),
+        is_watched: true,
+    }));
+    assert_eq!(
+        requested_ids("addon").len(),
+        3,
+        "updating an item should not send the requests again"
+    );
 }
