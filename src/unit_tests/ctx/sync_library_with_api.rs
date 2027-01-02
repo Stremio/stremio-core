@@ -1,12 +1,17 @@
 use std::any::Any;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::constants::LIBRARY_RECENT_STORAGE_KEY;
 use crate::models::ctx::Ctx;
-use crate::runtime::msg::{Action, ActionCtx};
-use crate::runtime::{EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
-use crate::types::api::{APIResult, LibraryItemModified, LibraryItemsResponse, SuccessResponse};
+use crate::models::profiles_manager::ProfilesManager;
+use crate::runtime::msg::{Action, ActionCtx, ActionProfilesManager, ImportAccountTarget};
+use crate::runtime::{EnvError, EnvFutureExt, Runtime, RuntimeAction, TryEnvFuture};
+use crate::types::api::{
+    APIResult, AuthRequest, AuthResponse, AuthenticateProfileResponse, ImportAccountCounts,
+    ImportAccountResponse, LibraryItemModified, LibraryItemsResponse, SuccessResponse,
+};
 use crate::types::library::{LibraryBucket, LibraryItem};
-use crate::types::profile::{AuthKey, Profile};
+use crate::types::profile::{Auth, AuthKey, Profile, User};
 use crate::types::True;
 use crate::unit_tests::{
     auth_fixture, ctx_fixture, default_fetch_handler, Request, TestEnv, FETCH_HANDLER, REQUESTS,
@@ -597,8 +602,8 @@ fn run_incremental_sync(server_knows_since: bool) {
 
     // 2. Changes on both sides, then an incremental sync
     *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW + Duration::hours(3);
-    // A local change: the app pushes it right away (whether that push lands or not, the
-    // stale remote listing below still shows the old version)
+    // A local change: the app pushes it right away (the handler accepts that push, but the
+    // remote listing below still shows the old version, as if it had not landed)
     TestEnv::run(|| {
         runtime.dispatch(RuntimeAction {
             field: None,
@@ -608,8 +613,16 @@ fn run_incremental_sync(server_knows_since: bool) {
             }),
         })
     });
-    // The immediate push of the local change, as the app does it (accepted by the handler)
     let requests_before_sync = REQUESTS.read().unwrap().len();
+    assert_eq!(
+        REQUESTS
+            .read()
+            .unwrap()
+            .last()
+            .map(|request| request.url.as_str()),
+        Some("https://api.strem.io/api/datastorePut"),
+        "the local change was pushed right away"
+    );
     sync();
     let requests = REQUESTS.read().unwrap().clone();
     let meta = &requests[requests_before_sync];
@@ -629,6 +642,15 @@ fn run_incremental_sync(server_knows_since: bool) {
     assert!(
         urls.contains(&"https://api.strem.io/api/datastoreGet"),
         "the remote change is pulled: {urls:?}"
+    );
+    // Counted after the immediate push, so this is the sync's own push (the handler checks
+    // that it carries only the local change)
+    assert_eq!(
+        urls.iter()
+            .filter(|url| **url == "https://api.strem.io/api/datastorePut")
+            .count(),
+        1,
+        "the sync pushes the local change: {urls:?}"
     );
     assert_eq!(
         runtime
@@ -724,5 +746,299 @@ fn actionctx_synclibrarywithapi_periodic_full_sync() {
         REQUESTS.read().unwrap().len(),
         5,
         "only datastoreMeta requests"
+    );
+}
+
+fn request_auth_key(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|body| body.get("authKey")?.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// A datastoreMeta listing of `items`, filtered by the request's `since` like the API does
+fn meta_response(body: &str, items: &[&LibraryItem]) -> TryEnvFuture<Box<dyn Any + Send>> {
+    let since = serde_json::from_str::<serde_json::Value>(body)
+        .unwrap()
+        .get("since")
+        .map(|since| since.as_i64().expect("since is a number"));
+    let remote = modified(items)
+        .into_iter()
+        .filter(|LibraryItemModified(_, mtime)| {
+            since.is_none_or(|since| mtime.timestamp_millis() > since)
+        })
+        .collect::<Vec<_>>();
+    future::ok(Box::new(APIResult::Ok(remote)) as Box<dyn Any + Send>).boxed_env()
+}
+
+/// A datastoreGet response with the requested ones of `items`
+fn get_response(body: &str, items: &[&LibraryItem]) -> TryEnvFuture<Box<dyn Any + Send>> {
+    #[derive(Deserialize)]
+    struct Body {
+        ids: Vec<String>,
+    }
+    let ids = serde_json::from_str::<Body>(body).unwrap().ids;
+    let items = items
+        .iter()
+        .filter(|item| ids.contains(&item.id))
+        .map(|item| (*item).to_owned())
+        .collect::<Vec<_>>();
+    future::ok(Box::new(APIResult::Ok(LibraryItemsResponse(items))) as Box<dyn Any + Send>)
+        .boxed_env()
+}
+
+/// The `since` of every datastoreMeta request made with `auth_key` from `from` on
+fn meta_sinces(auth_key: &str, from: usize) -> Vec<Option<i64>> {
+    REQUESTS.read().unwrap()[from..]
+        .iter()
+        .filter(|request| {
+            request.url == "https://api.strem.io/api/datastoreMeta"
+                && request_auth_key(&request.body) == auth_key
+        })
+        .map(|request| {
+            serde_json::from_str::<serde_json::Value>(&request.body)
+                .unwrap()
+                .get("since")
+                .map(|since| since.as_i64().unwrap())
+        })
+        .collect()
+}
+
+// Profile B's only item: B's first sync pulls it, so it is not a clean sync and keeps A's
+// watermark
+static PROFILE_B_ITEM: Lazy<LibraryItem> =
+    Lazy::new(|| sync_item("profile_b_item", *SINCE_NOW - Duration::days(30)));
+
+#[test]
+fn actionctx_synclibrarywithapi_full_after_switching_back_to_a_profile() {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+    }
+    fn user(id: &str) -> User {
+        User {
+            id: id.into(),
+            ..Default::default()
+        }
+    }
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        let is_profile_b = request_auth_key(&request.body) == "key_profile_b";
+        match request.url.as_str() {
+            "https://api.strem.io/api/premiumPrefs/authenticateProfile" => {
+                let id = if request.body.contains("\"profile_b\"") {
+                    "profile_b"
+                } else {
+                    "master_a"
+                };
+                future::ok(Box::new(APIResult::Ok(AuthenticateProfileResponse {
+                    auth_key: AuthKey(format!("key_{id}")),
+                    user: user(id),
+                })) as Box<dyn Any + Send>)
+                .boxed_env()
+            }
+            "https://api.strem.io/api/getUser" => {
+                future::ok(Box::new(APIResult::Ok(user("master_a"))) as Box<dyn Any + Send>)
+                    .boxed_env()
+            }
+            "https://api.strem.io/api/datastoreMeta" if is_profile_b => {
+                meta_response(&request.body, &[&PROFILE_B_ITEM])
+            }
+            "https://api.strem.io/api/datastoreMeta" => {
+                meta_response(&request.body, &[&SINCE_OLD_ITEM])
+            }
+            "https://api.strem.io/api/datastoreGet" if is_profile_b => {
+                get_response(&request.body, &[&PROFILE_B_ITEM])
+            }
+            "https://api.strem.io/api/datastoreGet" => {
+                get_response(&request.body, &[&SINCE_OLD_ITEM])
+            }
+            // Addons, notifications etc. of the switched profile
+            _ => future::err(EnvError::Fetch("not handled".to_owned())).boxed_env(),
+        }
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW;
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: ctx_fixture(
+                Profile {
+                    auth: Some(Auth {
+                        key: AuthKey("key_master_a".to_owned()),
+                        user: user("master_a"),
+                    }),
+                    ..Default::default()
+                },
+                LibraryBucket::new(Some("master_a".into()), vec![SINCE_OLD_ITEM.to_owned()]),
+            ),
+        },
+        vec![],
+        1000,
+    );
+    let dispatch = |action: ActionCtx| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action: Action::Ctx(action),
+            })
+        })
+    };
+    let library = || runtime.model().unwrap().ctx.library.to_owned();
+
+    // 1. A syncs cleanly: A's watermark is set
+    dispatch(ActionCtx::SyncLibraryWithAPI);
+    assert_eq!(meta_sinces("key_master_a", 0), vec![None], "full sync");
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW + Duration::hours(1);
+    dispatch(ActionCtx::SyncLibraryWithAPI);
+    assert!(
+        meta_sinces("key_master_a", 0)[1].is_some(),
+        "A's watermark is set"
+    );
+
+    // 2. Switch to B: its first sync pulls B's item
+    dispatch(ActionCtx::SwitchProfile {
+        profile_id: Some("profile_b".into()),
+        pin: None,
+    });
+    assert_eq!(library().uid, Some("profile_b".into()));
+    assert_eq!(meta_sinces("key_profile_b", 0), vec![None]);
+    assert!(
+        library().items.contains_key(&PROFILE_B_ITEM.id),
+        "B's first sync pulled its item"
+    );
+
+    // 3. Back to A: the library was emptied, so this must be a full sync again
+    let requests_before_switch = REQUESTS.read().unwrap().len();
+    dispatch(ActionCtx::SwitchProfile {
+        profile_id: None,
+        pin: None,
+    });
+    assert_eq!(library().uid, Some("master_a".into()));
+    assert_eq!(
+        meta_sinces("key_master_a", requests_before_switch),
+        vec![None],
+        "switching back to A lists A's whole library"
+    );
+    assert_eq!(
+        library().items.get(&SINCE_OLD_ITEM.id),
+        Some(&*SINCE_OLD_ITEM),
+        "A's older item is back in the library"
+    );
+}
+
+#[test]
+fn actionctx_synclibrarywithapi_full_after_import_into_active_profile() {
+    #[derive(Model, Clone, Default)]
+    #[model(TestEnv)]
+    struct TestModel {
+        ctx: Ctx,
+        profiles_manager: ProfilesManager,
+    }
+    // Imported from another account: the import keeps its mtime, long before the watermark
+    static IMPORTED_ITEM: Lazy<LibraryItem> = Lazy::new(|| {
+        sync_item(
+            "imported",
+            Utc.with_ymd_and_hms(2023, 1, 1, 0, 0, 0).unwrap(),
+        )
+    });
+    static IMPORTED: AtomicBool = AtomicBool::new(false);
+    fn fetch_handler(request: Request) -> TryEnvFuture<Box<dyn Any + Send>> {
+        let items = if IMPORTED.load(Ordering::SeqCst) {
+            vec![&*SINCE_OLD_ITEM, &*IMPORTED_ITEM]
+        } else {
+            vec![&*SINCE_OLD_ITEM]
+        };
+        match request.url.as_str() {
+            "https://api.strem.io/api/login" => future::ok(Box::new(APIResult::Ok(AuthResponse {
+                key: AuthKey("source_key".to_owned()),
+                user: User::default(),
+            })) as Box<dyn Any + Send>)
+            .boxed_env(),
+            "https://api.strem.io/api/premiumPrefs/importAccount" => {
+                IMPORTED.store(true, Ordering::SeqCst);
+                future::ok(Box::new(APIResult::Ok(ImportAccountResponse {
+                    profile_id: "user_id".into(),
+                    imported: ImportAccountCounts {
+                        library_items: 1,
+                        addons: 0,
+                    },
+                    skipped: ImportAccountCounts {
+                        library_items: 0,
+                        addons: 0,
+                    },
+                })) as Box<dyn Any + Send>)
+                .boxed_env()
+            }
+            "https://api.strem.io/api/datastoreMeta" => meta_response(&request.body, &items),
+            "https://api.strem.io/api/datastoreGet" => get_response(&request.body, &items),
+            // The user refresh and addons after the import
+            _ => future::err(EnvError::Fetch("not handled".to_owned())).boxed_env(),
+        }
+    }
+    let _env_mutex = TestEnv::reset().expect("Should have exclusive lock to TestEnv");
+    IMPORTED.store(false, Ordering::SeqCst);
+    *FETCH_HANDLER.write().unwrap() = Box::new(fetch_handler);
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW;
+    let (runtime, _rx) = Runtime::<TestEnv, _>::new(
+        TestModel {
+            ctx: ctx_fixture(
+                Profile {
+                    auth: Some(auth_fixture()),
+                    ..Default::default()
+                },
+                LibraryBucket::new(Some("user_id".into()), vec![SINCE_OLD_ITEM.to_owned()]),
+            ),
+            profiles_manager: Default::default(),
+        },
+        vec![],
+        1000,
+    );
+    let dispatch = |action: Action| {
+        TestEnv::run(|| {
+            runtime.dispatch(RuntimeAction {
+                field: None,
+                action,
+            })
+        })
+    };
+
+    // 1. A clean sync, then an incremental one: the watermark is set
+    dispatch(Action::Ctx(ActionCtx::SyncLibraryWithAPI));
+    *crate::unit_tests::NOW.write().unwrap() = *SINCE_NOW + Duration::hours(1);
+    dispatch(Action::Ctx(ActionCtx::SyncLibraryWithAPI));
+    let sinces = meta_sinces("auth_key", 0);
+    assert_eq!(sinces.len(), 2);
+    assert!(sinces[1].is_some(), "the watermark is set");
+
+    // 2. Import another account into the active profile
+    let requests_before_import = REQUESTS.read().unwrap().len();
+    dispatch(Action::ProfilesManager(
+        ActionProfilesManager::ImportAccount {
+            source: AuthRequest::Login {
+                email: "source@example.com".to_owned(),
+                password: "password".to_owned(),
+                facebook: false,
+            },
+            target: ImportAccountTarget::Existing {
+                profile_id: "user_id".into(),
+            },
+        },
+    ));
+    assert_eq!(
+        meta_sinces("auth_key", requests_before_import),
+        vec![None],
+        "the sync after the import lists the whole library"
+    );
+    assert_eq!(
+        runtime
+            .model()
+            .unwrap()
+            .ctx
+            .library
+            .items
+            .get(&IMPORTED_ITEM.id),
+        Some(&*IMPORTED_ITEM),
+        "the imported item is in the library"
     );
 }

@@ -57,15 +57,17 @@ pub fn update_library<E: Env + 'static>(
 ) -> Effects {
     let auth_key = profile.auth_key();
     match msg {
-        Msg::Internal(Internal::Logout(_)) => {
-            *sync_watermark = None;
-            reset_library(library, None, vec![])
-        }
+        Msg::Internal(Internal::Logout(_)) => reset_library(library, sync_watermark, None, vec![]),
         Msg::Internal(Internal::ProfileSwitched { auth, .. }) => {
             let reset_effects = if library.uid.as_ref() == Some(&auth.user.id) {
                 Effects::none().unchanged()
             } else {
-                reset_library(library, Some(auth.user.id.to_owned()), vec![])
+                reset_library(
+                    library,
+                    sync_watermark,
+                    Some(auth.user.id.to_owned()),
+                    vec![],
+                )
             };
             let sync_effects =
                 Effects::one(plan_sync_with_api::<E>(library, sync_watermark, &auth.key))
@@ -74,6 +76,9 @@ pub fn update_library<E: Env + 'static>(
         }
         Msg::Internal(Internal::ActiveProfileDataImported) => match auth_key {
             Some(auth_key) => {
+                // The import keeps the source account's mtimes, which can be older than the
+                // watermark, so only a full listing shows the imported items
+                *sync_watermark = None;
                 Effects::one(plan_sync_with_api::<E>(library, sync_watermark, auth_key)).unchanged()
             }
             _ => Effects::none().unchanged(),
@@ -285,7 +290,12 @@ pub fn update_library<E: Env + 'static>(
                 }),
             ) if loading_auth_request == auth_request => {
                 let items = library_items_result.to_owned().unwrap_or_default();
-                reset_library(library, Some(auth.user.id.to_owned()), items)
+                reset_library(
+                    library,
+                    sync_watermark,
+                    Some(auth.user.id.to_owned()),
+                    items,
+                )
             }
             _ => Effects::none().unchanged(),
         },
@@ -404,11 +414,16 @@ pub fn update_library<E: Env + 'static>(
     }
 }
 
+/// Replaces the library and drops the sync watermark: whatever the watermark covered (even
+/// for the same user, e.g. after switching profile A -> B -> A) is no longer in the library,
+/// so the next sync must list everything.
 fn reset_library(
     library: &mut LibraryBucket,
+    sync_watermark: &mut Option<LibrarySyncWatermark>,
     uid: Option<UserId>,
     items: Vec<LibraryItem>,
 ) -> Effects {
+    *sync_watermark = None;
     let next_library = LibraryBucket::new(uid, items);
     if *library != next_library {
         *library = next_library;
